@@ -1,0 +1,130 @@
+{
+  "format": "plc.v1",
+  "language": "ladder",
+  "programName": "motorLatch",
+  "exportedAt": 1791926210056,
+  "program": {
+    "version": 4,
+    "nodes": [
+      {
+        "id": 36188,
+        "kind": "rail",
+        "x": 40,
+        "y": 40
+      },
+      {
+        "id": 36189,
+        "kind": "COIL",
+        "x": 398,
+        "y": 97,
+        "tag": "Q0"
+      },
+      {
+        "id": 36190,
+        "kind": "NO",
+        "x": 180,
+        "y": 98,
+        "tag": "I0"
+      },
+      {
+        "id": 36191,
+        "kind": "NC",
+        "x": 281,
+        "y": 97,
+        "tag": "I1"
+      },
+      {
+        "id": 36192,
+        "kind": "NO",
+        "x": 175,
+        "y": 185,
+        "tag": "Q0"
+      }
+    ],
+    "wires": [
+      {
+        "id": 1,
+        "from": {
+          "nodeId": 36188,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36190,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 2,
+        "from": {
+          "nodeId": 36191,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36189,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 4,
+        "from": {
+          "nodeId": 36190,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36191,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 5,
+        "from": {
+          "nodeId": 36192,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36191,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 6,
+        "from": {
+          "nodeId": 36188,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36192,
+          "name": "in"
+        },
+        "routing": []
+      }
+    ],
+    "view": {
+      "gridSize": 20,
+      "gridVisible": true,
+      "snapBlockToGrid": false,
+      "snapConnectionToGrid": false
+    },
+    "signalNames": {
+      "Q0": "Motor",
+      "I0": "Start",
+      "I1": "Stop"
+    },
+    "inputConfig": {
+      "I0": {
+        "type": "no-pb",
+        "showName": true
+      },
+      "I1": {
+        "type": "no-pb",
+        "showName": true
+      }
+    },
+    "outputConfig": {},
+    "descriptions": {}
+  }
+}

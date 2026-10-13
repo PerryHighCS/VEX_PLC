@@ -1,0 +1,83 @@
+{
+  "format": "plc.v1",
+  "language": "fbd",
+  "programName": "temperature-threshold",
+  "exportedAt": 1791928409724,
+  "program": {
+    "version": 4,
+    "nodes": [
+      {
+        "id": 1,
+        "kind": "rail",
+        "x": 40,
+        "y": 40
+      },
+      {
+        "id": 2,
+        "kind": "FBD_AI",
+        "x": 140,
+        "y": 140,
+        "tag": "AI0"
+      },
+      {
+        "id": 3,
+        "kind": "THRESH",
+        "x": 280,
+        "y": 140,
+        "params": {
+          "on": 70,
+          "off": 50
+        }
+      },
+      {
+        "id": 4,
+        "kind": "FBD_DO",
+        "x": 420,
+        "y": 140,
+        "tag": "Q0"
+      }
+    ],
+    "wires": [
+      {
+        "id": 1,
+        "from": {
+          "nodeId": 2,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 3,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 2,
+        "from": {
+          "nodeId": 3,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 4,
+          "name": "in"
+        },
+        "routing": []
+      }
+    ],
+    "view": {
+      "gridSize": 20,
+      "gridVisible": true,
+      "snapBlockToGrid": true,
+      "snapConnectionToGrid": true
+    },
+    "signalNames": {
+      "AI0": "Sensor",
+      "Q0": "Heater"
+    },
+    "inputConfig": {},
+    "outputConfig": {},
+    "descriptions": {
+      "AI0": "Temperature reading from analog sensor",
+      "Q0": "Heater on/off signal"
+    }
+  }
+}

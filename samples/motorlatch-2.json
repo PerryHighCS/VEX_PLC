@@ -1,0 +1,195 @@
+{
+  "format": "plc.v1",
+  "language": "ladder",
+  "programName": "motorlatch-2",
+  "exportedAt": 1791926605884,
+  "program": {
+    "version": 4,
+    "nodes": [
+      {
+        "id": 36188,
+        "kind": "rail",
+        "x": 40,
+        "y": 40
+      },
+      {
+        "id": 36189,
+        "kind": "COIL",
+        "x": 398,
+        "y": 97,
+        "tag": "Q0"
+      },
+      {
+        "id": 36190,
+        "kind": "NO",
+        "x": 180,
+        "y": 98,
+        "tag": "I0"
+      },
+      {
+        "id": 36191,
+        "kind": "NC",
+        "x": 281,
+        "y": 97,
+        "tag": "T0"
+      },
+      {
+        "id": 36192,
+        "kind": "NO",
+        "x": 175,
+        "y": 185,
+        "tag": "Q0"
+      },
+      {
+        "id": 36193,
+        "kind": "TON",
+        "x": 385,
+        "y": 184,
+        "tag": "T0",
+        "params": {
+          "preset": 1000
+        }
+      },
+      {
+        "id": 36194,
+        "kind": "CTU",
+        "x": 281,
+        "y": 6,
+        "tag": "C0",
+        "params": {
+          "preset": 1
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": 1,
+        "from": {
+          "nodeId": 36188,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36190,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 2,
+        "from": {
+          "nodeId": 36191,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36189,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 4,
+        "from": {
+          "nodeId": 36190,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36191,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 5,
+        "from": {
+          "nodeId": 36192,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36191,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 6,
+        "from": {
+          "nodeId": 36188,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36192,
+          "name": "in"
+        },
+        "routing": []
+      },
+      {
+        "id": 7,
+        "from": {
+          "nodeId": 36191,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36193,
+          "name": "Trg"
+        },
+        "routing": []
+      },
+      {
+        "id": 8,
+        "from": {
+          "nodeId": 36190,
+          "name": "out"
+        },
+        "to": {
+          "nodeId": 36194,
+          "name": "CU"
+        },
+        "routing": [
+          {
+            "x": 198,
+            "y": 98
+          },
+          {
+            "x": 205.26682692307693,
+            "y": 98
+          },
+          {
+            "x": 205.26682692307693,
+            "y": 7.086538461538453
+          },
+          {
+            "x": 227,
+            "y": 7.086538461538453
+          },
+          {
+            "x": 227,
+            "y": 6
+          }
+        ]
+      }
+    ],
+    "view": {
+      "gridSize": 20,
+      "gridVisible": true,
+      "snapBlockToGrid": false,
+      "snapConnectionToGrid": false
+    },
+    "signalNames": {
+      "Q0": "Motor",
+      "I0": "Start",
+      "I1": "Stop"
+    },
+    "inputConfig": {
+      "I0": {
+        "type": "no-pb",
+        "showName": true
+      },
+      "I1": {
+        "type": "no-pb",
+        "showName": true
+      }
+    },
+    "outputConfig": {},
+    "descriptions": {}
+  }
+}
