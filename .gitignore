@@ -1,0 +1,12 @@
+node_modules/
+web/dist/
+build/
+web/test-results/
+web/playwright-report/
+.DS_Store
+.env
+.env.*
+!.env.example
+vex/bin/
+vex/build/
+vex/.vscode/

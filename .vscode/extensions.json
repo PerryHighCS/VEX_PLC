@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "vexrobotics.vexcode",
+    "ms-vscode.cpptools",
+    "ms-vscode.cmake-tools",
+    "ms-playwright.playwright"
+  ]
+}

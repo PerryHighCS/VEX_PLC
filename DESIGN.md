@@ -1,6 +1,6 @@
 # MakersDeck → VEX PLC: hardware-first MVP plan
 
-Status: proposal for review, before implementation.
+Status: agreed hardware-first direction; repository foundation is underway. See `README.md` for implemented behavior and remaining milestones.
 
 ## Deliverable
 
@@ -146,6 +146,17 @@ Configure Playwright's `webServer` to serve the production build and test a GitH
 On the Brain, repeat the acceptance sequence using two physical buttons and a motor. Verify missing/malformed programs and invalid hardware configuration leave the motor stopped. Change the program on SD and restart to verify behavior changes without recompiling the VEX application. Hardware acceptance remains required even when native tests pass.
 
 ## Implementation order
+
+Foundation checklist:
+
+- [x] Establish npm workspace, locked dependencies, web shell, and intake tests.
+- [x] Add portable in-memory Boolean core and native latch/validation tests.
+- [x] Configure Playwright, CI, and manual GitHub Pages deployment.
+- [ ] Implement IR JSON loader and full compiler/runtime contract tests.
+- [ ] Integrate and build the official VEX project, adapter, and controller.
+- [ ] Complete physical latch and safe-failure acceptance.
+- [ ] Implement graph compilation, hardware mappings, and downloadable programs.
+- [ ] Complete browser download-to-native tests and publish the usable converter.
 
 1. Specify IR v1 and implement the minimal portable C++ interpreter. Validate the latch, scan semantics, and failure cases with native tests.
 2. Integrate VEX hardware, SD loading, safe output handling, and the controller. Prove the hand-authored latch program on the Brain.

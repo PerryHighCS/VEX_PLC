@@ -1,0 +1,30 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace plc {
+constexpr std::size_t max_tags = 256;
+constexpr std::size_t max_networks = 256;
+constexpr std::size_t max_instructions = 8192;
+constexpr std::size_t max_stack_depth = 128;
+
+enum class Role { input, output, internal };
+enum class Opcode { read, constant, logical_not, logical_and, logical_or };
+struct Instruction {
+  Opcode opcode;
+  std::uint16_t operand = 0; // Tag index for READ; 0/1 for CONST.
+  std::int64_t source_node_id = -1;
+};
+struct Network {
+  std::uint16_t write_tag;
+  std::vector<Instruction> evaluate;
+  std::int64_t source_node_id = -1;
+};
+struct Program {
+  std::uint32_t version = 1;
+  std::vector<Role> tags;
+  std::vector<Network> networks;
+};
+} // namespace plc
