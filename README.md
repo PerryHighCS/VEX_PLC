@@ -11,7 +11,7 @@ Repository foundation, not a complete converter or Brain application:
 - Vitest, Playwright, CI, and a manually triggered GitHub Pages deployment workflow.
 - Proposed intermediate representation (IR) v1 types and contract.
 
-Graph compilation, JSON loading in C++, mapping validation, VEX hardware integration, and program download are still pending. The page presents import, program overview, and download sections; download remains disabled until compiled output is available. Original MakersDeck exports live in `samples/`.
+Graph compilation, JSON loading in C++, mapping validation, VEX hardware integration, and program download are still pending. The page presents import, program overview, and download as vertical cards side by side on desktop and stacked on smaller screens; download remains disabled until compiled output is available. Original MakersDeck exports live in `samples/`.
 
 ## Development
 

@@ -34,6 +34,7 @@ export default function App() {
       <h1>Ladder logic on VEX hardware.</h1>
       <p>Prepare a MakersDeck program for the VEX V5 Brain.</p>
     </header>
+    <div className="workflow-cards">
     <section className="panel" aria-labelledby="import-title">
       <div className="step">01 / IMPORT</div>
       <h2 id="import-title">Start with your MakersDeck export</h2>
@@ -88,6 +89,7 @@ export default function App() {
       <button disabled aria-describedby="download-status">Download VEX PLC program</button>
       <p id="download-status" className="note">{result?.ok ? 'No compiled program available.' : 'Import a program to get started.'}</p>
     </section>
+    </div>
     <footer>Perry High CS · VEX PLC</footer>
   </main>;
 }

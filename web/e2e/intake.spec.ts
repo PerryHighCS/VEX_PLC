@@ -15,6 +15,12 @@ test('loads the production page under the Pages subpath and imports an export', 
   await expect(page.getByRole('status')).toHaveText('Imported motorLatch.json');
   await expect(page.getByRole('heading', { name: 'Ladder logic on VEX hardware.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toBeDisabled();
+  const cards = await page.locator('.workflow-cards > section').all();
+  const bounds = await Promise.all(cards.map(card => card.boundingBox()));
+  expect(bounds).toHaveLength(3);
+  expect(bounds.every(box => box && Math.abs(box.y - bounds[0]!.y) < 1)).toBe(true);
+  expect(bounds[0]!.x + bounds[0]!.width).toBeLessThan(bounds[1]!.x);
+  expect(bounds[1]!.x + bounds[1]!.width).toBeLessThan(bounds[2]!.x);
   await page.screenshot({ path: test.info().outputPath('converter-desktop.png'), fullPage: true });
   expect(failures).toEqual([]);
 });
@@ -45,5 +51,9 @@ test('example is keyboard accessible on a narrow screen', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const cards = await page.locator('.workflow-cards > section').all();
+  const bounds = await Promise.all(cards.map(card => card.boundingBox()));
+  expect(bounds[0]!.y + bounds[0]!.height).toBeLessThan(bounds[1]!.y);
+  expect(bounds[1]!.y + bounds[1]!.height).toBeLessThan(bounds[2]!.y);
   await page.screenshot({ path: test.info().outputPath('converter-mobile.png'), fullPage: true });
 });
