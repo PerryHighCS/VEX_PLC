@@ -6,11 +6,13 @@ import { limits } from './ir/types';
 export default function App() {
   const [result, setResult] = useState<Inspection | null>(null);
   const [reading, setReading] = useState(false);
+  const [filename, setFilename] = useState('');
   const request = useRef(0);
 
   async function importFile(file: File) {
     const current = ++request.current;
     setResult(null);
+    setFilename(file.name);
     if (file.size > limits.importBytes) {
       setResult({ ok: false, message: 'The file exceeds the 1 MiB import limit.' });
       return;
@@ -29,13 +31,13 @@ export default function App() {
   return <main>
     <header>
       <span className="eyebrow">PERRY HIGH CS / VEX V5</span>
-      <h1>Your ladder logic.<br /><span>Real hardware.</span></h1>
+      <h1>Ladder logic on VEX hardware.</h1>
       <p>Prepare a MakersDeck program for the VEX V5 Brain.</p>
     </header>
     <section className="panel" aria-labelledby="import-title">
       <div className="step">01 / IMPORT</div>
       <h2 id="import-title">Start with your MakersDeck export</h2>
-      <p>Choose a Ladder JSON file. Your file stays in this browser.</p>
+      <p>Choose a Ladder JSON file exported from MakersDeck.</p>
       <label htmlFor="program-file">MakersDeck JSON file</label>
       <input id="program-file" type="file" accept=".json,application/json" disabled={reading}
         onChange={event => {
@@ -45,24 +47,47 @@ export default function App() {
         }} />
       <button className="secondary" disabled={reading} onClick={() => {
         ++request.current;
+        setFilename('motorLatch.json');
         setResult(inspectExport(example));
       }}>Load motor-latch example</button>
       {reading && <p role="status">Reading your program…</p>}
       {result && !result.ok && <p role="alert" className="error">{result.message}</p>}
-      {result?.ok && <div role="status" className="summary">
+      {result?.ok && <p role="status" className="import-status">Imported {filename}</p>}
+    </section>
+    <section className="panel" aria-labelledby="program-title">
+      <div className="section-heading">
+        <div>
+          <div className="step">02 / PROGRAM</div>
+          <h2 id="program-title">Program overview</h2>
+        </div>
+        {result?.ok && <span className="badge">Ladder</span>}
+      </div>
+      {result?.ok ? <div className="summary">
         <h3>{result.summary.name}</h3>
-        <p>{result.summary.nodes} nodes · {result.summary.wires} wires</p>
-        <p>Tags: {result.summary.tags.join(', ') || 'None'}</p>
-        <p>Initial file checks passed. Full graph validation is pending.</p>
-      </div>}
+        <dl className="program-details">
+          <div><dt>Nodes</dt><dd>{result.summary.nodes}</dd></div>
+          <div><dt>Wires</dt><dd>{result.summary.wires}</dd></div>
+          <div><dt>Tags</dt><dd>{result.summary.tags.length}</dd></div>
+        </dl>
+        <h4>Program tags</h4>
+        <ul className="tag-list" aria-label="Program tags">
+          {result.summary.tags.map(tag => <li key={tag}><code>{tag}</code></li>)}
+        </ul>
+        {result.summary.tags.length === 0 && <p>No tags found.</p>}
+      </div> : <p className="empty-state">Import a program to view its details.</p>}
     </section>
     <section className="panel" aria-labelledby="next-title">
-      <div className="step">02 / NEXT</div>
-      <h2 id="next-title">From diagram to Brain</h2>
-      <p>This is the development scaffold. Compilation, hardware mapping, and program export are the next implementation steps.</p>
-      <button disabled>Download VEX PLC program</button>
-      <p className="note">The first release will support Boolean contacts and coils. Timers, counters, and FBD will follow.</p>
+      <div className="section-heading">
+        <div>
+          <div className="step">03 / DOWNLOAD</div>
+          <h2 id="next-title">Transfer to the Brain</h2>
+        </div>
+        <span className="badge neutral">Not ready</span>
+      </div>
+      <p>Download the compiled program, copy it to the Brain’s SD card, and start the VEX PLC application.</p>
+      <button disabled aria-describedby="download-status">Download VEX PLC program</button>
+      <p id="download-status" className="note">{result?.ok ? 'No compiled program available.' : 'Import a program to get started.'}</p>
     </section>
-    <footer>Build and simulate in MakersDeck → convert here → transfer to the Brain’s SD card.</footer>
+    <footer>Perry High CS · VEX PLC</footer>
   </main>;
 }

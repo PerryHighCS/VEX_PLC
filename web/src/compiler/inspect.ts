@@ -26,7 +26,7 @@ export function inspectExport(text: string): Inspection {
     return { ok: false, message: 'Expected a MakersDeck plc.v1 export.' };
   }
   if (data.language !== 'ladder') {
-    return { ok: false, message: 'Only Ladder exports are supported initially. FBD is future work.' };
+    return { ok: false, message: 'FBD programs are not supported. Choose a Ladder export.' };
   }
   const program = data.program;
   if (!record(program) || program.version !== 4 ||
@@ -42,7 +42,7 @@ export function inspectExport(text: string): Inspection {
       return { ok: false, message: 'Each node needs an integer ID and a block kind.' };
     }
     if (!supported.has(node.kind)) {
-      return { ok: false, message: `Node ${node.id}: ${node.kind} is not supported in the initial release.` };
+      return { ok: false, message: `Node ${node.id}: ${node.kind} is not supported.` };
     }
     if (node.kind !== 'rail' && (typeof node.tag !== 'string' || !node.tag.trim())) {
       return { ok: false, message: `Node ${node.id}: a contact or coil requires a tag.` };

@@ -11,9 +11,11 @@ test('loads the production page under the Pages subpath and imports an export', 
   await page.goto('./');
   await expect(page).toHaveTitle('VEX PLC · MakersDeck converter');
   await page.getByLabel('MakersDeck JSON file').setInputFiles(sample('motorLatch.json'));
-  await expect(page.getByRole('status')).toContainText('I0, I1, Q0');
-  await expect(page.getByRole('status')).toContainText('Full graph validation is pending');
+  await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
+  await expect(page.getByRole('status')).toHaveText('Imported motorLatch.json');
+  await expect(page.getByRole('heading', { name: 'Ladder logic on VEX hardware.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('converter-desktop.png'), fullPage: true });
   expect(failures).toEqual([]);
 });
 
@@ -22,13 +24,15 @@ test('shows errors and recovers with a valid program', async ({ page }) => {
   const input = page.getByLabel('MakersDeck JSON file');
   await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
+  await expect(page.getByRole('list', { name: 'Program tags' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toBeDisabled();
   await input.setInputFiles(sample('motorlatch-2.json'));
   await expect(page.getByRole('alert')).toContainText('TON');
   await input.setInputFiles(sample('temperature-threshold.plc.json'));
   await expect(page.getByRole('alert')).toContainText('FBD');
   await page.getByRole('button', { name: 'Load motor-latch example' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText('I0, I1, Q0');
+  await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
 });
 
 test('example is keyboard accessible on a narrow screen', async ({ page }) => {
@@ -39,6 +43,7 @@ test('example is keyboard accessible on a narrow screen', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Load motor-latch example' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('status')).toContainText('I0, I1, Q0');
+  await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('converter-mobile.png'), fullPage: true });
 });
