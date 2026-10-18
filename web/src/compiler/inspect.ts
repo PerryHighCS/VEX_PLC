@@ -1,10 +1,12 @@
 import { limits } from '../ir/types';
+import type { HardwareTag } from '../hardware/types';
 
 export interface Summary {
   name: string;
   nodes: number;
   wires: number;
   tags: string[];
+  hardwareTags: HardwareTag[];
 }
 export type Inspection =
   | { ok: true; summary: Summary }
@@ -37,6 +39,7 @@ export function inspectExport(text: string): Inspection {
     return { ok: false, message: 'The diagram exceeds the node or wire limit.' };
   }
   const tags = new Set<string>();
+  const outputs = new Set<string>();
   for (const node of program.nodes) {
     if (!record(node) || !Number.isSafeInteger(node.id) || typeof node.kind !== 'string') {
       return { ok: false, message: 'Each node needs an integer ID and a block kind.' };
@@ -48,6 +51,7 @@ export function inspectExport(text: string): Inspection {
       return { ok: false, message: `Node ${node.id}: a contact or coil requires a tag.` };
     }
     if (typeof node.tag === 'string') tags.add(node.tag);
+    if (node.kind === 'COIL' && typeof node.tag === 'string') outputs.add(node.tag);
   }
   return {
     ok: true,
@@ -56,6 +60,12 @@ export function inspectExport(text: string): Inspection {
       nodes: program.nodes.length,
       wires: program.wires.length,
       tags: [...tags].sort(),
+      hardwareTags: [...tags].sort().map(name => ({
+        name,
+        role: outputs.has(name) ? 'output' : 'input',
+        label: record(program.signalNames) && Object.hasOwn(program.signalNames, name) &&
+          typeof program.signalNames[name] === 'string' ? program.signalNames[name] : undefined,
+      })),
     },
   };
 }

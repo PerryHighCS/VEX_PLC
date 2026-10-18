@@ -8,7 +8,14 @@ describe('MakersDeck intake (not graph validation)', () => {
   it('reads the real latch export and unique tags', () => {
     const result = inspectExport(sample('motorLatch.json'));
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.summary.tags).toEqual(['I0', 'I1', 'Q0']);
+    if (result.ok) {
+      expect(result.summary.tags).toEqual(['I0', 'I1', 'Q0']);
+      expect(result.summary.hardwareTags).toEqual([
+        { name: 'I0', role: 'input', label: 'Start' },
+        { name: 'I1', role: 'input', label: 'Stop' },
+        { name: 'Q0', role: 'output', label: 'Motor' },
+      ]);
+    }
   });
   it('rejects unsupported blocks with source IDs', () => {
     expect(inspectExport(sample('motorlatch-2.json'))).toMatchObject({

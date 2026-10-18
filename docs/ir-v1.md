@@ -8,7 +8,29 @@ Status: proposed file contract. TypeScript types and the in-memory C++ Boolean e
 - `name`: display name; `scanIntervalMs`: initially 20 ms. Controller bounds must be established during hardware integration.
 - `tags`: unique named Boolean tags with roles `input`, `output`, or `internal`. State initializes false; an optional `initial` field can only be false.
 - `networks`: ordered expressions and their write targets. Exactly one writer per non-input tag; input tags cannot be written.
-- `hardware`: bindings for physical input/output tags, kept separate from interpreter instructions. Digital inputs use three-wire ports A–H; motors use Smart Ports 1–21 and an explicitly configured velocity percentage. Bounds and supported physical behavior must be validated by the adapter.
+- `hardware`: bindings for physical input/output tags, kept separate from interpreter instructions. `digitalInput`, `digitalOutput`, `threeWireMotor`, and `servo` devices use three-wire ports A–H and share the same exclusive port pool. `motor` means Smart Motor on Smart Ports 1–21. Each port may be assigned to only one tag; Smart Ports and three-wire ports are independent. The adapter must revalidate these rules and actual device availability.
+
+The UI identifies coil-written tags as outputs and other contact tags as inputs, independent of tag spelling or node order. Output feedback contacts do not create another input assignment. Original signal names label the controls. This is intake metadata, not full graph validation; internal-only tag declarations remain future compiler work. No physical output type or port is inferred from plant simulation parameters. Students explicitly choose an output device and a port. Motor velocity starts at an editable 50%; targets and servo positions start blank. Reimporting or replacing the program clears all assignments. The validator returns typed hardware bindings only after all assignments are valid; inactive device/mode settings are omitted.
+
+Example digital output binding: `"Q0": { "device": "digitalOutput", "port": "H" }`. See the official [VEX digital output API](https://api.vex.com/v5/home/cpp/3-Wire_Devices/DigitalOut.html) and [LED API](https://api.vex.com/v5/home/cpp/3-Wire_Devices/LED.html). Physical driving and failure behavior still require adapter implementation and hardware acceptance.
+
+## Output settings and planned adapter semantics
+
+These are configuration contracts for the future adapter, not implemented hardware execution. Boolean ladder values remain independent of device-specific commands.
+
+| Device | Settings | Boolean behavior |
+| --- | --- | --- |
+| `digitalOutput` | A–H | ON drives high; OFF drives low |
+| `threeWireMotor` | A–H, `velocityPct` 0–100, `direction` forward/reverse | ON runs an MC29-connected motor; OFF stops |
+| `servo` | A–H, `onPositionPct` and `offPositionPct`, each 0–100 | Normal operation commands the position associated with the Boolean state |
+| `motor`, mode `run` | 1–21, `velocityPct` 0–100, `direction`, `stopMode` coast/brake/hold | ON runs; OFF stops using the selected stop behavior |
+| `motor`, mode `position` | 1–21, `velocityPct` 0–100, finite `targetPositionDeg`, `stopMode` | Rising ON starts a nonblocking absolute move once; OFF cancels/stops |
+
+The controller/adapter owns prior command state, separate from PLC tag state. Do not reissue a target movement every scan. A completed move stays complete while ON; another rising edge restarts the command. Negative targets are valid. Startup encoder zero is the reference, not a physical homing operation. Establish the reference only as part of validated hardware initialization and do not reset it every scan. Position movement must use `waitForCompletion=false` and leave the scan loop responsive. Coast/brake/hold also defines the desired completion behavior; hardware testing must verify it.
+
+Servo settings use the API's documented percentage range to avoid mixing the different Blocks and C++ degree conventions. Ordinary OFF position can cause movement and is not a fault-safe action. Adapter integration must establish device-specific fault handling and initialization behavior before enabling physical outputs; clearing the PLC Boolean state must not automatically command servo OFF positions on failure. The C++ engine's cleared fault values do not alone implement physical shutdown.
+
+References: [Smart Motor movement and stop modes](https://api.vex.com/v5/home/cpp/Motors_and_MotorControllers/motor_and_motor_group.html), [MC29 motor API](https://api.vex.com/v5/home/cpp/Motors_and_MotorControllers/motor_393.html), and [servo percentage API](https://api.vex.com/v5/home/cpp/Motors_and_MotorControllers/servo_motor.html).
 
 ## Boolean instructions
 

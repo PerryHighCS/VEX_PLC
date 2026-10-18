@@ -15,6 +15,6 @@ Record the tested extension, SDK, and compiler versions here during integration.
 
 ## Hardware milestone
 
-Implement `VEXHardware.cpp` for mapped digital inputs and motor run/stop outputs, and `PLCController.cpp` for bounded SD loading, validation, initialization, scan scheduling, and diagnostics. Missing files, invalid configuration, missing devices, and execution faults must prevent running or stop outputs.
+Implement `VEXHardware.cpp` for mapped digital inputs, LED/digital outputs, MC29 motors, servos, and Smart Motor run/position outputs, and `PLCController.cpp` for bounded SD loading, validation, initialization, scan scheduling, and diagnostics. Follow the device settings and nonblocking motion contracts in [IR v1](../docs/ir-v1.md). Missing files, invalid configuration, missing devices, and execution faults must prevent running or stop outputs. Verify servo-specific startup/fault behavior separately; its normal OFF position is not a safe shutdown guarantee.
 
 The SD filename, wiring directions, and motor stop mode must be specified and tested before publishing student installation instructions. Test the latch sequence with two physical buttons and one motor, then change the SD program without recompiling. Record hardware results separately from desktop tests. A software stop is not a physical safety-rated emergency stop.

@@ -1,17 +1,17 @@
 :root { font-family: system-ui, sans-serif; color: #17241e; background: #f2f3ee; font-synthesis: none; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-main { max-width: 1280px; margin: 0 auto; padding: 64px 28px 32px; }
+main { max-width: 1600px; margin: 0 auto; padding: 64px 28px 32px; }
 .eyebrow, .step { font-size: .75rem; font-weight: 700; letter-spacing: .12em; color: #456455; }
 h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.12; letter-spacing: -.035em; margin: 22px 0 14px; }
 header { margin-bottom: 40px; }
 p { line-height: 1.6; }
-.workflow-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.workflow-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
 .panel { min-width: 0; min-height: 480px; background: #fff; border: 1px solid #d9dfd7; border-radius: 12px; padding: 24px; }
 h2 { font-size: 1.4rem; margin: 16px 0 8px; }
 label { display: block; font-weight: 600; margin-top: 24px; }
 input { display: block; width: 100%; margin: 10px 0 20px; padding: 12px; border: 1px solid #c3cdc4; border-radius: 6px; }
-button { font: inherit; font-weight: 600; border: 1px solid #287550; border-radius: 6px; padding: 12px 18px; background: #287550; color: white; cursor: pointer; }
+button { max-width: 100%; font: inherit; font-weight: 600; border: 1px solid #287550; border-radius: 6px; padding: 12px 18px; background: #287550; color: white; cursor: pointer; }
 .secondary { background: white; color: #245f43; }
 button:disabled { background: #e5e9e3; color: #5c665e; border-color: #ccd4ca; cursor: default; }
 :focus-visible { outline: 3px solid #c17625; outline-offset: 4px; }
@@ -30,5 +30,15 @@ button:disabled { background: #e5e9e3; color: #5c665e; border-color: #ccd4ca; cu
 .error { background: #fff0eb; color: #8d3020; padding: 16px; }
 .note, footer { color: #536258; font-size: .9rem; }
 footer { margin-top: 32px; }
-@media (max-width: 960px) { .workflow-cards { grid-template-columns: 1fr; } .panel { min-height: auto; } .section-heading { flex-direction: row; justify-content: space-between; align-items: center; } }
+.assignment { border: 1px solid #d9dfd7; border-radius: 8px; min-width: 0; margin: 20px 0 0; padding: 12px; }
+.assignment legend { padding: 0 5px; overflow-wrap: anywhere; max-width: 100%; font-weight: 600; }
+.assignment legend span { font-weight: 400; font-size: .85rem; }
+.assignment label { margin-top: 10px; font-size: .85rem; }
+.assignment select { display: block; width: 100%; min-width: 0; font: inherit; background: white; color: inherit; padding: 10px; border: 1px solid #c3cdc4; border-radius: 6px; margin-top: 6px; }
+.assignment input { font: inherit; margin: 6px 0 0; padding: 10px; }
+.assignment [aria-invalid="true"] { border-color: #b66b54; }
+.field-error { color: #8d3020; font-size: .8rem; line-height: 1.4; margin: 6px 0 0; }
+.assignment-count { color: #536258; font-size: .9rem; }
+@media (min-width: 761px) and (max-width: 1100px) { .workflow-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .workflow-cards { grid-template-columns: 1fr; } .panel { min-height: auto; } .section-heading { flex-direction: row; justify-content: space-between; align-items: center; } }
 @media (max-width: 500px) { main { padding: 32px 16px; } .panel { padding: 20px; } }
