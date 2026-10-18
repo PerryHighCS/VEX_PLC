@@ -59,7 +59,7 @@ export default function App() {
       <h1>Ladder logic on VEX hardware.</h1>
       <p>Prepare a MakersDeck program for the VEX V5 Brain.</p>
     </header>
-    <div className={`workflow-cards${loaded ? ' is-loaded' : ''}${download ? ' has-download' : ''}`}>
+    <div className={`workflow-cards${loaded ? ' is-loaded' : ''}`}>
     <div className="program-sidebar">
     <section className="panel" aria-labelledby="import-title">
       <div className="step">{loaded ? '01 / PROGRAM' : '01 / IMPORT'}</div>
@@ -104,6 +104,7 @@ export default function App() {
         </ul>
         {result.summary.tags.length === 0 && <p>No tags found.</p>}
       </div>}
+      {download && <ProgramDownload program={download} />}
     </section>
     </div>
     {result?.ok && <>
@@ -114,7 +115,6 @@ export default function App() {
         onChange={(name, draft) => setAssignments(previous => ({ ...previous, [name]: draft }))} />
       {artifact && !artifact.ok && <p role="alert" className="error">{artifact.message}</p>}
     </section>
-    {download && <ProgramDownload program={download} />}
     </>}
     </div>
     <footer>Perry High CS · VEX PLC</footer>
