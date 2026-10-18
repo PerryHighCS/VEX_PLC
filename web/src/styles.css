@@ -6,8 +6,11 @@ main { max-width: 1600px; margin: 0 auto; padding: 64px 28px 32px; }
 h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.12; letter-spacing: -.035em; margin: 22px 0 14px; }
 header { margin-bottom: 40px; }
 p { line-height: 1.6; }
-.workflow-cards { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; }
-.program-sidebar, .hardware-workspace { display: grid; gap: 20px; min-width: 0; }
+.workflow-cards { max-width: 600px; margin-inline: auto; }
+.workflow-cards.is-loaded { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; max-width: none; }
+.program-sidebar { display: grid; gap: 20px; min-width: 0; }
+.import-toggle { margin-top: 16px; }
+#import-controls:not([hidden]) { margin-top: 16px; }
 .panel { min-width: 0; background: #fff; border: 1px solid #d9dfd7; border-radius: 12px; padding: 24px; }
 h2 { font-size: 1.4rem; margin: 16px 0 8px; }
 label { display: block; font-weight: 600; margin-top: 24px; }
@@ -41,6 +44,8 @@ footer { margin-top: 32px; }
 .assignment [aria-invalid="true"] { border-color: #b66b54; }
 .field-error { color: #8d3020; font-size: .8rem; line-height: 1.4; margin: 6px 0 0; }
 .assignment-count { color: #536258; font-size: .9rem; }
-@media (max-width: 1000px) { .workflow-cards { grid-template-columns: 250px minmax(0, 1fr); gap: 20px; } }
-@media (max-width: 760px) { .workflow-cards { grid-template-columns: 1fr; } }
+@media (min-width: 761px) and (max-width: 1000px) {
+  .workflow-cards.is-loaded { grid-template-columns: 240px minmax(0, 1fr); gap: 20px; }
+}
+@media (max-width: 760px) { .workflow-cards.is-loaded { grid-template-columns: 1fr; gap: 20px; } }
 @media (max-width: 500px) { main { padding: 32px 16px; } .panel { padding: 20px; } }
