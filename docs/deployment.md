@@ -12,6 +12,6 @@ The repository is currently private. GitHub Pages availability for a private org
 
 See [GitHub's custom workflow guidance](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). The deployment job uses the `github-pages` environment and Pages/OIDC permissions; validation jobs have read-only repository access.
 
-Deployment is deliberately manual while the repository contains a scaffold. Enable push-to-main deployment after the hardware MVP and converter are ready. CI runs on pushes and pull requests regardless. Physical Brain testing and the VEX toolchain build remain separate release checks.
+Deployment is deliberately manual until the hardware MVP has passed acceptance. Enable push-to-main deployment when the release is ready. CI runs on pushes and pull requests regardless. Physical Brain testing and the VEX toolchain build remain separate release checks.
 
 Playwright uses its [webServer configuration](https://playwright.dev/docs/test-webserver) to serve the production build. CI installs Chromium/system dependencies following [Playwright CI guidance](https://playwright.dev/docs/ci). Failure reports are retained for seven days.

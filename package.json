@@ -10,11 +10,12 @@
     "build": "npm run build --workspace web",
     "typecheck": "npm run typecheck --workspace web",
     "test:web": "npm run test --workspace web",
+    "test:contract": "npm run build:runtime && npm run test:contract --workspace web",
     "test:runtime": "node scripts/runtime.mjs test",
     "build:runtime": "node scripts/runtime.mjs build",
     "build:vex": "node scripts/build-vex.mjs",
-    "test": "npm run typecheck && npm run test:web && npm run test:runtime",
-    "test:e2e": "npm run build && npm run test:e2e --workspace web",
+    "test": "npm run typecheck && npm run test:web && npm run test:runtime && npm run test:contract --workspace web",
+    "test:e2e": "npm run build:runtime && npm run build && npm run test:e2e --workspace web",
     "preview": "npm run preview --workspace web"
   }
 }

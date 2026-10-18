@@ -16,7 +16,7 @@ const supported = new Set(['rail', 'NO', 'NC', 'COIL']);
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// Intake checks only. Graph validation and IR compilation are not yet implemented.
+// Intake checks only. compileLadder owns graph validation and IR emission.
 export function inspectExport(text: string): Inspection {
   if (new TextEncoder().encode(text).length > limits.importBytes) {
     return { ok: false, message: 'The file exceeds the 1 MiB import limit.' };

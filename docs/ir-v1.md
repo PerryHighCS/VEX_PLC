@@ -1,6 +1,6 @@
 # Intermediate representation (IR) v1
 
-Status: proposed file contract. TypeScript types and the in-memory C++ Boolean engine exist; compiler emission and JSON loading do not yet exist. The wire-format example is in [DESIGN.md](../DESIGN.md).
+Status: file contract emitted by the TypeScript Boolean ladder compiler and consumed through a test bridge by the in-memory C++ engine. The production JSON loader and VEX adapter are not implemented yet. The wire-format example is in [DESIGN.md](../DESIGN.md).
 
 ## Envelope and declarations
 
@@ -10,7 +10,9 @@ Status: proposed file contract. TypeScript types and the in-memory C++ Boolean e
 - `networks`: ordered expressions and their write targets. Exactly one writer per non-input tag; input tags cannot be written.
 - `hardware`: bindings for physical input/output tags, kept separate from interpreter instructions. `digitalInput`, `digitalOutput`, `threeWireMotor`, and `servo` devices use three-wire ports A–H and share the same exclusive port pool. `motor` means Smart Motor on Smart Ports 1–21. Each port may be assigned to only one tag; Smart Ports and three-wire ports are independent. The adapter must revalidate these rules and actual device availability.
 
-The UI identifies coil-written tags as outputs and other contact tags as inputs, independent of tag spelling or node order. Output feedback contacts do not create another input assignment. Original signal names label the controls. This is intake metadata, not full graph validation; internal-only tag declarations remain future compiler work. No physical output type or port is inferred from plant simulation parameters. Students explicitly choose an output device and a port. Motor velocity starts at an editable 50%; targets and servo positions start blank. Reimporting or replacing the program clears all assignments. The validator returns typed hardware bindings only after all assignments are valid; inactive device/mode settings are omitted.
+The compiler identifies coil-written tags as outputs and other contact tags as inputs, independent of tag spelling or node order. Output feedback contacts do not create another input assignment. Original signal names label the controls. Internal-only tag declarations remain future compiler work. No physical output type or port is inferred from plant simulation parameters. Students explicitly choose an output device and a port. Motor velocity starts at an editable 50%; targets and servo positions start blank. Reimporting or replacing the program clears all assignments. The validator returns typed hardware bindings only after all assignments are valid; inactive device/mode settings are omitted.
+
+The compiler requires exactly one rail, at least one coil, unique node/wire IDs and output writers, supported `out` → `in` terminals, no structural cycles, and no disconnected/dead branches. Coil outputs cannot power downstream nodes. Parallel predecessors combine with OR; NO/NC contacts gate incoming power with a read/inverted read. Shared subgraphs are expanded into bounded instructions, with canonical node-ID ordering. A contact reading an output is a state read and does not create a structural cycle.
 
 Example digital output binding: `"Q0": { "device": "digitalOutput", "port": "H" }`. See the official [VEX digital output API](https://api.vex.com/v5/home/cpp/3-Wire_Devices/DigitalOut.html) and [LED API](https://api.vex.com/v5/home/cpp/3-Wire_Devices/LED.html). Physical driving and failure behavior still require adapter implementation and hardware acceptance.
 
@@ -50,8 +52,10 @@ All input values and prior committed internal/output state are snapshotted befor
 
 Invalid programs are rejected before execution. Scan faults clear state and require reset/reload. The controller owns actual device stops and must never leave a motor running on a fault. Source faults must survive into diagnostics.
 
-Limits: 256 tags, 256 networks, 8,192 total instructions, stack depth 128. Imports are limited to 1 MiB, 512 diagram nodes, and 2,048 wires. The future loader must enforce file bounds before parsing/allocating and validate names, operand shapes, bindings, source references, and envelope fields. Resource values must be checked against VEX hardware before release.
+Limits: 256 tags, 256 networks, 8,192 total instructions, stack depth 128. Imports are limited to 1 MiB, 512 diagram nodes, and 2,048 wires. Program and tag names are at most 128 UTF-8 bytes; names cannot be blank and tag names cannot have surrounding whitespace. Final pretty-printed downloads, including hardware, are limited to 1 MiB. The future loader must enforce file bounds before parsing/allocating and validate names, operand shapes, bindings, source references, and envelope fields. Resource values must be checked against VEX hardware before release.
 
 The native engine validates resolved roles, indices, opcodes, constants, writers, stack shape, and limits. It does not currently parse or validate the file envelope or physical bindings. Native tests use in-memory fixtures, not MakersDeck compatibility claims.
+
+Compiler/runtime contract tests and browser download tests translate JSON tag names and instructions into a bounded test transport for `plc_contract_runner`. Execution stays in the existing C++ core; there is no TypeScript PLC evaluator. This transport is test-only and does not stand in for validation of the future production JSON loader or physical device behavior.
 
 Timers, counters, arithmetic, numeric tags, and FBD are unsupported. Define and test their semantics and versioning before extending this contract. Future WebAssembly execution must load this same contract and use the shared C++ core.

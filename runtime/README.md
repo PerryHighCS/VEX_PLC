@@ -23,3 +23,5 @@ ctest --test-dir build/runtime --output-on-failure
 Faults clear values and remain latched until explicit reset/reload. A rejected load discards the prior program. Inspection exposes committed values, successful scan count, and source-linked status. The eventual hardware controller must translate faults into physical motor stops; clearing software values alone does not stop hardware.
 
 See [IR v1](../docs/ir-v1.md) for the proposed file contract and remaining loader work.
+
+`plc_contract_runner` is built alongside native tests. It accepts a bounded test-only token stream with resolved tag indices, instructions, and input scans, then executes the same core. `npm run test:contract` and Playwright download tests use it to check compiler output. It does not parse JSON or drive hardware. Run `npm test` from the root to include this contract check with the unit/native checks.

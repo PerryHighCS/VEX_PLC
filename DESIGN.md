@@ -120,13 +120,15 @@ Reject structural cycles, dangling wires, invalid terminal connections, ambiguou
 
 Validate stack operand types, underflow, and exactly one Boolean result per network. Proposed initial limits: 1 MiB imported JSON, 512 nodes, 2,048 wires, 256 tags, 256 networks, 8,192 emitted instructions, and stack depth 128. Fail explicitly when expansion exceeds limits; no silent truncation. These are bounded defaults to validate against the eventual Brain runtime.
 
+Program and tag names are limited to 128 UTF-8 bytes before expansion. Final pretty-printed downloads, including bindings, must fit within 1 MiB.
+
 Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Digital inputs, LED / digital outputs, MC29 motors, and servos share exclusive three-wire ports A–H. Smart Motors use Smart Ports 1–21. Both motor types use velocity percentages 0–100 and run direction. Smart Motors also support absolute target positions in degrees and coast/brake/hold stop behavior. Servos use separate Boolean ON/OFF positions, each 0–100%. Output device type and all physical ports require an explicit choice. Position mode requires an explicit target, and servo mode requires both positions. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior. See `docs/ir-v1.md` for motion command semantics.
 
 ## Page experience
 
 1. Initially show only Import. Import a file or load a clearly labeled motor-latch example. After a successful import, collapse its controls into the program overview in one left-hand card and reveal hardware assignment; allow reopening with Change program. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics as implemented. Failed imports keep the import controls visible and hide later steps.
 2. Configure hardware mappings in the middle workspace, with responsive tiles for each tag and validation next to each field. Tiles grow independently for device-specific settings. Stack the layout on small screens. Show signal names, device selection, port, and motor velocity. Preserve assignments when reopening Import; clear them when importing/replacing a program.
-3. Reveal Download on the right only when a validated compiled artifact and complete valid hardware assignments are available. Download the validated program JSON and show SD-card, wiring, and Brain application instructions. Until compilation is implemented, no Download card is shown; assigning hardware alone is not sufficient readiness.
+3. Reveal Download on the right when the imported Boolean graph compiles and all hardware assignments are valid. Export the compiled JSON with the current hardware settings. Invalid settings, reimports, and compilation errors hide Download. Show SD-card, wiring, and Brain application instructions as hardware integration becomes available.
 
 Do not offer export while errors or missing mappings remain. Handle malformed files and oversized input without losing the page. Keep file processing local and provide keyboard-accessible controls and responsive layouts.
 
@@ -136,7 +138,7 @@ The first acceptance test checks OFF → Start ON → release held ON → Stop O
 
 Compiler tests cover serial AND, parallel OR, NC inversion, shared branches, array/coordinate independence, and each graph rejection. IR tests cover unknown opcodes, undeclared tags, type/stack errors, duplicate writers, and resource limits. Hardware tests cover incompatible bindings, port conflicts, and invalid velocities.
 
-An integration test compiles the motor latch fixture in TypeScript, loads the emitted JSON in the native C++ interpreter, and runs the acceptance sequence. The native harness supplies inputs and timestamps; it is test infrastructure, not a separate emulator product. Real MakersDeck exports will become compatibility fixtures when available; synthetic fixtures must remain labeled as such. Check production assets under a GitHub project subpath before deployment.
+An integration test compiles the real motor latch fixture in TypeScript and runs the acceptance sequence in the native C++ interpreter. Browser tests also pass downloaded instructions to that core. A test-only bridge resolves names and serializes instructions to a bounded token transport; it does not implement the future SD JSON loader. The native harness supplies inputs and timestamps; it is test infrastructure, not a separate emulator product. Synthetic fixtures must remain labeled as such. Check production assets under a GitHub project subpath before deployment.
 
 Playwright tests exercise the production converter in a browser: import the latch fixture, inspect its logic/tag preview, configure valid hardware mappings, download the program, and validate the downloaded JSON. Also cover malformed and unsupported imports, visible source-linked diagnostics, mapping errors and disabled export, recovery by importing a valid file, and the built-in example. Feed the browser-downloaded program to the native C++ harness to verify its latch behavior.
 
@@ -155,8 +157,9 @@ Foundation checklist:
 - [ ] Implement IR JSON loader and full compiler/runtime contract tests.
 - [ ] Integrate and build the official VEX project, adapter, and controller.
 - [ ] Complete physical latch and safe-failure acceptance.
-- [ ] Implement graph compilation, hardware mappings, and downloadable programs.
-- [ ] Complete browser download-to-native tests and publish the usable converter.
+- [x] Implement Boolean graph compilation, hardware mappings, and downloadable programs.
+- [x] Check compiled and browser-downloaded latch instructions with the native C++ core through a test-only bridge.
+- [ ] Verify the production JSON loader and publish the converter after hardware acceptance.
 
 1. Specify IR v1 and implement the minimal portable C++ interpreter. Validate the latch, scan semantics, and failure cases with native tests.
 2. Integrate VEX hardware, SD loading, safe output handling, and the controller. Prove the hand-authored latch program on the Brain.

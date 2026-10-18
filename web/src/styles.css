@@ -8,6 +8,7 @@ header { margin-bottom: 40px; }
 p { line-height: 1.6; }
 .workflow-cards { max-width: 600px; margin-inline: auto; }
 .workflow-cards.is-loaded { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; max-width: none; }
+.workflow-cards.has-download { grid-template-columns: 260px minmax(0, 1fr) 280px; }
 .program-sidebar { display: grid; gap: 20px; min-width: 0; }
 .import-toggle { margin-top: 16px; }
 #import-controls:not([hidden]) { margin-top: 16px; }
@@ -44,8 +45,10 @@ footer { margin-top: 32px; }
 .assignment [aria-invalid="true"] { border-color: #b66b54; }
 .field-error { color: #8d3020; font-size: .8rem; line-height: 1.4; margin: 6px 0 0; }
 .assignment-count { color: #536258; font-size: .9rem; }
-@media (min-width: 761px) and (max-width: 1000px) {
+@media (min-width: 761px) and (max-width: 1150px) {
   .workflow-cards.is-loaded { grid-template-columns: 240px minmax(0, 1fr); gap: 20px; }
+  .program-sidebar { grid-row: 1 / span 2; }
+  .download-panel { grid-column: 2; }
 }
 @media (max-width: 760px) { .workflow-cards.is-loaded { grid-template-columns: 1fr; gap: 20px; } }
 @media (max-width: 500px) { main { padding: 32px 16px; } .panel { padding: 20px; } }

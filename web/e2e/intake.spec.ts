@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import type { Program } from '../src/ir/types';
+import { runNative, latchScans, latchOutputs } from '../test-support/native';
 
 const sample = (name: string) => fileURLToPath(new URL(`../../samples/${name}`, import.meta.url));
 test('loads the production page under the Pages subpath and imports an export', async ({ page }) => {
@@ -49,6 +52,11 @@ test('shows errors and recovers with a valid program', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('TON');
   await input.setInputFiles(sample('temperature-threshold.plc.json'));
   await expect(page.getByRole('alert')).toContainText('FBD');
+  const invalidGraph = JSON.parse(readFileSync(sample('motorLatch.json'), 'utf8'));
+  invalidGraph.program.wires[0].from.nodeId = 36191;
+  await input.setInputFiles({ name: 'cycle.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalidGraph)) });
+  await expect(page.getByRole('alert')).toContainText('structural cycle');
+  await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Load motor-latch example' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
@@ -88,10 +96,37 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   const velocity = page.getByLabel('Q0 velocity (%)', { exact: true });
   await velocity.fill('101');
   await expect(velocity).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toHaveCount(0);
   await velocity.fill('65');
   await expect(hardware.getByRole('status')).toHaveText('3 of 3 tags assigned');
-  await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toHaveCount(0);
+  const downloadButton = page.getByRole('button', { name: 'Download VEX PLC program' });
+  await expect(downloadButton).toBeEnabled();
+  const readyCards = await page.locator('.workflow-cards section.panel').all();
+  const readyBounds = await Promise.all(readyCards.map(card => card.boundingBox()));
+  expect(readyBounds).toHaveLength(3);
+  expect(readyBounds[1]!.x + readyBounds[1]!.width).toBeLessThan(readyBounds[2]!.x);
+  const downloadEvent = page.waitForEvent('download');
+  await downloadButton.click();
+  const downloaded = await downloadEvent;
+  expect(downloaded.suggestedFilename()).toBe('motorLatch.vex-plc.json');
+  const downloadPath = test.info().outputPath(downloaded.suggestedFilename());
+  await downloaded.saveAs(downloadPath);
+  const program = JSON.parse(readFileSync(downloadPath, 'utf8')) as Program;
+  expect(program).toMatchObject({ format: 'vex-plc', version: 1, name: 'motorLatch', hardware: {
+    I0: { device: 'digitalInput', port: 'A' }, I1: { device: 'digitalInput', port: 'B' },
+    Q0: { device: 'motor', port: 21, mode: 'run', velocityPct: 65 },
+  } });
+  expect(runNative(program, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const mobileProgram = await page.getByRole('region', { name: 'motorLatch', exact: true }).boundingBox();
+  const mobileHardware = await hardware.boundingBox();
+  const mobileDownload = await page.getByRole('region', { name: 'Transfer to the Brain' }).boundingBox();
+  expect(mobileProgram!.y + mobileProgram!.height).toBeLessThan(mobileHardware!.y);
+  expect(mobileHardware!.y + mobileHardware!.height).toBeLessThan(mobileDownload!.y);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel('Q0 device', { exact: true }).selectOption('digitalOutput');
+  await expect(downloadButton).toHaveCount(0);
   await expect(velocity).toHaveCount(0);
   await expect(page.getByLabel('Q0 port', { exact: true })).toHaveValue('');
   await page.getByLabel('Q0 port', { exact: true }).selectOption('A');
@@ -116,9 +151,19 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   await expect(page.getByLabel('Q0 direction', { exact: true })).toHaveCount(0);
   const target = page.getByLabel('Q0 target position (°)', { exact: true });
   await expect(target).toHaveAttribute('aria-invalid', 'true');
+  await expect(downloadButton).toHaveCount(0);
   await target.fill('-360');
   await page.getByLabel('Q0 stop mode', { exact: true }).selectOption('hold');
   await expect(hardware.getByRole('status')).toHaveText('3 of 3 tags assigned');
+  await expect(downloadButton).toBeEnabled();
+  const positionEvent = page.waitForEvent('download');
+  await downloadButton.click();
+  const positionFile = await positionEvent;
+  const positionPath = test.info().outputPath('position.vex-plc.json');
+  await positionFile.saveAs(positionPath);
+  expect(JSON.parse(readFileSync(positionPath, 'utf8')).hardware.Q0).toEqual({
+    device: 'motor', port: 1, mode: 'position', velocityPct: 65, targetPositionDeg: -360, stopMode: 'hold',
+  });
   const sidebarAfter = await page.locator('.program-sidebar').boundingBox();
   expect(sidebarAfter!.height).toBe(sidebarBefore!.height);
   expect(sidebarAfter!.width).toBe(sidebarBefore!.width);
@@ -133,6 +178,7 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   await expect(page.getByLabel('I0 port', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Q0 device', { exact: true })).toHaveValue('');
   await expect(hardware.getByRole('status')).toHaveText('0 of 3 tags assigned');
+  await expect(downloadButton).toHaveCount(0);
   await page.getByRole('button', { name: 'Change program' }).click();
   await page.getByLabel('MakersDeck JSON file').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');

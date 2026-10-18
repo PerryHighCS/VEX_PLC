@@ -1,6 +1,8 @@
-// Proposed intermediate representation (IR) v1. See docs/ir-v1.md.
+// Intermediate representation (IR) v1. See docs/ir-v1.md.
 export const limits = {
   importBytes: 1_048_576,
+  programBytes: 1_048_576,
+  nameBytes: 128,
   nodes: 512,
   wires: 2_048,
   tags: 256,

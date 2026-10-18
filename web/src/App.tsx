@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import example from '../../samples/motorLatch.json?raw';
-import { inspectExport, type Inspection } from './compiler/inspect';
+import { bindHardware, compileLadder, type Compilation } from './compiler/compile';
 import { limits } from './ir/types';
 import HardwareAssignments from './components/HardwareAssignments';
+import ProgramDownload from './components/ProgramDownload';
 import { createAssignments, validateAssignments } from './hardware/assignments';
 import type { Assignments } from './hardware/types';
 
 export default function App() {
-  const [result, setResult] = useState<Inspection | null>(null);
+  const [result, setResult] = useState<Compilation | null>(null);
   const [reading, setReading] = useState(false);
   const [filename, setFilename] = useState('');
   const [assignments, setAssignments] = useState<Assignments>({});
@@ -22,9 +23,11 @@ export default function App() {
   }, [loaded, importOpen]);
   const tags = result?.ok ? result.summary.hardwareTags : [];
   const validation = validateAssignments(tags, assignments);
+  const artifact = result?.ok && validation.ok ? bindHardware(result.program, validation.hardware) : null;
+  const download = artifact?.ok ? artifact.program : null;
 
   function inspect(text: string) {
-    const inspection = inspectExport(text);
+    const inspection = compileLadder(text);
     setResult(inspection);
     setImportOpen(false);
     setAssignments(inspection.ok ? createAssignments(inspection.summary.hardwareTags) : {});
@@ -56,7 +59,7 @@ export default function App() {
       <h1>Ladder logic on VEX hardware.</h1>
       <p>Prepare a MakersDeck program for the VEX V5 Brain.</p>
     </header>
-    <div className={`workflow-cards${loaded ? ' is-loaded' : ''}`}>
+    <div className={`workflow-cards${loaded ? ' is-loaded' : ''}${download ? ' has-download' : ''}`}>
     <div className="program-sidebar">
     <section className="panel" aria-labelledby="import-title">
       <div className="step">{loaded ? '01 / PROGRAM' : '01 / IMPORT'}</div>
@@ -109,8 +112,9 @@ export default function App() {
       <h2 id="hardware-title">Assign inputs &amp; outputs</h2>
       <HardwareAssignments tags={tags} assignments={assignments} validation={validation}
         onChange={(name, draft) => setAssignments(previous => ({ ...previous, [name]: draft }))} />
+      {artifact && !artifact.ok && <p role="alert" className="error">{artifact.message}</p>}
     </section>
-    {/* Step 03 / DOWNLOAD appears when the compiler supplies a validated program artifact. */}
+    {download && <ProgramDownload program={download} />}
     </>}
     </div>
     <footer>Perry High CS · VEX PLC</footer>
