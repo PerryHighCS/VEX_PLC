@@ -124,10 +124,9 @@ Hardware bindings are explicit. Check device/tag compatibility, supported ports,
 
 ## Page experience
 
-1. Initially show only Import. Import a file or load a clearly labeled motor-latch example. After a successful import, collapse its controls and reveal hardware assignment; allow reopening with Change program. Failed imports keep the import controls visible and hide later steps.
-2. Combine the collapsed import summary and program overview in one left-hand card. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics as implemented.
-3. Configure hardware mappings in the middle workspace, with responsive tiles for each tag and validation next to each field. Tiles grow independently for device-specific settings. Stack the layout on small screens. Show signal names, device selection, port, and motor velocity. Preserve assignments when reopening Import; clear them when importing/replacing a program.
-4. Reveal Download on the right only when a validated compiled artifact and complete valid hardware assignments are available. Download the validated program JSON and show SD-card, wiring, and Brain application instructions. Until compilation is implemented, no Download card is shown; assigning hardware alone is not sufficient readiness.
+1. Initially show only Import. Import a file or load a clearly labeled motor-latch example. After a successful import, collapse its controls into the program overview in one left-hand card and reveal hardware assignment; allow reopening with Change program. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics as implemented. Failed imports keep the import controls visible and hide later steps.
+2. Configure hardware mappings in the middle workspace, with responsive tiles for each tag and validation next to each field. Tiles grow independently for device-specific settings. Stack the layout on small screens. Show signal names, device selection, port, and motor velocity. Preserve assignments when reopening Import; clear them when importing/replacing a program.
+3. Reveal Download on the right only when a validated compiled artifact and complete valid hardware assignments are available. Download the validated program JSON and show SD-card, wiring, and Brain application instructions. Until compilation is implemented, no Download card is shown; assigning hardware alone is not sufficient readiness.
 
 Do not offer export while errors or missing mappings remain. Handle malformed files and oversized input without losing the page. Keep file processing local and provide keyboard-accessible controls and responsive layouts.
 

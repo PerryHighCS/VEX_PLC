@@ -59,7 +59,7 @@ export default function App() {
     <div className={`workflow-cards${loaded ? ' is-loaded' : ''}`}>
     <div className="program-sidebar">
     <section className="panel" aria-labelledby="import-title">
-      <div className="step">{loaded ? '01–02 / PROGRAM' : '01 / IMPORT'}</div>
+      <div className="step">{loaded ? '01 / PROGRAM' : '01 / IMPORT'}</div>
       <div className="section-heading">
         <h2 id="import-title">{result?.ok ? result.summary.name : 'Start with your MakersDeck export'}</h2>
         {loaded && <span className="badge">Ladder</span>}
@@ -105,12 +105,12 @@ export default function App() {
     </div>
     {result?.ok && <>
     <section className="panel" aria-labelledby="hardware-title">
-      <div className="step">03 / HARDWARE</div>
+      <div className="step">02 / HARDWARE</div>
       <h2 id="hardware-title">Assign inputs &amp; outputs</h2>
       <HardwareAssignments tags={tags} assignments={assignments} validation={validation}
         onChange={(name, draft) => setAssignments(previous => ({ ...previous, [name]: draft }))} />
     </section>
-    {/* Download is rendered only when the compiler supplies a validated program artifact. */}
+    {/* Step 03 / DOWNLOAD appears when the compiler supplies a validated program artifact. */}
     </>}
     </div>
     <footer>Perry High CS · VEX PLC</footer>
