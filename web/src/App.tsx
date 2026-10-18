@@ -48,6 +48,7 @@ export default function App() {
       <p>Prepare a MakersDeck program for the VEX V5 Brain.</p>
     </header>
     <div className="workflow-cards">
+    <div className="program-sidebar">
     <section className="panel" aria-labelledby="import-title">
       <div className="step">01 / IMPORT</div>
       <h2 id="import-title">Start with your MakersDeck export</h2>
@@ -90,6 +91,8 @@ export default function App() {
         {result.summary.tags.length === 0 && <p>No tags found.</p>}
       </div> : <p className="empty-state">Import a program to view its details.</p>}
     </section>
+    </div>
+    <div className="hardware-workspace">
     <section className="panel" aria-labelledby="hardware-title">
       <div className="step">03 / HARDWARE</div>
       <h2 id="hardware-title">Assign inputs &amp; outputs</h2>
@@ -110,6 +113,7 @@ export default function App() {
       <p id="download-status" className="note">{!result?.ok ? 'Import a program to get started.' :
         !validation.ok ? 'Complete the hardware assignments before downloading.' : 'No compiled program available.'}</p>
     </section>
+    </div>
     </div>
     <footer>Perry High CS · VEX PLC</footer>
   </main>;

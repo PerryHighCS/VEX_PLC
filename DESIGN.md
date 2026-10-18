@@ -126,7 +126,7 @@ Hardware bindings are explicit. Check device/tag compatibility, supported ports,
 
 1. Import a file or load a clearly labeled motor-latch example.
 2. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics.
-3. Configure hardware mappings in a vertical card, using one field group per tag with validation next to each field. Show signal names, device selection, port, and motor velocity. Clear assignments when importing/replacing a program.
+3. Configure hardware mappings in a wide workspace alongside the import/program sidebar, with responsive tiles for each tag and validation next to each field. Tiles grow independently for device-specific settings; download follows the workspace. Stack the layout on small screens. Show signal names, device selection, port, and motor velocity. Clear assignments when importing/replacing a program.
 4. Download the validated program JSON and show SD-card, wiring, and Brain application instructions.
 
 Disable export while errors or missing mappings remain. Handle malformed files and oversized input without losing the page. Keep file processing local and provide keyboard-accessible controls and responsive layouts.

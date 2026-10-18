@@ -87,7 +87,9 @@ export default function HardwareAssignments({ tags, assignments, validation, onC
 }) {
   return <>
     <p className="assignment-count" role="status">{validation.assigned} of {tags.length} tags assigned</p>
-    {tags.map(tag => <Assignment key={tag.name} tag={tag} draft={assignments[tag.name]}
-      errors={validation.errors[tag.name]} onChange={draft => onChange(tag.name, draft)} />)}
+    <div className="assignment-grid">
+      {tags.map(tag => <Assignment key={tag.name} tag={tag} draft={assignments[tag.name]}
+        errors={validation.errors[tag.name]} onChange={draft => onChange(tag.name, draft)} />)}
+    </div>
   </>;
 }

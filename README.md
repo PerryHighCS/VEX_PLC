@@ -11,7 +11,7 @@ Repository foundation, not a complete converter or Brain application:
 - Vitest, Playwright, CI, and a manually triggered GitHub Pages deployment workflow.
 - Proposed intermediate representation (IR) v1 types and contract.
 
-Graph compilation, JSON loading in C++, VEX hardware integration, and program download are still pending. The page presents import, program overview, hardware assignments, and download as vertical cards on desktop, two columns on tablets, and stacked on small screens. Assign digital inputs to A–H. Outputs can be LED/digital outputs, MC29 motors, or servos on A–H, or Smart Motors on ports 1–21. Configure motor velocity/direction, Smart Motor run/position and stop settings, or servo ON/OFF positions. Assignments show missing values, port conflicts, and invalid motion settings, and reset when a program is imported. Download remains disabled until compiled output is available. Original MakersDeck exports live in `samples/`.
+Graph compilation, JSON loading in C++, VEX hardware integration, and program download are still pending. The page places import and program overview in a left sidebar, hardware assignments in a wider workspace with responsive tag tiles, and download below the assignments. Small screens stack the sections. Assign digital inputs to A–H. Outputs can be LED/digital outputs, MC29 motors, or servos on A–H, or Smart Motors on ports 1–21. Configure motor velocity/direction, Smart Motor run/position and stop settings, or servo ON/OFF positions. Assignments show missing values, port conflicts, and invalid motion settings, and reset when a program is imported. Download remains disabled until compiled output is available. Original MakersDeck exports live in `samples/`.
 
 ## Development
 
