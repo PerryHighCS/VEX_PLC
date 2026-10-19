@@ -1,0 +1,206 @@
+#include "plc/loader.hpp"
+#include "nlohmann/json.hpp"
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+
+using Json = nlohmann::json;
+using namespace plc;
+namespace {
+std::size_t cases = 0;
+void check(bool condition, const std::string& label) {
+  if (!condition) { std::cerr << "FAIL: " << label << '\n'; std::exit(1); }
+}
+Json fixture() {
+  return Json::parse(R"({"format":"vex-plc","version":1,"name":"motorLatch","scanIntervalMs":20,
+    "tags":[{"name":"I0","type":"bool","role":"input"},{"name":"I1","type":"bool","role":"input"},
+      {"name":"Q0","type":"bool","role":"output","initial":false}],
+    "networks":[{"sourceNodeId":6,"evaluate":[["READ","I0"],["READ","Q0"],["OR"],["READ","I1"],["NOT"],["AND"]],
+      "instructionSourceNodeIds":[1,2,3,4,5,6],"write":"Q0"}],
+    "hardware":{"I0":{"device":"digitalInput","port":"A"},"I1":{"device":"digitalInput","port":"B"},
+      "Q0":{"device":"motor","port":1,"velocityPct":50,"mode":"run","direction":"forward","stopMode":"coast"}}})");
+}
+LoadedProgram accept(const Json& json, const std::string& label) {
+  LoadedProgram loaded;
+  const auto result = load_program(json.dump(), loaded);
+  check(static_cast<bool>(result), label + ": " + result.message);
+  ++cases; return loaded;
+}
+LoadStatus reject_text(const std::string& bytes, const std::string& label) {
+  auto loaded = accept(fixture(), "seed prior metadata");
+  const auto status = load_program(bytes, loaded);
+  check(!static_cast<bool>(status), label + ": must reject");
+  check(!status.message.empty(), label + ": diagnostic");
+  check(loaded.program.tags.empty() && loaded.program.networks.empty() && loaded.hardware.empty() && loaded.tag_names.empty() && loaded.name.empty(), label + ": clear partial/old output");
+  ++cases; return status;
+}
+void reject_change(const std::string& label, const std::function<void(Json&)>& change) {
+  auto json = fixture(); change(json); reject_text(json.dump(), label);
+}
+void add_output(Json& json, const std::string& name) {
+  json["tags"].push_back({{"name", name}, {"type", "bool"}, {"role", "output"}});
+  json["networks"].push_back({{"sourceNodeId", 7}, {"evaluate", Json::array({Json::array({"CONST", false})})}, {"instructionSourceNodeIds", Json::array({7})}, {"write", name}});
+}
+void set_expression(Json& json, std::size_t pushes) {
+  auto& network = json["networks"][0];
+  network["evaluate"] = Json::array(); network["instructionSourceNodeIds"] = Json::array();
+  for (std::size_t i = 0; i < pushes; ++i) { network["evaluate"].push_back(Json::array({"CONST", false})); network["instructionSourceNodeIds"].push_back(42); }
+  for (std::size_t i = 1; i < pushes; ++i) { network["evaluate"].push_back(Json::array({"AND"})); network["instructionSourceNodeIds"].push_back(42); }
+}
+} // namespace
+
+int main() {
+  auto json = fixture();
+  auto loaded = accept(json, "latch loads");
+  check(loaded.name == "motorLatch" && loaded.scan_interval_ms == 20, "metadata");
+  check(loaded.tag_names == std::vector<std::string>({"I0", "I1", "Q0"}), "tag names");
+  check(loaded.hardware[0].device == Device::digital_input && loaded.hardware[0].port == 1, "normalize A to port 1");
+  check(loaded.hardware[2].device == Device::motor && loaded.hardware[2].port == 1 && loaded.hardware[2].velocity_pct == 50, "motor binding");
+  check(loaded.program.networks[0].evaluate[0].source_node_id == 1, "source references retained");
+  Interpreter interpreter;
+  check(static_cast<bool>(load_program_into(interpreter, json.dump(), loaded)), "activate file");
+  const bool starts[] = {false, true, false, false, false, true, true};
+  const bool stops[] = {false, false, false, true, false, false, true};
+  const bool expected[] = {false, true, true, false, false, true, false};
+  Values inputs{};
+  for (std::size_t i = 0; i < 7; ++i) {
+    inputs[0] = starts[i]; inputs[1] = stops[i];
+    check(static_cast<bool>(interpreter.scan(inputs, 3, i * 20)) && interpreter.values()[2] == expected[i], "parsed latch sequence");
+  }
+  inputs[0] = true; inputs[1] = false;
+  check(static_cast<bool>(interpreter.scan(inputs, 3, 140)) && interpreter.values()[2], "energize before failed reload");
+  check(!static_cast<bool>(load_program_into(interpreter, "{", loaded)), "failed reload");
+  check(!interpreter.values()[2] && interpreter.scans() == 0 && interpreter.status().error == Error::not_loaded, "failed reload unloads old state");
+  check(interpreter.scan(inputs, 3, 160).error == Error::not_loaded, "cannot run prior program after failed reload");
+  check(loaded.tag_names.empty(), "failed activation clears metadata");
+  check(static_cast<bool>(load_program_into(interpreter, json.dump(), loaded)) && !interpreter.values()[2], "successful reload resets state");
+
+  // Strict syntax, UTF-8, duplicate decoded keys, and bounded parsing.
+  for (const std::string invalid : {"", "null", "[]", "{}", "{", "{\"x\":}", "{\"x\":1,}", "{\"x\":01}", "{\"x\":NaN}", "{\"x\":1e999}", "{\"x\":\"\\ud800\"}", "{\"x\":1 \"y\":2}"}) reject_text(invalid, "invalid syntax/schema");
+  check(reject_text(json.dump() + " {}", "trailing document").error == LoadError::invalid_json, "reject trailing bytes");
+  check(reject_text(R"({"format":null,"\u0066ormat":"vex-plc"})", "escaped duplicate key").error == LoadError::invalid_json, "duplicate key code");
+  check(reject_text(R"({"hardware":{"Q0":{},"\u00510":{}}})", "nested duplicate key").error == LoadError::invalid_json, "nested duplicate code");
+  const auto syntax = reject_text("{\"x\":", "syntax position");
+  check(syntax.byte_offset > 0, "syntax byte offset");
+  check(reject_text(std::string("{\"x\":\"") + char(0xc0) + char(0xaf) + "\"}", "invalid UTF-8").error == LoadError::invalid_json, "UTF-8 validation");
+  check(reject_text(std::string(max_program_bytes + 1, ' '), "oversized file").error == LoadError::oversized, "size checked before parse");
+  std::string exact = json.dump(); exact.resize(max_program_bytes, ' ');
+  check(static_cast<bool>(load_program(exact, loaded)), "exact file byte limit");
+  check(reject_text(std::string(max_json_depth + 1, '[') + "0" + std::string(max_json_depth + 1, ']'), "deep JSON").error == LoadError::resource_limit, "nesting bounded");
+  std::string large_array = "[";
+  for (std::size_t i = 0; i <= max_instructions; ++i) { if (i) large_array += ','; large_array += '0'; }
+  large_array += ']';
+  check(reject_text(large_array, "array budget").error == LoadError::resource_limit, "array bound");
+  std::string tokens = "[";
+  for (int i = 0; i < 8192; ++i) { if (i) tokens += ','; tokens += "[0,0,0,0,0,0,0,0]"; }
+  tokens += ']';
+  check(reject_text(tokens, "token budget").error == LoadError::resource_limit, "token bound");
+
+  for (const char* required : {"format", "version", "name", "scanIntervalMs", "tags", "networks", "hardware"})
+    reject_change(std::string("missing ") + required, [=](Json& d) { d.erase(required); });
+  reject_change("unknown root key", [](Json& d) { d["plant"] = Json::object(); });
+  reject_change("wrong format", [](Json& d) { d["format"] = "plc.v1"; });
+  auto version = fixture(); version["version"] = 2;
+  check(reject_text(version.dump(), "unsupported version").error == LoadError::unsupported_version, "version error code");
+  for (Json value : {Json(-1), Json(1.5), Json(true), Json("1"), Json(nullptr)}) reject_change("bad version", [&](Json& d) { d["version"] = value; });
+  for (Json value : {Json(0), Json(19), Json(1001), Json(20.5), Json("20"), Json(true)}) reject_change("bad interval", [&](Json& d) { d["scanIntervalMs"] = value; });
+  json = fixture(); json["scanIntervalMs"] = 1000; accept(json, "maximum interval");
+  json = fixture(); json["name"] = std::string(128, 'x'); accept(json, "maximum name");
+  reject_change("long name", [](Json& d) { d["name"] = std::string(129, 'x'); });
+  reject_change("blank name", [](Json& d) { d["name"] = u8"\u00a0 \u3000"; });
+  reject_change("long UTF-8 name", [](Json& d) { std::string s; for (int i = 0; i < 33; ++i) s += u8"🚀"; d["name"] = s; });
+
+  reject_change("empty tags", [](Json& d) { d["tags"] = Json::array(); });
+  reject_change("tags object", [](Json& d) { d["tags"] = Json::object(); });
+  reject_change("duplicate tags", [](Json& d) { d["tags"].push_back(d["tags"][0]); });
+  reject_change("wrong tag type", [](Json& d) { d["tags"][0]["type"] = "number"; });
+  reject_change("unknown tag role", [](Json& d) { d["tags"][0]["role"] = "sensor"; });
+  reject_change("tag whitespace", [](Json& d) { d["tags"][0]["name"] = " I0"; });
+  reject_change("tag Unicode whitespace", [](Json& d) { d["tags"][0]["name"] = u8"I0\u00a0"; });
+  reject_change("true initial", [](Json& d) { d["tags"][2]["initial"] = true; });
+  reject_change("numeric initial", [](Json& d) { d["tags"][2]["initial"] = 0; });
+  reject_change("unknown tag field", [](Json& d) { d["tags"][0]["typo"] = false; });
+  json = fixture(); std::swap(json["tags"][0], json["tags"][2]);
+  loaded = accept(json, "resolve reordered tags");
+  check(loaded.program.networks[0].write_tag == 0 && loaded.program.networks[0].evaluate[0].operand == 2, "resolved indices follow declarations");
+  json = fixture(); json["tags"][0]["name"] = u8"départ"; json["networks"][0]["evaluate"][0][1] = u8"départ";
+  json["hardware"][u8"départ"] = json["hardware"]["I0"]; json["hardware"].erase("I0"); accept(json, "escaped UTF-8 names resolve");
+
+  for (const Json tuple : {Json::array(), Json::array({"READ"}), Json::array({"READ", "missing"}), Json::array({"READ", 1}),
+      Json::array({"CONST", 1}), Json::array({"CONST", true, 1}), Json::array({"AND", true}), Json::array({"TON"}), Json::array({42}), Json::object()}) {
+    reject_change("invalid tuple", [&](Json& d) { d["networks"][0]["evaluate"][0] = tuple; });
+  }
+  reject_change("sources count", [](Json& d) { d["networks"][0]["instructionSourceNodeIds"] = Json::array(); });
+  for (Json value : {Json(-1), Json(1.5), Json(true), Json("1"), Json(9007199254740992ULL)}) {
+    reject_change("invalid source reference", [&](Json& d) { d["networks"][0]["instructionSourceNodeIds"][0] = value; });
+    reject_change("invalid network reference", [&](Json& d) { d["networks"][0]["sourceNodeId"] = value; });
+  }
+  reject_change("unknown write tag", [](Json& d) { d["networks"][0]["write"] = "missing"; });
+  reject_change("write input", [](Json& d) { d["networks"][0]["write"] = "I0"; });
+  reject_change("duplicate writers", [](Json& d) { d["networks"].push_back(d["networks"][0]); });
+  json = fixture(); json["networks"][0]["evaluate"] = Json::array({Json::array({"AND"})}); json["networks"][0]["instructionSourceNodeIds"] = Json::array({42});
+  auto underflow = reject_text(json.dump(), "stack underflow");
+  check(underflow.error == LoadError::invalid_program && underflow.source_node_id == 42, "stack failure reports instruction node");
+  json = fixture(); set_expression(json, max_stack_depth); accept(json, "maximum stack depth");
+  set_expression(json, max_stack_depth + 1); reject_text(json.dump(), "stack overflow");
+  json = fixture(); json["networks"][0]["evaluate"].push_back(Json::array({"CONST", false})); json["networks"][0]["instructionSourceNodeIds"].push_back(6);
+  reject_text(json.dump(), "extra stack result");
+
+  // Maximum declaration/network limits with internal-only tags require no hardware.
+  json = fixture(); json["tags"] = Json::array(); json["networks"] = Json::array(); json["hardware"] = Json::object();
+  for (std::size_t i = 0; i < max_tags; ++i) {
+    const std::string name = "M" + std::to_string(i);
+    json["tags"].push_back({{"name", name}, {"type", "bool"}, {"role", "internal"}});
+    json["networks"].push_back({{"sourceNodeId", i}, {"write", name}, {"evaluate", Json::array({Json::array({"CONST", false})})}, {"instructionSourceNodeIds", Json::array({i})}});
+  }
+  loaded = accept(json, "maximum tags and networks with internal bindings omitted");
+  check(loaded.hardware[0].device == Device::none, "internal tag has no binding");
+  auto extra = json; extra["tags"].push_back({{"name", "extra"}, {"type", "bool"}, {"role", "internal"}}); reject_text(extra.dump(), "too many tags");
+  extra = json; extra["networks"].push_back(extra["networks"][0]); reject_text(extra.dump(), "too many networks");
+  extra = json; extra["hardware"]["M0"] = {{"device", "digitalInput"}, {"port", "A"}}; reject_text(extra.dump(), "internal physical binding");
+  extra = json; extra["networks"].erase(extra["networks"].begin()); reject_text(extra.dump(), "unwritten internal tag");
+
+  json = fixture(); add_output(json, "Q1"); json["hardware"]["Q1"] = {{"device", "digitalOutput"}, {"port", "H"}};
+  auto& network = json["networks"][0]; network["evaluate"] = Json::array({Json::array({"CONST", false})}); network["instructionSourceNodeIds"] = Json::array({6});
+  for (std::size_t i = 1; i < max_instructions - 1; ++i) { network["evaluate"].push_back(Json::array({"NOT"})); network["instructionSourceNodeIds"].push_back(6); }
+  accept(json, "maximum total instruction count");
+  network["evaluate"].push_back(Json::array({"NOT"})); network["instructionSourceNodeIds"].push_back(6); reject_text(json.dump(), "too many total instructions");
+
+  for (Json port : {Json(0), Json(22), Json(1.5), Json("1"), Json(true), Json(nullptr)}) reject_change("invalid Smart Port", [&](Json& d) { d["hardware"]["Q0"]["port"] = port; });
+  for (Json port : {Json("a"), Json("I"), Json("AA"), Json(1), Json(true)}) reject_change("invalid three-wire port", [&](Json& d) { d["hardware"]["I0"]["port"] = port; });
+  reject_change("hardware array", [](Json& d) { d["hardware"] = Json::array(); });
+  reject_change("missing binding", [](Json& d) { d["hardware"].erase("I0"); });
+  reject_change("unknown hardware tag", [](Json& d) { d["hardware"]["missing"] = d["hardware"]["I0"]; });
+  reject_change("input bound to motor", [](Json& d) { d["hardware"]["I0"] = d["hardware"]["Q0"]; });
+  reject_change("output bound to input", [](Json& d) { d["hardware"]["Q0"] = d["hardware"]["I0"]; });
+  reject_change("unknown device", [](Json& d) { d["hardware"]["Q0"]["device"] = "unknown"; });
+  reject_change("duplicate input port", [](Json& d) { d["hardware"]["I1"]["port"] = "A"; });
+  for (const std::string device : {"digitalOutput", "threeWireMotor", "servo"}) {
+    json = fixture();
+    Json output = {{"device", device}, {"port", "H"}};
+    if (device == "threeWireMotor") { output["velocityPct"] = 100; output["direction"] = "reverse"; }
+    if (device == "servo") { output["onPositionPct"] = 100; output["offPositionPct"] = 0; }
+    json["hardware"]["Q0"] = output;
+    loaded = accept(json, "three-wire output " + device);
+    check(loaded.hardware[2].port == 8, "normalize port H");
+    if (device == "threeWireMotor") check(loaded.hardware[2].direction == Direction::reverse, "motor direction");
+    if (device == "servo") check(loaded.hardware[2].on_position_pct == 100 && loaded.hardware[2].off_position_pct == 0, "servo endpoints");
+    json["hardware"]["Q0"]["port"] = "A"; reject_text(json.dump(), "cross-device port conflict");
+  }
+  reject_change("duplicate Smart Port", [](Json& d) { add_output(d, "Q1"); d["hardware"]["Q1"] = d["hardware"]["Q0"]; });
+  for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
+  for (const char* stop : {"coast", "brake", "hold"}) { json = fixture(); json["hardware"]["Q0"]["stopMode"] = stop; accept(json, "stop mode"); }
+  reject_change("unknown stop", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = "stop"; });
+  reject_change("unknown direction", [](Json& d) { d["hardware"]["Q0"]["direction"] = "left"; });
+  reject_change("unknown mode", [](Json& d) { d["hardware"]["Q0"]["mode"] = "relative"; });
+  json = fixture(); json["hardware"]["Q0"].erase("direction"); json["hardware"]["Q0"]["mode"] = "position"; json["hardware"]["Q0"]["targetPositionDeg"] = -360.5;
+  loaded = accept(json, "position motor");
+  check(loaded.hardware[2].mode == MotorMode::position && loaded.hardware[2].target_position_deg == -360.5, "position settings retained");
+  auto missing_target = json; missing_target["hardware"]["Q0"].erase("targetPositionDeg"); reject_text(missing_target.dump(), "missing position target");
+  json["hardware"]["Q0"]["direction"] = "forward"; reject_text(json.dump(), "inactive mode field");
+  for (Json position : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) {
+    json = fixture(); json["hardware"]["Q0"] = {{"device", "servo"}, {"port", "H"}, {"onPositionPct", position}, {"offPositionPct", 0}};
+    reject_text(json.dump(), "invalid servo position");
+  }
+  std::cout << "Loader checks passed (" << cases << " accepted/rejected fixtures), including parsed latch and safe reload\n";
+}

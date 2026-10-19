@@ -1,6 +1,6 @@
 # VEX V5 integration setup
 
-This directory reserves the Brain application boundary. The SD loader, hardware adapter, controller, and official project makefile are not implemented yet. `npm run build:vex` currently fails explicitly rather than presenting a native build as a VEX build.
+This directory reserves the Brain application boundary. The portable JSON loader is implemented in `runtime/`; SD file access, the hardware adapter, controller, and official project makefile are not implemented yet. `npm run build:vex` currently fails explicitly rather than presenting a native build as a VEX build.
 
 ## Official tooling
 
@@ -15,6 +15,6 @@ Record the tested extension, SDK, and compiler versions here during integration.
 
 ## Hardware milestone
 
-Implement `VEXHardware.cpp` for mapped digital inputs, LED/digital outputs, MC29 motors, servos, and Smart Motor run/position outputs, and `PLCController.cpp` for bounded SD loading, validation, initialization, scan scheduling, and diagnostics. Follow the device settings and nonblocking motion contracts in [IR v1](../docs/ir-v1.md). Missing files, invalid configuration, missing devices, and execution faults must prevent running or stop outputs. Verify servo-specific startup/fault behavior separately; its normal OFF position is not a safe shutdown guarantee.
+Implement `VEXHardware.cpp` for mapped digital inputs, LED/digital outputs, MC29 motors, servos, and Smart Motor run/position outputs, and `PLCController.cpp` for bounded SD loading, validation, initialization, scan scheduling, and diagnostics. Read at most 1 MiB from SD, stop actuators before reload, and pass bytes to `plc::load_program_into`; use its typed metadata only after success. The loader performs no SD or device access. Follow the device settings and nonblocking motion contracts in [IR v1](../docs/ir-v1.md). Missing files, invalid configuration, missing devices, and execution faults must prevent running or stop outputs. Verify servo-specific startup/fault behavior separately; its normal OFF position is not a safe shutdown guarantee.
 
 The SD filename, wiring directions, and motor stop mode must be specified and tested before publishing student installation instructions. Test the latch sequence with two physical buttons and one motor, then change the SD program without recompiling. Record hardware results separately from desktop tests. A software stop is not a physical safety-rated emergency stop.

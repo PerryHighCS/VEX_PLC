@@ -1,11 +1,11 @@
 # Intermediate representation (IR) v1
 
-Status: file contract emitted by the TypeScript Boolean ladder compiler and consumed through a test bridge by the in-memory C++ engine. The production JSON loader and VEX adapter are not implemented yet. The wire-format example is in [DESIGN.md](../DESIGN.md).
+Status: file contract emitted by the TypeScript Boolean ladder compiler and consumed by the portable production C++ JSON loader and interpreter. SD access, the VEX adapter, and controller remain to be implemented. The wire-format example is in [DESIGN.md](../DESIGN.md).
 
 ## Envelope and declarations
 
 - `format`: exactly `vex-plc`; `version`: exactly `1`.
-- `name`: display name; `scanIntervalMs`: initially 20 ms. Controller bounds must be established during hardware integration.
+- `name`: nonblank display name; `scanIntervalMs`: an integer from 20–1000 ms, with the compiler emitting 20 ms. These are initial configuration bounds, not a verified hardware timing guarantee; validate them during controller integration.
 - `tags`: unique named Boolean tags with roles `input`, `output`, or `internal`. State initializes false; an optional `initial` field can only be false.
 - `networks`: ordered expressions and their write targets. Exactly one writer per non-input tag; input tags cannot be written.
 - `hardware`: bindings for physical input/output tags, kept separate from interpreter instructions. `digitalInput`, `digitalOutput`, `threeWireMotor`, and `servo` devices use three-wire ports A–H and share the same exclusive port pool. `motor` means Smart Motor on Smart Ports 1–21. Each port may be assigned to only one tag; Smart Ports and three-wire ports are independent. The adapter must revalidate these rules and actual device availability.
@@ -44,7 +44,7 @@ References: [Smart Motor movement and stop modes](https://api.vex.com/v5/home/cp
 | `["AND"]` | Pop two, push one | Boolean conjunction |
 | `["OR"]` | Pop two, push one | Boolean disjunction |
 
-Each network leaves exactly one Boolean value and assigns it to `write`. `sourceNodeId` identifies the network's source. `instructionSourceNodeIds` has one source ID per instruction. The C++ loader will resolve tag names into bounded indices and attach source IDs before execution; the interpreter never reconstructs graph topology.
+Each network leaves exactly one Boolean value and assigns it to `write`. `sourceNodeId` identifies the network's source. `instructionSourceNodeIds` has one source ID per instruction. Source IDs must be nonnegative integers no greater than 9,007,199,254,740,991 (the JavaScript safe-integer maximum). The C++ loader resolves tag names into bounded indices and attaches source IDs before execution; the interpreter never reconstructs graph topology.
 
 ## Scan and failure contracts
 
@@ -52,10 +52,14 @@ All input values and prior committed internal/output state are snapshotted befor
 
 Invalid programs are rejected before execution. Scan faults clear state and require reset/reload. The controller owns actual device stops and must never leave a motor running on a fault. Source faults must survive into diagnostics.
 
-Limits: 256 tags, 256 networks, 8,192 total instructions, stack depth 128. Imports are limited to 1 MiB, 512 diagram nodes, and 2,048 wires. Program and tag names are at most 128 UTF-8 bytes; names cannot be blank and tag names cannot have surrounding whitespace. Final pretty-printed downloads, including hardware, are limited to 1 MiB. The future loader must enforce file bounds before parsing/allocating and validate names, operand shapes, bindings, source references, and envelope fields. Resource values must be checked against VEX hardware before release.
+Limits: 256 tags, 256 networks, 8,192 total instructions, stack depth 128. Imports are limited to 1 MiB, 512 diagram nodes, and 2,048 wires. Program and tag names are at most 128 UTF-8 bytes; names cannot be blank and tag names cannot have surrounding whitespace. Final pretty-printed downloads, including hardware, are limited to 1 MiB. The loader checks the 1 MiB file bound before parsing and validates names, operand shapes, bindings, source references, and envelope fields. The controller must also enforce the bound while reading SD data. Resource values must be checked against VEX hardware before release.
 
-The native engine validates resolved roles, indices, opcodes, constants, writers, stack shape, and limits. It does not currently parse or validate the file envelope or physical bindings. Native tests use in-memory fixtures, not MakersDeck compatibility claims.
+The loader requires every envelope field listed above and rejects unknown fields at every schema object, duplicate decoded JSON keys, invalid UTF-8, trailing data, unsupported versions/opcodes, and mismatched instruction tuples/source arrays. Values are not coerced from strings or Booleans into numbers. Numerically integral JSON numbers are accepted for integer fields. All physical tags require exactly one compatible binding; internal tags cannot have one. Inactive device/mode fields are rejected. Program tag declaration order determines resolved indices; metadata preserves that order.
 
-Compiler/runtime contract tests and browser download tests translate JSON tag names and instructions into a bounded test transport for `plc_contract_runner`. Execution stays in the existing C++ core; there is no TypeScript PLC evaluator. This transport is test-only and does not stand in for validation of the future production JSON loader or physical device behavior.
+Parser bounds are nesting depth 16, 65,536 tokens (including object keys), 256 members per object, 8,192 elements per array, and 128 UTF-8 bytes per decoded string/key, with an aggregate decoded-string budget of 1 MiB. These bound document construction in addition to the file and program limits; they are not a measured peak-memory guarantee. The parser is vendored nlohmann/json v3.12.0, documented in [third-party provenance](../runtime/third_party/README.md).
+
+The native core independently validates resolved roles, indices, opcodes, constants, writers, stack shape, and limits. Native tests cover both in-memory programs and JSON files; synthetic cases do not establish MakersDeck compatibility. `load_program` clears metadata on failure. `load_program_into` unloads first, so any failed replacement leaves no executable program, all software values false, and scan history cleared. The controller remains responsible for physical shutdown.
+
+Compiler/runtime contract tests and browser download tests send unchanged JSON bytes to `plc_contract_runner`, which uses the production loader and existing C++ core. Only input snapshots and timestamps use a test transport. There is no TypeScript PLC evaluator. These tests validate the file-to-scan path, including configuration validation, but do not verify SD access or physical device behavior.
 
 Timers, counters, arithmetic, numeric tags, and FBD are unsupported. Define and test their semantics and versioning before extending this contract. Future WebAssembly execution must load this same contract and use the shared C++ core.

@@ -53,7 +53,18 @@ Result validate(const Program& program) {
   return {};
 }
 
+void Interpreter::unload() {
+  loaded_ = false;
+  program_ = {};
+  values_.fill(false);
+  scans_ = 0;
+  has_timestamp_ = false;
+  timestamp_ = 0;
+  status_ = {Error::not_loaded};
+}
+
 Result Interpreter::load(const Program& program) {
+  // Preserve load(program) for a caller's independent in-memory program.
   loaded_ = false;
   values_.fill(false);
   scans_ = 0;

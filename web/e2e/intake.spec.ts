@@ -123,7 +123,7 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
     I0: { device: 'digitalInput', port: 'A' }, I1: { device: 'digitalInput', port: 'B' },
     Q0: { device: 'motor', port: 21, mode: 'run', velocityPct: 65 },
   } });
-  expect(runNative(program, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+  expect(runNative(readFileSync(downloadPath, 'utf8'), latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const mobileProgram = await page.getByRole('region', { name: 'motorLatch', exact: true }).boundingBox();
@@ -172,6 +172,7 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   expect(JSON.parse(readFileSync(positionPath, 'utf8')).hardware.Q0).toEqual({
     device: 'motor', port: 1, mode: 'position', velocityPct: 65, targetPositionDeg: -360, stopMode: 'hold',
   });
+  expect(runNative(readFileSync(positionPath, 'utf8'), latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
   const sidebarAfter = await page.locator('.program-sidebar').boundingBox();
   expect(sidebarAfter!.height).toBe(sidebarBefore!.height);
   expect(sidebarAfter!.width).toBe(sidebarBefore!.width);

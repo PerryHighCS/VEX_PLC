@@ -1,35 +1,22 @@
-#include "plc/interpreter.hpp"
+#include "plc/loader.hpp"
 #include <iostream>
 
-// Test-only transport for compiler/download contract tests. This is not the SD JSON loader.
+// JSON bytes go through the production loader. Only scan inputs use a test transport.
 int main() {
-  std::size_t tag_count, network_count, scan_count;
-  plc::Program program;
-  if (!(std::cin >> program.version >> tag_count >> network_count) ||
-      tag_count > plc::max_tags || network_count > plc::max_networks) return 1;
-  for (std::size_t i = 0; i < tag_count; ++i) {
-    int role;
-    if (!(std::cin >> role) || role < 0 || role > 2) return 1;
-    program.tags.push_back(static_cast<plc::Role>(role));
-  }
-  std::size_t total = 0;
-  for (std::size_t i = 0; i < network_count; ++i) {
-    std::size_t target, count;
-    std::int64_t source;
-    if (!(std::cin >> target >> source >> count) || target >= tag_count || count > plc::max_instructions - total) return 1;
-    total += count;
-    plc::Network network{static_cast<std::uint16_t>(target), {}, source};
-    for (std::size_t j = 0; j < count; ++j) {
-      int opcode;
-      unsigned operand;
-      std::int64_t node;
-      if (!(std::cin >> opcode >> operand >> node) || opcode < 0 || opcode > 4 || operand > 65535) return 1;
-      network.evaluate.push_back({static_cast<plc::Opcode>(opcode), static_cast<std::uint16_t>(operand), node});
-    }
-    program.networks.push_back(network);
-  }
+  std::size_t byte_count;
+  if (!(std::cin >> byte_count) || byte_count > plc::max_program_bytes || std::cin.get() != '\n') return 1;
+  std::string bytes(byte_count, '\0');
+  if (!std::cin.read(bytes.data(), static_cast<std::streamsize>(byte_count))) return 1;
   plc::Interpreter interpreter;
-  if (!interpreter.load(program) || !(std::cin >> scan_count) || scan_count > 1000) return 1;
+  plc::LoadedProgram loaded;
+  const auto status = plc::load_program_into(interpreter, bytes, loaded);
+  if (!status) {
+    std::cerr << status.message << " (source " << status.source_node_id << ", byte " << status.byte_offset << ")\n";
+    return 1;
+  }
+  const auto tag_count = loaded.tag_names.size();
+  std::size_t scan_count;
+  if (!(std::cin >> scan_count) || scan_count > 1000) return 1;
   for (std::size_t i = 0; i < scan_count; ++i) {
     std::uint64_t now;
     plc::Values inputs{};

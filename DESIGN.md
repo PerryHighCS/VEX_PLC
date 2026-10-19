@@ -1,6 +1,6 @@
 # MakersDeck → VEX PLC: hardware-first MVP plan
 
-Status: agreed hardware-first direction; repository foundation is underway. See `README.md` for implemented behavior and remaining milestones.
+Status: converter, portable Boolean interpreter, and production IR JSON loader are implemented and tested on desktop; VEX integration is next. See `README.md` for implemented behavior and remaining milestones.
 
 ## Deliverable
 
@@ -120,7 +120,7 @@ Reject structural cycles, dangling wires, invalid terminal connections, ambiguou
 
 Validate stack operand types, underflow, and exactly one Boolean result per network. Proposed initial limits: 1 MiB imported JSON, 512 nodes, 2,048 wires, 256 tags, 256 networks, 8,192 emitted instructions, and stack depth 128. Fail explicitly when expansion exceeds limits; no silent truncation. These are bounded defaults to validate against the eventual Brain runtime.
 
-Program and tag names are limited to 128 UTF-8 bytes before expansion. Final pretty-printed downloads, including bindings, must fit within 1 MiB.
+Program and tag names are limited to 128 UTF-8 bytes before expansion. Final pretty-printed downloads, including bindings, must fit within 1 MiB. The loader rejects duplicate keys and unknown schema fields, bounds parser construction, and accepts integral scan intervals of 20–1000 ms (compiler default 20 ms). See `docs/ir-v1.md` for exact parser limits. These configuration bounds and memory use require Brain validation.
 
 Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Digital inputs, LED / digital outputs, MC29 motors, and servos share exclusive three-wire ports A–H. Smart Motors use Smart Ports 1–21. Both motor types use velocity percentages 0–100 and run direction. Smart Motors also support absolute target positions in degrees and coast/brake/hold stop behavior. Servos use separate Boolean ON/OFF positions, each 0–100%. Output device type and all physical ports require an explicit choice. Position mode requires an explicit target, and servo mode requires both positions. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior. See `docs/ir-v1.md` for motion command semantics.
 
@@ -138,7 +138,7 @@ The first acceptance test checks OFF → Start ON → release held ON → Stop O
 
 Compiler tests cover serial AND, parallel OR, NC inversion, shared branches, array/coordinate independence, and each graph rejection. IR tests cover unknown opcodes, undeclared tags, type/stack errors, duplicate writers, and resource limits. Hardware tests cover incompatible bindings, port conflicts, and invalid velocities.
 
-An integration test compiles the real motor latch fixture in TypeScript and runs the acceptance sequence in the native C++ interpreter. Browser tests also pass downloaded instructions to that core. A test-only bridge resolves names and serializes instructions to a bounded token transport; it does not implement the future SD JSON loader. The native harness supplies inputs and timestamps; it is test infrastructure, not a separate emulator product. Synthetic fixtures must remain labeled as such. Check production assets under a GitHub project subpath before deployment.
+Integration tests compile the real motor latch fixture in TypeScript and pass unchanged JSON bytes through the production C++ loader and interpreter for every supported hardware configuration. Browser tests also pass actual downloaded run/position JSON files through that path. The production loader resolves names and validates instructions and bindings; only scan inputs use a test transport. The native harness supplies inputs and timestamps; it is test infrastructure, not a separate emulator product. Synthetic fixtures must remain labeled as such. Check production assets under a GitHub project subpath before deployment.
 
 Playwright tests exercise the production converter in a browser: import the latch fixture, inspect its logic/tag preview, configure valid hardware mappings, download the program, and validate the downloaded JSON. Also cover malformed and unsupported imports, visible source-linked diagnostics, mapping errors and disabled export, recovery by importing a valid file, and the built-in example. Feed the browser-downloaded program to the native C++ harness to verify its latch behavior.
 
@@ -154,12 +154,13 @@ Foundation checklist:
 - [x] Add portable in-memory Boolean core and native latch/validation tests.
 - [x] Configure Playwright, CI, and manual GitHub Pages deployment.
 - [x] Add tag hardware assignments, LED/MC29/servo/Smart Motor settings, and port/motion-setting validation in the browser.
-- [ ] Implement IR JSON loader and full compiler/runtime contract tests.
+- [x] Implement IR JSON loader and full compiler/runtime contract tests.
 - [ ] Integrate and build the official VEX project, adapter, and controller.
 - [ ] Complete physical latch and safe-failure acceptance.
 - [x] Implement Boolean graph compilation, hardware mappings, and downloadable programs.
-- [x] Check compiled and browser-downloaded latch instructions with the native C++ core through a test-only bridge.
-- [ ] Verify the production JSON loader and publish the converter after hardware acceptance.
+- [x] Check compiled and browser-downloaded JSON with the production C++ loader and core, including latch scans and hardware configuration validation.
+- [x] Verify the production JSON loader with native boundary/failure tests and browser-downloaded files.
+- [ ] Publish the converter after hardware acceptance.
 
 1. Specify IR v1 and implement the minimal portable C++ interpreter. Validate the latch, scan semantics, and failure cases with native tests.
 2. Integrate VEX hardware, SD loading, safe output handling, and the controller. Prove the hand-authored latch program on the Brain.

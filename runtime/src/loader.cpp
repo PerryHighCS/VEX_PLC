@@ -1,0 +1,369 @@
+#include "plc/loader.hpp"
+#include "nlohmann/json.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <new>
+
+namespace plc {
+namespace {
+using Json = nlohmann::json;
+constexpr std::uint64_t max_source_id = 9007199254740991ULL;
+
+// SAX builds a bounded document, preserving strict JSON parsing while rejecting
+// duplicate decoded keys before a DOM could silently replace their values.
+class BoundedJson final : public nlohmann::json_sax<Json> {
+  struct Frame { Json* value = nullptr; std::string key; bool has_key = false; };
+  std::array<Frame, max_json_depth> frames_{};
+  std::size_t depth_ = 0, tokens_ = 0, strings_ = 0;
+  bool reject(const char* message) {
+    status = {LoadError::resource_limit, message}; return false;
+  }
+  bool token() { return ++tokens_ <= max_json_tokens || reject("JSON token limit exceeded."); }
+  bool text(const std::string& value) {
+    if (value.size() > max_name_bytes) return reject("JSON strings and keys may contain at most 128 UTF-8 bytes.");
+    strings_ += value.size();
+    return strings_ <= max_program_bytes || reject("JSON string budget exceeded.");
+  }
+  Json* add(Json value) {
+    if (!token()) return nullptr;
+    if (depth_ == 0) { document = std::move(value); return &document; }
+    auto& frame = frames_[depth_ - 1];
+    if (frame.value->is_array()) {
+      if (frame.value->size() >= max_instructions) { reject("JSON array limit exceeded."); return nullptr; }
+      frame.value->push_back(std::move(value));
+      return &frame.value->back();
+    }
+    if (!frame.has_key) { status = {LoadError::invalid_json, "Object value without a key."}; return nullptr; }
+    auto& slot = (*frame.value)[frame.key];
+    slot = std::move(value); frame.has_key = false; return &slot;
+  }
+  bool start(Json value) {
+    if (depth_ >= max_json_depth) return reject("JSON nesting limit exceeded.");
+    auto* inserted = add(std::move(value));
+    if (!inserted) return false;
+    frames_[depth_++] = {inserted, {}, false}; return true;
+  }
+public:
+  Json document;
+  LoadStatus status;
+  bool null() override { return add(nullptr) != nullptr; }
+  bool boolean(bool value) override { return add(value) != nullptr; }
+  bool number_integer(number_integer_t value) override { return add(value) != nullptr; }
+  bool number_unsigned(number_unsigned_t value) override { return add(value) != nullptr; }
+  bool number_float(number_float_t value, const string_t&) override {
+    if (!std::isfinite(value)) { status = {LoadError::invalid_json, "Non-finite JSON number."}; return false; }
+    return add(value) != nullptr;
+  }
+  bool string(string_t& value) override { return text(value) && add(std::move(value)) != nullptr; }
+  bool binary(binary_t&) override { status = {LoadError::invalid_json, "Binary JSON is not supported."}; return false; }
+  bool start_object(std::size_t) override { return start(Json::object()); }
+  bool end_object() override { --depth_; return true; }
+  bool start_array(std::size_t) override { return start(Json::array()); }
+  bool end_array() override { --depth_; return true; }
+  bool key(string_t& value) override {
+    if (!token() || !text(value)) return false;
+    auto& frame = frames_[depth_ - 1];
+    if (frame.value->contains(value)) { status = {LoadError::invalid_json, "Duplicate JSON object key: " + value}; return false; }
+    if (frame.value->size() >= max_tags) return reject("JSON object member limit exceeded.");
+    frame.key = value; frame.has_key = true;
+    // Reserve the key immediately so duplicate detection includes null values.
+    (*frame.value)[value] = nullptr;
+    return true;
+  }
+  bool parse_error(std::size_t position, const std::string&, const Json::exception&) override {
+    status = {LoadError::invalid_json, "Invalid JSON syntax or UTF-8.", -1, position}; return false;
+  }
+};
+
+// Match ECMAScript trim used by the web compiler, without a locale dependency.
+std::string_view trimmed(std::string_view value) {
+  static constexpr std::string_view spaces[] = {
+    " ", "\t", "\n", "\r", "\f", "\v", u8"\u00A0", u8"\u1680", u8"\u2000", u8"\u2001",
+    u8"\u2002", u8"\u2003", u8"\u2004", u8"\u2005", u8"\u2006", u8"\u2007", u8"\u2008",
+    u8"\u2009", u8"\u200A", u8"\u2028", u8"\u2029", u8"\u202F", u8"\u205F", u8"\u3000", u8"\uFEFF"
+  };
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (auto space : spaces) {
+      if (value.size() >= space.size() && value.substr(0, space.size()) == space) { value.remove_prefix(space.size()); changed = true; }
+      if (value.size() >= space.size() && value.substr(value.size() - space.size()) == space) { value.remove_suffix(space.size()); changed = true; }
+    }
+  }
+  return value;
+}
+
+class Validator {
+  const Json& root_;
+  LoadedProgram& output_;
+  std::map<std::string, std::uint16_t> indices_;
+  std::int64_t source_ = -1;
+  bool fail(const std::string& message, LoadError code = LoadError::invalid_schema) {
+    if (status) status = {code, message, source_};
+    return false;
+  }
+  bool object(const Json& value, std::initializer_list<const char*> keys, const std::string& path) {
+    if (!value.is_object()) return fail(path + ": expected an object.");
+    for (auto it = value.begin(); it != value.end(); ++it) {
+      if (std::none_of(keys.begin(), keys.end(), [&](const char* key) { return it.key() == key; }))
+        return fail(path + ": unknown field " + it.key() + ".");
+    }
+    return true;
+  }
+  const Json* field(const Json& object_value, const char* key, const std::string& path) {
+    auto it = object_value.find(key);
+    if (it == object_value.end()) { fail(path + ": missing " + key + "."); return nullptr; }
+    return &*it;
+  }
+  bool text(const Json& value, const char* key, std::string& target, const std::string& path) {
+    auto* item = field(value, key, path);
+    if (!item) return false;
+    if (!item->is_string()) return fail(path + "." + key + ": expected a string.");
+    target = item->get_ref<const std::string&>(); return true;
+  }
+  bool integer(const Json& value, std::uint64_t& target, std::uint64_t maximum, const std::string& path) {
+    if (value.is_number_unsigned()) {
+      target = value.get<std::uint64_t>();
+      if (target <= maximum) return true;
+    } else if (value.is_number_integer()) {
+      const auto number = value.get<std::int64_t>();
+      if (number >= 0 && static_cast<std::uint64_t>(number) <= maximum) { target = static_cast<std::uint64_t>(number); return true; }
+    } else if (value.is_number_float()) {
+      const double number = value.get<double>();
+      if (std::isfinite(number) && number >= 0 && number <= static_cast<double>(maximum) && std::floor(number) == number) {
+        target = static_cast<std::uint64_t>(number); return true;
+      }
+    }
+    return fail(path + ": expected a bounded nonnegative integer.");
+  }
+  bool reference(const Json& value, std::int64_t& target, const std::string& path) {
+    std::uint64_t number;
+    if (!integer(value, number, max_source_id, path)) return false;
+    target = static_cast<std::int64_t>(number); return true;
+  }
+  bool numeric(const Json& value, const char* key, double& target, double minimum, double maximum, const std::string& path) {
+    const auto* item = field(value, key, path);
+    if (!item) return false;
+    if (!item->is_number()) return fail(path + "." + key + ": expected a number.");
+    target = item->get<double>();
+    if (!std::isfinite(target) || target < minimum || target > maximum) return fail(path + "." + key + ": number is out of range.");
+    return true;
+  }
+  bool tags() {
+    const auto* values = field(root_, "tags", "program");
+    if (!values) return false;
+    if (!values->is_array() || values->empty() || values->size() > max_tags) return fail("tags: expected 1–256 declarations.");
+    for (const auto& value : *values) {
+      std::string name, type, role;
+      if (!object(value, {"name", "type", "role", "initial"}, "tag") ||
+          !text(value, "name", name, "tag") || !text(value, "type", type, "tag") || !text(value, "role", role, "tag")) return false;
+      if (name.empty() || name.size() > max_name_bytes || trimmed(name).size() != name.size()) return fail("tag: invalid name.");
+      if (type != "bool") return fail("tag " + name + ": only Boolean tags are supported.");
+      if (value.contains("initial") && (!value["initial"].is_boolean() || value["initial"].get<bool>())) return fail("tag " + name + ": initial must be false.");
+      Role resolved;
+      if (role == "input") resolved = Role::input;
+      else if (role == "output") resolved = Role::output;
+      else if (role == "internal") resolved = Role::internal;
+      else return fail("tag " + name + ": unknown role.");
+      if (!indices_.emplace(name, static_cast<std::uint16_t>(output_.tag_names.size())).second) return fail("tag " + name + ": duplicate declaration.");
+      output_.tag_names.push_back(name); output_.program.tags.push_back(resolved);
+    }
+    output_.hardware.resize(output_.tag_names.size()); return true;
+  }
+  bool networks() {
+    const auto* values = field(root_, "networks", "program");
+    if (!values) return false;
+    if (!values->is_array() || values->empty() || values->size() > max_networks) return fail("networks: expected 1–256 networks.");
+    std::size_t total = 0;
+    for (const auto& value : *values) {
+      source_ = -1;
+      if (!object(value, {"sourceNodeId", "evaluate", "instructionSourceNodeIds", "write"}, "network")) return false;
+      const auto* source = field(value, "sourceNodeId", "network");
+      if (!source || !reference(*source, source_, "network.sourceNodeId")) return false;
+      const auto* instructions = field(value, "evaluate", "network");
+      const auto* sources = field(value, "instructionSourceNodeIds", "network");
+      std::string write;
+      if (!instructions || !sources || !text(value, "write", write, "network")) return false;
+      if (!instructions->is_array() || instructions->empty() || instructions->size() > max_instructions - total)
+        return fail("network.evaluate: invalid instruction count.");
+      total += instructions->size();
+      if (!sources->is_array() || sources->size() != instructions->size()) return fail("network: source references must match instruction count.");
+      auto writer = indices_.find(write);
+      if (writer == indices_.end()) return fail("network.write: undeclared tag " + write + ".");
+      Network network{writer->second, {}, source_};
+      network.evaluate.reserve(instructions->size());
+      for (std::size_t i = 0; i < instructions->size(); ++i) {
+        if (!reference((*sources)[i], source_, "instructionSourceNodeIds")) return false;
+        const auto& instruction = (*instructions)[i];
+        if (!instruction.is_array() || instruction.empty() || !instruction[0].is_string()) return fail("instruction: expected an opcode tuple.");
+        const auto& opcode = instruction[0].get_ref<const std::string&>();
+        Instruction resolved{Opcode::read, 0, source_};
+        if (opcode == "READ") {
+          if (instruction.size() != 2 || !instruction[1].is_string()) return fail("READ: expected exactly one tag name.");
+          auto reader = indices_.find(instruction[1].get_ref<const std::string&>());
+          if (reader == indices_.end()) return fail("READ: undeclared tag.");
+          resolved.operand = reader->second;
+        } else if (opcode == "CONST") {
+          if (instruction.size() != 2 || !instruction[1].is_boolean()) return fail("CONST: expected exactly one Boolean.");
+          resolved.opcode = Opcode::constant; resolved.operand = instruction[1].get<bool>() ? 1 : 0;
+        } else {
+          if (instruction.size() != 1) return fail("instruction: operator takes no operands.");
+          if (opcode == "NOT") resolved.opcode = Opcode::logical_not;
+          else if (opcode == "AND") resolved.opcode = Opcode::logical_and;
+          else if (opcode == "OR") resolved.opcode = Opcode::logical_or;
+          else return fail("instruction: unsupported opcode " + opcode + ".");
+        }
+        network.evaluate.push_back(resolved);
+      }
+      output_.program.networks.push_back(std::move(network));
+    }
+    source_ = -1;
+    const auto result = validate(output_.program);
+    if (!result) { source_ = result.source_node_id; return fail("Program violates stack, writer, or tag rules.", LoadError::invalid_program); }
+    return true;
+  }
+  bool binding(const Json& value, HardwareBinding& target, const std::string& path) {
+    if (!value.is_object()) return fail(path + ": expected an object.");
+    std::string device;
+    if (!text(value, "device", device, path)) return false;
+    if (device == "digitalInput" || device == "digitalOutput") {
+      if (!object(value, {"device", "port"}, path)) return false;
+      target.device = device == "digitalInput" ? Device::digital_input : Device::digital_output;
+    } else if (device == "threeWireMotor") {
+      if (!object(value, {"device", "port", "velocityPct", "direction"}, path)) return false;
+      target.device = Device::three_wire_motor;
+    } else if (device == "servo") {
+      if (!object(value, {"device", "port", "onPositionPct", "offPositionPct"}, path)) return false;
+      target.device = Device::servo;
+      if (!numeric(value, "onPositionPct", target.on_position_pct, 0, 100, path) ||
+          !numeric(value, "offPositionPct", target.off_position_pct, 0, 100, path)) return false;
+    } else if (device == "motor") {
+      target.device = Device::motor;
+      std::string mode, stop;
+      if (!text(value, "mode", mode, path) || !text(value, "stopMode", stop, path)) return false;
+      if (mode == "run") {
+        if (!object(value, {"device", "port", "mode", "direction", "stopMode", "velocityPct"}, path)) return false;
+      } else if (mode == "position") {
+        if (!object(value, {"device", "port", "mode", "targetPositionDeg", "stopMode", "velocityPct"}, path)) return false;
+        target.mode = MotorMode::position;
+        if (!numeric(value, "targetPositionDeg", target.target_position_deg, -std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), path)) return false;
+      } else return fail(path + ": unknown motor mode.");
+      if (stop == "coast") target.stop_mode = StopMode::coast;
+      else if (stop == "brake") target.stop_mode = StopMode::brake;
+      else if (stop == "hold") target.stop_mode = StopMode::hold;
+      else return fail(path + ": unknown stop mode.");
+    } else return fail(path + ": unsupported device " + device + ".");
+    if (target.device == Device::motor) {
+      const auto* port = field(value, "port", path);
+      std::uint64_t number;
+      if (!port || !integer(*port, number, 21, path + ".port")) return false;
+      if (number == 0) return fail(path + ": Smart Ports must be 1–21.");
+      target.port = static_cast<std::uint8_t>(number);
+    } else {
+      std::string port;
+      if (!text(value, "port", port, path)) return false;
+      if (port.size() != 1 || port[0] < 'A' || port[0] > 'H') return fail(path + ": three-wire ports must be A–H.");
+      target.port = static_cast<std::uint8_t>(port[0] - 'A' + 1);
+    }
+    if (target.device == Device::motor || target.device == Device::three_wire_motor) {
+      if (!numeric(value, "velocityPct", target.velocity_pct, 0, 100, path)) return false;
+      if (target.device == Device::three_wire_motor || target.mode == MotorMode::run) {
+        std::string direction;
+        if (!text(value, "direction", direction, path)) return false;
+        if (direction == "forward") target.direction = Direction::forward;
+        else if (direction == "reverse") target.direction = Direction::reverse;
+        else return fail(path + ": unknown direction.");
+      }
+    }
+    return true;
+  }
+  bool hardware() {
+    const auto* values = field(root_, "hardware", "program");
+    if (!values) return false;
+    if (!values->is_object()) return fail("hardware: expected an object.");
+    std::array<bool, 8> triport{}; std::array<bool, 21> smart{};
+    for (auto it = values->begin(); it != values->end(); ++it) {
+      const auto tag = indices_.find(it.key());
+      if (tag == indices_.end()) return fail("hardware: undeclared tag " + it.key() + ".");
+      const auto role = output_.program.tags[tag->second];
+      if (role == Role::internal) return fail("hardware: internal tags cannot have physical bindings.");
+      auto& resolved = output_.hardware[tag->second];
+      const std::string path = "hardware." + it.key();
+      if (!binding(it.value(), resolved, path)) return false;
+      if ((role == Role::input) != (resolved.device == Device::digital_input)) return fail(path + ": incompatible device and tag role.");
+      bool& used = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
+      if (used) return fail(path + ": port is assigned more than once.");
+      used = true;
+    }
+    for (std::size_t i = 0; i < output_.tag_names.size(); ++i) {
+      if (output_.program.tags[i] != Role::internal && output_.hardware[i].device == Device::none)
+        return fail("hardware: missing binding for " + output_.tag_names[i] + ".");
+    }
+    return true;
+  }
+public:
+  LoadStatus status;
+  Validator(const Json& root, LoadedProgram& output) : root_(root), output_(output) {}
+  bool run() {
+    if (!object(root_, {"format", "version", "name", "scanIntervalMs", "tags", "networks", "hardware"}, "program")) return false;
+    std::string format;
+    if (!text(root_, "format", format, "program")) return false;
+    if (format != "vex-plc") return fail("format: expected vex-plc.");
+    const auto* version = field(root_, "version", "program");
+    std::uint64_t version_number;
+    if (!version || !integer(*version, version_number, max_source_id, "version")) return false;
+    if (version_number != 1) return fail("Unsupported program version.", LoadError::unsupported_version);
+    if (!text(root_, "name", output_.name, "program") || trimmed(output_.name).empty()) return fail("name: expected a nonblank program name.");
+    const auto* interval = field(root_, "scanIntervalMs", "program");
+    std::uint64_t interval_number;
+    if (!interval || !integer(*interval, interval_number, max_scan_interval_ms, "scanIntervalMs")) return false;
+    if (interval_number < min_scan_interval_ms) return fail("scanIntervalMs: expected 20–1000 milliseconds.");
+    output_.scan_interval_ms = static_cast<std::uint32_t>(interval_number);
+    return tags() && networks() && hardware();
+  }
+};
+} // namespace
+
+LoadStatus load_program(std::string_view bytes, LoadedProgram& output) {
+  output = {};
+  if (bytes.size() > max_program_bytes) return {LoadError::oversized, "Program file exceeds 1 MiB."};
+#if defined(__cpp_exceptions)
+  try {
+#endif
+    BoundedJson parsed;
+    const char* first = bytes.data() ? bytes.data() : "";
+    if (!Json::sax_parse(first, first + bytes.size(), &parsed)) return parsed.status ?
+      LoadStatus{LoadError::invalid_json, "Invalid JSON."} : parsed.status;
+    LoadedProgram candidate;
+    Validator validator(parsed.document, candidate);
+    if (!validator.run()) return validator.status;
+    output = std::move(candidate);
+    return {};
+#if defined(__cpp_exceptions)
+  } catch (const std::bad_alloc&) {
+    return {LoadError::resource_limit, "Out of memory."};
+  }
+#endif
+}
+
+LoadStatus load_program_into(Interpreter& interpreter, std::string_view bytes, LoadedProgram& output) {
+  interpreter.unload();
+  auto status = load_program(bytes, output);
+  if (!status) return status;
+#if defined(__cpp_exceptions)
+  try {
+#endif
+    const auto result = interpreter.load(output.program);
+    if (result) return {};
+    status = {LoadError::invalid_program, "Interpreter rejected the loaded program.", result.source_node_id};
+#if defined(__cpp_exceptions)
+  } catch (const std::bad_alloc&) {
+    status = {LoadError::resource_limit, "Out of memory."};
+  }
+#endif
+  output = {}; interpreter.unload(); return status;
+}
+} // namespace plc

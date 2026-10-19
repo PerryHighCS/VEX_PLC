@@ -16,6 +16,7 @@ Result validate(const Program& program);
 using Values = std::array<bool, max_tags>;
 class Interpreter {
 public:
+  void unload();
   Result load(const Program& program);
   Result reset();
   Result scan(const Values& inputs, std::size_t tag_count, std::uint64_t now_ms);
