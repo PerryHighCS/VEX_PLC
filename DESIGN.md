@@ -1,6 +1,6 @@
 # MakersDeck → VEX PLC: hardware-first MVP plan
 
-Status: converter, portable Boolean interpreter, and production IR JSON loader are implemented and tested on desktop; VEX integration is next. See `README.md` for implemented behavior and remaining milestones.
+Status: converter, portable Boolean interpreter, and production IR JSON loader are implemented and tested on desktop; VEX adapter/controller integration compiles with the official SDK; physical acceptance is next. See `README.md` for implemented behavior and remaining milestones.
 
 ## Deliverable
 
@@ -50,6 +50,8 @@ Use TypeScript, React, and Vite, with Vitest for compiler and mapping tests and 
 ### VEX development tooling
 
 Use the official VEX C++ SDK and toolchain, installed separately through the VEX VS Code setup. Add root npm scripts such as `build:vex` to wrap the hardware build commands, and `test:runtime` to run the native C++ checks. The npm scripts provide a common entry point; the SDK/compiler are not npm dependencies or browser assets. Document installation, tested SDK/toolchain versions, and portable path configuration in `vex/README.md`; do not commit machine-specific absolute paths. Build wrappers should report missing prerequisites clearly. Community CLI packages are not required for the MVP.
+
+The official V5 make environment/rules are integrated under `vex/`, with the portable runtime and adapter/controller sources. The wrapper passes a project name as `P`, the SDK directory as `T`, and the compiler through PATH. The macOS arm64 hardware target compiles and links; see `vex/README.md` for tested versions and the legacy standard-library compatibility flags.
 
 Keep the hardware build separate from GitHub Pages deployment. Add a VEX compile check in CI once the official toolchain's installation and runner compatibility have been verified; native tests alone do not verify that the Brain application compiles. Students use the precompiled Brain application and replace their SD program file when changing PLC logic.
 
@@ -124,6 +126,8 @@ Program and tag names are limited to 128 UTF-8 bytes before expansion. Final pre
 
 Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Digital inputs, LED / digital outputs, MC29 motors, and servos share exclusive three-wire ports A–H. Smart Motors use Smart Ports 1–21. Both motor types use velocity percentages 0–100 and run direction. Smart Motors also support absolute target positions in degrees and coast/brake/hold stop behavior. Servos use separate Boolean ON/OFF positions, each 0–100%. Output device type and all physical ports require an explicit choice. Position mode requires an explicit target, and servo mode requires both positions. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior. See `docs/ir-v1.md` for motion command semantics.
 
+The implemented Brain application loads `program.vex-plc.json` from SD root at startup. The controller stops/releases the previous configuration before loading, checks bounded reads, and latches file/configuration/I/O/clock/scan faults until restart. It scans once when due without catch-up bursts. Fault commands stop motors with coast, drive digital outputs low, and disable servo PWM; ordinary servo OFF remains a position command. SDK servo construction is deferred until the first successful scan. Digital inputs currently follow normally-open switch/pressed semantics; Smart Motors assume 18:1 cartridges. These choices and the physical acceptance gates are documented in `vex/README.md` and `docs/hardware-acceptance.md`.
+
 ## Page experience
 
 1. Initially show only Import. Import a file or load a clearly labeled motor-latch example. After a successful import, collapse its controls into the program overview in one left-hand card and reveal hardware assignment; allow reopening with Change program. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics as implemented. Failed imports keep the import controls visible and hide later steps.
@@ -155,7 +159,7 @@ Foundation checklist:
 - [x] Configure Playwright, CI, and manual GitHub Pages deployment.
 - [x] Add tag hardware assignments, LED/MC29/servo/Smart Motor settings, and port/motion-setting validation in the browser.
 - [x] Implement IR JSON loader and full compiler/runtime contract tests.
-- [ ] Integrate and build the official VEX project, adapter, and controller.
+- [x] Integrate and build the official VEX project, adapter, and controller.
 - [ ] Complete physical latch and safe-failure acceptance.
 - [x] Implement Boolean graph compilation, hardware mappings, and downloadable programs.
 - [x] Check compiled and browser-downloaded JSON with the production C++ loader and core, including latch scans and hardware configuration validation.

@@ -2,7 +2,7 @@
 
 #include "interpreter.hpp"
 #include <string>
-#include <string_view>
+#include "string_view.hpp"
 
 namespace plc {
 constexpr std::size_t max_program_bytes = 1048576;
@@ -46,8 +46,8 @@ struct LoadStatus {
 };
 
 // Parse caller-owned bytes; never accesses files, clocks, or hardware. Failure clears output.
-LoadStatus load_program(std::string_view bytes, LoadedProgram& output);
+LoadStatus load_program(StringView bytes, LoadedProgram& output);
 // Safe reload entry point: unload first, then parse, validate, and activate atomically.
 // On failure the interpreter remains unloaded with all software outputs false.
-LoadStatus load_program_into(Interpreter& interpreter, std::string_view bytes, LoadedProgram& output);
+LoadStatus load_program_into(Interpreter& interpreter, StringView bytes, LoadedProgram& output);
 } // namespace plc

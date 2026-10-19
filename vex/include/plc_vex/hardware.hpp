@@ -1,0 +1,39 @@
+#pragma once
+#include "controller.hpp"
+
+namespace plc_vex {
+// SDK calls are isolated here; command policy and controller use no SDK types.
+class DeviceDriver {
+public:
+  virtual ~DeviceDriver() = default;
+  virtual bool attach(std::size_t tag, const plc::HardwareBinding&) = 0;
+  virtual bool connected(std::size_t tag) = 0;
+  virtual bool read(std::size_t tag, bool& value) = 0;
+  virtual bool digital(std::size_t tag, bool value) = 0;
+  virtual bool run(std::size_t tag, plc::Direction, double velocity_pct) = 0;
+  virtual bool move(std::size_t tag, double degrees, double velocity_pct, plc::StopMode) = 0;
+  virtual bool stop(std::size_t tag, plc::StopMode) = 0;
+  virtual bool servo(std::size_t tag, double percent) = 0;
+  virtual void disable_servo(std::size_t tag) = 0;
+  virtual void release() = 0;
+};
+class VEXHardware final : public Hardware {
+public:
+  explicit VEXHardware(DeviceDriver& driver) : driver_(driver) {}
+  ~VEXHardware() override;
+  VEXHardware(const VEXHardware&) = delete;
+  VEXHardware& operator=(const VEXHardware&) = delete;
+  IoStatus configure(const plc::LoadedProgram&) override;
+  IoStatus sample(plc::Values&) override;
+  IoStatus write(const plc::Values&) override;
+  void shutdown() override;
+  void release() override;
+private:
+  DeviceDriver& driver_;
+  std::array<plc::HardwareBinding, plc::max_tags> bindings_{};
+  plc::Values prior_{};
+  std::array<bool, plc::max_tags> attached_{};
+  std::size_t count_ = 0;
+  bool enabled_ = false;
+};
+} // namespace plc_vex

@@ -1,4 +1,5 @@
 #include "plc/loader.hpp"
+#include <cerrno>
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
@@ -79,8 +80,8 @@ public:
 };
 
 // Match ECMAScript trim used by the web compiler, without a locale dependency.
-std::string_view trimmed(std::string_view value) {
-  static constexpr std::string_view spaces[] = {
+StringView trimmed(StringView value) {
+  static const StringView spaces[] = {
     " ", "\t", "\n", "\r", "\f", "\v", u8"\u00A0", u8"\u1680", u8"\u2000", u8"\u2001",
     u8"\u2002", u8"\u2003", u8"\u2004", u8"\u2005", u8"\u2006", u8"\u2007", u8"\u2008",
     u8"\u2009", u8"\u200A", u8"\u2028", u8"\u2029", u8"\u202F", u8"\u205F", u8"\u3000", u8"\uFEFF"
@@ -327,7 +328,7 @@ public:
 };
 } // namespace
 
-LoadStatus load_program(std::string_view bytes, LoadedProgram& output) {
+LoadStatus load_program(StringView bytes, LoadedProgram& output) {
   output = {};
   if (bytes.size() > max_program_bytes) return {LoadError::oversized, "Program file exceeds 1 MiB."};
 #if defined(__cpp_exceptions)
@@ -349,7 +350,7 @@ LoadStatus load_program(std::string_view bytes, LoadedProgram& output) {
 #endif
 }
 
-LoadStatus load_program_into(Interpreter& interpreter, std::string_view bytes, LoadedProgram& output) {
+LoadStatus load_program_into(Interpreter& interpreter, StringView bytes, LoadedProgram& output) {
   interpreter.unload();
   auto status = load_program(bytes, output);
   if (!status) return status;
