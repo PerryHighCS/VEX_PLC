@@ -10,3 +10,4 @@ web/playwright-report/
 vex/bin/
 vex/build/
 vex/.vscode/
+.vscode/settings.json
