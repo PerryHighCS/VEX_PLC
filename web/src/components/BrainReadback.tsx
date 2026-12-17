@@ -4,9 +4,10 @@ import { readV5 } from '../transfer/v5';
 import type { SlotPayload } from '../packaging/v5';
 import TransferProgress from './TransferProgress';
 
-export default function BrainReadback({ title, button, onRead, collapsible = true }: {
+export default function BrainReadback({ title, button, onStart, onRead, collapsible = true }: {
   title: string;
   button: string;
+  onStart?: () => void;
   /** Use the slot contents and return a status message. Errors are shown to the student. */
   onRead: (payload: SlotPayload, slot: number) => string;
   /** Without it the controls are always shown, and the surrounding panel supplies the title. */
@@ -21,6 +22,7 @@ export default function BrainReadback({ title, button, onRead, collapsible = tru
   async function read() {
     if (busy || slot === '') return;
     setError('');
+    onStart?.();
     setStatus({ message: 'Choose a VEX device…' });
     setBusy(true);
     try {

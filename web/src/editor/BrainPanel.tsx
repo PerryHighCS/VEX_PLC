@@ -6,12 +6,13 @@ import type { SlotPayload } from '../packaging/v5';
 
 export type BrainTask = 'upload' | 'download';
 /** Side panel for everything that touches a Brain. It stays mounted, so transfers survive closing it. */
-export default function BrainPanel({ open, task, onClose, program, project, onRead }: {
+export default function BrainPanel({ open, task, onClose, program, project, onReadStart, onRead }: {
   open: boolean;
   task: BrainTask;
   onClose: () => void;
   program: AnyProgram | null;
   project: string;
+  onReadStart: () => void;
   onRead: (payload: SlotPayload, slot: number) => string;
 }) {
   const serialAvailable = window.isSecureContext && 'serial' in navigator;
@@ -34,7 +35,7 @@ export default function BrainPanel({ open, task, onClose, program, project, onRe
       <div hidden={task !== 'download'}>
         <p className="note">Opens a slot's diagram here in place of the current program.</p>
         {!serialAvailable && <p>Use Chrome or Edge to download over USB.</p>}
-        <BrainReadback title="Download from Brain" button="Download program" collapsible={false} onRead={onRead} />
+        <BrainReadback title="Download from Brain" button="Download program" collapsible={false} onStart={onReadStart} onRead={onRead} />
       </div>
     </div>
   </dialog>;

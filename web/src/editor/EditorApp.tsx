@@ -48,8 +48,9 @@ export default function EditorApp() {
   const showBrain = (task: BrainTask) => { setBrainTask(task); setBrainOpen(true); };
   const fileInput = useRef<HTMLInputElement>(null);
   const binaryInput = useRef<HTMLInputElement>(null);
-  /** Counts programs opened or started, so a slow file read cannot replace a newer choice. */
+  /** Counts programs opened or started, so a slow file or Brain read cannot replace a newer choice. */
   const opening = useRef(0);
+  const downloading = useRef(0);
   const editField = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 
   // The side panel sticks just below the block at the top, whose height changes with the tab and with errors.
@@ -280,7 +281,14 @@ export default function EditorApp() {
     </div>
 
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
+      onReadStart={() => { downloading.current = ++opening.current; }}
       onRead={({ project: stored }, slot) => {
+        if (downloading.current !== opening.current) {
+          // Closing the panel does not stop the download, so say what became of it outside the panel too.
+          const message = `The program from slot ${slot} was not opened, because you chose another one while it was downloading.`;
+          setNotice({ text: message });
+          return message;
+        }
         if (!stored) throw new Error('This slot has no ladder diagram. Use Download from Brain on the MakersDeck converter page instead.');
         const opened = openProject(stored);
         if (!opened.ok) throw new Error(opened.message);

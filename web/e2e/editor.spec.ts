@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extractV5Payload } from '../src/packaging/v5';
 import type { Project } from '../src/project/types';
+import { fakeBrain } from '../test-support/brain';
 import { runNative, latchOutputs } from '../test-support/native';
 
 const add = (page: Page, name: string) => page.getByRole('group', { name: 'Add to ladder' }).getByRole('button', { name, exact: true }).click();
@@ -929,3 +930,30 @@ test('blocks uploads when the program and diagram do not fit together', async ({
   await input.setInputFiles({ name: 'small.json', mimeType: 'application/json', buffer: Buffer.from(build('')) });
   await expect(page.getByText('No errors. Ready to upload.')).toBeVisible();
 });
+
+for (const replaced of [false, true]) {
+  test(`${replaced ? 'keeps a program chosen during' : 'opens the diagram from'} a Brain download`, async ({ page }) => {
+    const release = await fakeBrain(page, JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
+      rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} }));
+    await page.goto('./');
+    await menu(page, 'Download from Brain');
+    const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+    await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
+    await page.getByRole('button', { name: 'Download program' }).click();
+    await expect(panel.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
+    const name = page.getByLabel('Program name');
+    if (!replaced) {
+      await release();
+      await expect(name).toHaveValue('From the Brain');
+      await expect(panel).toBeHidden();
+      await expect(page.getByText('Downloaded the program from slot 3.')).toBeVisible();
+      return;
+    }
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await menu(page, 'Load example', 'Motor latch');
+    await release();
+    await expect(page.locator('.toast')).toContainText('The program from slot 3 was not opened');
+    await expect(name).toHaveValue('Motor latch');
+    await expect(elements(page)).toHaveCount(4);
+  });
+}
