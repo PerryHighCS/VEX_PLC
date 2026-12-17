@@ -7,7 +7,7 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 - [x] Download and launch the embedded bench application using official VEX tools.
 - [x] Transfer a browser-packaged binary through a USB-connected V5 Controller over VEXnet. The utility reported 100% and listed `motorLatch` in slot 3.
 - [ ] Run the browser-packaged binary and verify its embedded logic and hardware settings on the Brain.
-- [ ] Verify direct USB transfer of a browser-packaged binary.
+- [x] Verify direct USB transfer of a browser-packaged binary (from the editor, on the Brain's first USB port; reported by the user, 2026-12-17).
 - [ ] Run the embedded latch build with the SD card removed and verify the screen shows `Source: embedded`.
 - [ ] With Start on A, Stop on B, and a standard 18:1 Smart Motor on port 1, verify initial OFF → Start ON → release held ON → Stop OFF → release stays OFF → Start ON.
 - [ ] Verify simultaneous Start/Stop stops the motor and repeated scans do not change latch behavior.
@@ -23,9 +23,10 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 - [x] The LED turns off when the program is stopped (reported by the user, 2026-12-17; how it was stopped was not recorded).
 - [ ] Verify that the LED is dark on fault.
 - [x] Ladder editor: uploading a program and getting it back with **Download from Brain** works through a USB-connected Controller, in about 3 seconds (reported by the user, 2026-12-17; firmware versions were not recorded).
-- [ ] Ladder editor: the same round trip over direct USB to the Brain. Record the read time.
+- [x] Ladder editor: uploading directly to the Brain over USB works (reported by the user, 2026-12-17). The Brain shows two USB serial ports and only the first works; the second, its user port for program output, gives no answer. The editor now says to choose the other port. Download from Brain over direct USB and its read time are still to be recorded.
+- [x] Ladder editor: set and reset coils, and rising and falling edge contacts. First try (user, 2026-12-17): with the button held at start, the Edge test lit the LED before release. Likely cause: the first scan ran before the Brain had sampled the new 3-wire input, so it read OFF. The controller now waits 100 ms before the first scan. With that rebuilt binary, the Edge test works (reported by the user, 2026-12-17): the held button no longer lights the LED at start. The Set and reset latch example also works, and holding Start and Stop together stops the motor (reported by the user, 2026-12-17). Push on, push off works too: each press switches the light once (reported by the user, 2026-12-17). Load **Edge test**: the light is on from press to release, and with the button held while the program starts it stays off until the next press. Load **Push on, push off**: each press switches the light once, however long it is held. Load **Set and reset latch** and check Start, Stop, and both together (Motor off).
 - [x] Ladder editor: the motor latch example works on the Brain (reported by the user, 2026-12-17). Start turns the output on, it stays on after release, and Stop turns it off.
-- [x] Ladder editor rung order: with **Load example › Rung order test** from the program menu on the Brain, holding the button lit `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder`, wiring, and versions were not recorded).
+- [x] Ladder editor rung order: with the **Rung order test** example (program menu, **Load example**) on the Brain, holding the button lit `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder`, wiring, and versions were not recorded).
 - [x] The redrawn PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
 - [x] Rung order, failing case: with rung 3 of that test moved above rung 2, holding the button lit both LEDs, and both went off on release (reported by the user, 2026-12-17). This shows the test can catch a wrong order.
 - [ ] Ladder editor: one rung driving two outputs changes both together.

@@ -32,6 +32,12 @@ describe('project files', () => {
     expect(opened).toEqual({ ok: true, project: original });
     if (opened.ok) expect(saveProject(opened.project)).toBe(text);
   });
+  it('opens every element type, and refuses one it does not know', () => {
+    const latches = project([[leaf('rising', 1, 'I0'), leaf('set', 2, 'Q0')], [leaf('falling', 3, 'I0'), leaf('reset', 4, 'Q0')]], ['I0', 'Q0']);
+    expect(openProject(saveProject(latches))).toEqual({ ok: true, project: latches });
+    const unknown = saveProject(latches).replace('"falling"', '"pulse"');
+    expect(openProject(unknown)).toEqual({ ok: false, message: 'Rung 2: unsupported element pulse.' });
+  });
   it('keeps unfinished work', () => {
     const draft = project([[leaf('no', 1, ''), branch([], [])], []], ['I0', 'Q0']);
     draft.hardware.Q0 = { ...draft.hardware.Q0, device: 'motor', velocityPct: 'abc' };

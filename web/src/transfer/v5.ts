@@ -76,6 +76,11 @@ async function withSelectedPort<T>(
       await new Promise(resolve => setTimeout(resolve, 250));
       status = await connection.getSystemStatus();
     }
+    if (status.isErr() && !viaController && /TIMEOUT/.test(status.error.message)) {
+      // A Brain shows two USB serial ports. Only the first (system) port answers; the second carries program output.
+      throw new Error('The Brain did not answer on this port. A Brain has two USB ports: choose the other one, ' +
+        'usually the first in the list (on Windows, the one named Communications Port).');
+    }
     if (status.isErr()) throw new Error(`Brain status failed ${route}: ${status.error.message}`);
     if (status.value.romBootloaderActive || status.value.ramBootloaderActive) {
       throw new Error('The Brain is in bootloader mode. Restart it normally before uploading.');

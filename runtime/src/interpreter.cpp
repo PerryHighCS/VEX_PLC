@@ -10,12 +10,16 @@ Result validate(const Program& program) {
     if (role != Role::input && role != Role::output && role != Role::internal)
       return {Error::invalid_program};
   }
-  std::array<bool, max_tags> writers{};
-  // Exactly one writer per tag, and never an input.
-  const auto claim = [&](std::uint16_t tag) {
-    if (tag >= program.tags.size() || program.tags[tag] == Role::input || writers[tag]) return false;
-    return writers[tag] = true;
+  // Each non-input tag has exactly one WRITE, or any number of SET and RESET.
+  enum class Writer : std::uint8_t { none, write, latch };
+  std::array<Writer, max_tags> writers{};
+  const auto claim = [&](std::uint16_t tag, Writer kind) {
+    if (tag >= program.tags.size() || program.tags[tag] == Role::input) return false;
+    if (writers[tag] != Writer::none && (kind == Writer::write || writers[tag] != kind)) return false;
+    writers[tag] = kind;
+    return true;
   };
+  std::size_t edges = 0;
   std::size_t total = 0;
   for (const auto& network : program.networks) {
     bool writes = false;
@@ -37,6 +41,11 @@ Result validate(const Program& program) {
       case Opcode::logical_not:
         if (depth < 1) return invalid;
         break;
+      case Opcode::rise:
+      case Opcode::fall:
+        if (depth < 1 || instruction.operand != edges) return invalid;
+        ++edges;
+        break;
       case Opcode::logical_and:
       case Opcode::logical_or:
         if (depth < 2) return invalid;
@@ -47,7 +56,10 @@ Result validate(const Program& program) {
         ++depth;
         break;
       case Opcode::write:
-        if (depth < 1 || !claim(instruction.operand)) return invalid;
+      case Opcode::set:
+      case Opcode::reset:
+        if (depth < 1 || !claim(instruction.operand, instruction.opcode == Opcode::write ? Writer::write : Writer::latch))
+          return invalid;
         --depth;
         writes = true;
         break;
@@ -58,7 +70,7 @@ Result validate(const Program& program) {
     if (depth != 0 || !writes) return {Error::invalid_program, network.source_node_id};
   }
   for (std::size_t i = 0; i < program.tags.size(); ++i) {
-    if (program.tags[i] != Role::input && !writers[i]) return {Error::invalid_program};
+    if (program.tags[i] != Role::input && writers[i] == Writer::none) return {Error::invalid_program};
   }
   return {};
 }
@@ -67,6 +79,7 @@ void Interpreter::unload() {
   loaded_ = false;
   program_ = {};
   values_.fill(false);
+  edges_.reset();
   scans_ = 0;
   has_timestamp_ = false;
   timestamp_ = 0;
@@ -88,6 +101,7 @@ Result Interpreter::load(const Program& program) {
 
 Result Interpreter::reset() {
   values_.fill(false);
+  edges_.reset();
   scans_ = 0;
   has_timestamp_ = false;
   timestamp_ = 0;
@@ -97,6 +111,7 @@ Result Interpreter::reset() {
 
 Result Interpreter::fail(Error error) {
   values_.fill(false);
+  edges_.reset();
   status_ = {error};
   return status_;
 }
@@ -128,6 +143,17 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       }
       case Opcode::duplicate: stack[depth] = stack[depth - 1]; ++depth; break;
       case Opcode::write: next[instruction.operand] = stack[--depth]; break;
+      case Opcode::set: if (stack[--depth]) next[instruction.operand] = true; break;
+      case Opcode::reset: if (stack[--depth]) next[instruction.operand] = false; break;
+      case Opcode::rise:
+      case Opcode::fall: {
+        // The first scan only records the value, so nothing pulses at start.
+        const bool now = stack[depth - 1];
+        const bool before = scans_ == 0 ? now : edges_[instruction.operand];
+        edges_[instruction.operand] = now;
+        stack[depth - 1] = instruction.opcode == Opcode::rise ? now && !before : before && !now;
+        break;
+      }
       }
     }
   }

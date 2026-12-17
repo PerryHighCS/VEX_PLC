@@ -8,18 +8,20 @@ import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary } from '../transfer/v5';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
-import { projectLimits, type Project } from '../project/types';
+import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
+import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
 import CommitField from './CommitField';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
-import { faultExample, latchExample, rungOrderExample } from './example';
+import { exampleGroups } from './example';
+import ExamplesDialog from './ExamplesDialog';
 import { editorReducer, startEditor } from './history';
 import Inspector from './Inspector';
 import { PrintedTags, useFitToPage } from './Print';
 import ProgramMenu from './ProgramMenu';
-import LadderCanvas, { LeafSymbol } from './LadderCanvas';
+import LadderCanvas from './LadderCanvas';
 import type { LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import StatusBar from './StatusBar';
 import TabBar from './TabBar';
@@ -29,7 +31,7 @@ import './editor.css';
 
 const key = draftKey(import.meta.env.BASE_URL);
 // Programs that hold no work of the student's own.
-const untouched = [blankProject(), latchExample(), rungOrderExample(), faultExample()].map(saveProject);
+const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 function firstDraft(): Draft {
   try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
@@ -41,6 +43,9 @@ export default function EditorApp() {
   const { project, text, sel } = state;
   const [savedText, setSavedText] = useState(draft.unsaved ? null : text);
   const unsaved = text !== savedText && !untouched.includes(text);
+  // The type each toolbar split button adds; choosing another type from its list changes it.
+  const [contactType, setContactType] = useState<ContactType>('no');
+  const [coilType, setCoilType] = useState<CoilType>('coil');
   const [notice, setNotice] = useState<Notice | null>(draft.project ? { text: 'Restored the draft saved in this browser.' } : null);
   const dismiss = useCallback(() => setNotice(null), []);
   const [error, setError] = useState('');
@@ -48,6 +53,7 @@ export default function EditorApp() {
   const [tab, setTab] = useState<'ladder' | 'tags'>('ladder');
   const [brainOpen, setBrainOpen] = useState(false);
   const [brainTask, setBrainTask] = useState<BrainTask>('upload');
+  const [examplesOpen, setExamplesOpen] = useState(false);
   const showBrain = (task: BrainTask) => { setBrainTask(task); setBrainOpen(true); };
   const fileInput = useRef<HTMLInputElement>(null);
   const binaryInput = useRef<HTMLInputElement>(null);
@@ -230,6 +236,7 @@ export default function EditorApp() {
               { label: 'File', items: [
                 { label: 'New', icon: 'new', onSelect: () => replace(blankProject(), 'Started a new program.') },
                 { label: 'Open', icon: 'open', onSelect: () => fileInput.current!.click() },
+                { label: 'Load example', icon: 'example', onSelect: () => setExamplesOpen(true) },
                 { label: 'Save', icon: 'save', shortcut: saveShortcut, onSelect: saveFile },
               ] },
               { label: 'Brain', items: [
@@ -239,13 +246,6 @@ export default function EditorApp() {
               { label: 'VEX binary', items: [
                 { label: 'Import VEX binary', icon: 'import', onSelect: () => binaryInput.current!.click() },
                 { label: 'Export VEX binary', icon: 'export', blocked: uploadBlocked, onSelect: () => void exportBinary() },
-              ] },
-              { label: 'Example', items: [
-                { label: 'Load example', icon: 'example', items: [
-                  { label: 'Motor latch', onSelect: () => replace(latchExample(), 'Loaded the motor-latch example.') },
-                  { label: 'Rung order test', onSelect: () => replace(rungOrderExample(), 'Loaded the rung order test.') },
-                  { label: 'Find the fault', onSelect: () => replace(faultExample(), 'Loaded Find the fault.') },
-                ] },
               ] },
             ]} />
             <input ref={fileInput} type="file" hidden accept=".json,application/json" aria-label="Open a ladder project" onChange={chooseFile} />
@@ -273,9 +273,12 @@ export default function EditorApp() {
         <div className="toolbar" hidden={tab !== 'ladder'} role="group" aria-label="Add to ladder">
           <button type="button" className="secondary" title="Add a rung below the selected one, or at the end" onClick={addRung}>
             <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M4 2V30M60 2V30M4 16H14M50 16H60M32 9V23M25 16H39" /></svg>Add rung</button>
-          <button type="button" className="secondary" onClick={() => change((current, at) => insertContact(current, at, 'no'))}><LeafSymbol type="no" />Normally open</button>
-          <button type="button" className="secondary" onClick={() => change((current, at) => insertContact(current, at, 'nc'))}><LeafSymbol type="nc" />Normally closed</button>
-          <button type="button" className="secondary" onClick={() => change(insertCoil)}><LeafSymbol type="coil" />Coil</button>
+          <AddSplit kind="contact" types={contactTypes} current={contactType}
+            onAdd={type => change((current, at) => insertContact(current, at, type))}
+            onChoose={type => { setContactType(type); change((current, at) => insertContact(current, at, type)); }} />
+          <AddSplit kind="coil" types={coilTypes} current={coilType}
+            onAdd={type => change((current, at) => insertCoil(current, at, '', type))}
+            onChoose={type => { setCoilType(type); change((current, at) => insertCoil(current, at, '', type)); }} />
           <button type="button" className="secondary" disabled={!canBranch(project, sel)} title="Select an element, then add a path in parallel with it"
             onClick={() => change(branchSelected)}>
             <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M0 8H64M14 8V26H50V8" /></svg>Branch</button>
@@ -301,6 +304,8 @@ export default function EditorApp() {
     </div>
     <PrintedTags project={project} />
 
+    <ExamplesDialog open={examplesOpen} onClose={() => setExamplesOpen(false)}
+      onLoad={(example, name) => { setExamplesOpen(false); replace(example, `Loaded the example ${name}.`); }} />
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
       onReadStart={() => { downloading.current = ++opening.current; }}
       onRead={({ project: stored }, slot) => {

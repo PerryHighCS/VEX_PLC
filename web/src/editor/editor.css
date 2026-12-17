@@ -29,11 +29,6 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .menu-panel > ul + ul { border-top: 1px solid #d9dfd7; }
 .editor .menu-panel button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; font-weight: 500; }
 .editor .menu-panel button:hover { background: #edf5ee; }
-.has-submenu { position: relative; }
-/* Overlaps the menu's edge, so the pointer never leaves the item on the way over. */
-.has-submenu > ul { position: absolute; bottom: -7px; left: 100%; width: max-content; min-width: 170px; border: 1px solid #c3cdc4; border-radius: 10px; background: white; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
-.editor .menu-panel button[aria-expanded="true"] { background: #edf5ee; }
-.menu-panel .submenu-arrow { margin-left: auto; }
 .menu-panel button:focus-visible { outline-offset: -2px; }
 .editor .menu-panel button:disabled { background: none; color: #6b786f; }
 .menu-panel button:disabled svg { opacity: .5; }
@@ -55,6 +50,17 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; background: white; border-bottom: 1px solid #d9dfd7; }
 .toolbar button { display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 2px; font-size: .85rem; }
 .leaf-symbol { display: block; fill: none; stroke: currentColor; stroke-width: var(--line); flex: none; }
+.leaf-symbol .leaf-letter { stroke-width: calc(var(--line) * .75); stroke-linecap: round; stroke-linejoin: round; }
+.split { display: flex; }
+.editor .split .split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.editor .split .split-arrow { justify-content: center; padding: 6px 4px; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.split-arrow svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.split-arrow:has(+ .split-list:popover-open) { background: #edf5ee; }
+.split-list { position: fixed; inset: auto; margin: 0; padding: 6px; border: 1px solid #c3cdc4; border-radius: 10px; background: white; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
+.split-list ul { margin: 0; padding: 0; list-style: none; }
+.editor .toolbar .split-list button { display: flex; flex-direction: row; justify-content: start; align-items: center; gap: 10px; font-size: .9rem; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font-weight: 500; text-align: left; }
+.editor .split-list button:hover, .editor .split-list button[aria-current] { background: #edf5ee; }
+.split-list button:focus-visible { outline-offset: -2px; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; margin-top: 16px; align-items: start; }
 .workspace aside { --room: calc(100vh - var(--head, 200px) - 16px); position: sticky; z-index: 5; top: calc(var(--head, 200px) + 4px); box-sizing: border-box; max-height: var(--room); overflow-y: auto; border-left: 1px solid #d9dfd7; margin-right: -10px; padding: 2px 10px 10px 24px; background: white; }
@@ -196,13 +202,25 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
   .workspace { display: block; }
   .workspace aside { --room: 40vh; top: auto; bottom: 0; margin: 16px calc(-1 * var(--pad)) calc(-1 * var(--pad)); border-left: 0; border-top: 1px solid #c3cdc4; border-radius: 0 0 12px 12px; padding: 12px var(--pad) 16px; box-shadow: 0 -4px 12px rgb(23 36 30 / .08); }
 }
-@media (max-width: 500px) { .editor .panel { --pad: 20px; } .has-submenu > ul { position: static; width: auto; padding: 0 0 0 32px; border: 0; box-shadow: none; } .has-submenu [aria-expanded="true"] .submenu-arrow { transform: rotate(90deg); } .file-bar { flex-wrap: wrap; row-gap: 0; } .status-bar { flex-basis: 100%; max-width: none; } .problems { left: 0; right: auto; } .toolbar { flex-wrap: nowrap; overflow-x: auto; } .toolbar button { flex: none; padding: 6px 8px; } }
+@media (max-width: 500px) { .editor .panel { --pad: 20px; } .file-bar { flex-wrap: wrap; row-gap: 0; } .status-bar { flex-basis: 100%; max-width: none; } .problems { left: 0; right: auto; } .toolbar { flex-wrap: nowrap; overflow-x: auto; } .toolbar button { flex: none; padding: 6px 8px; } }
 /* On a very short or zoomed-in window, sticking would leave no room for the ladder. */
 @media (max-height: 480px) { html { scroll-padding: 8px 0; } .panel-head, .workspace aside { position: static; } .workspace aside { max-height: none; } }
 /* Site-wide display rules would otherwise override the hidden attribute. */
 .editor [hidden] { display: none; }
 .file-status { margin: 12px 0 0; }
 .file-status:empty { margin: 0; }
+.examples-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); box-sizing: border-box; padding: 24px; border: 1px solid #c3cdc4; border-radius: 12px; color: inherit; box-shadow: 0 16px 48px rgb(23 36 30 / .3); }
+.examples-dialog::backdrop { background: rgb(23 36 30 / .35); }
+.examples-dialog h2 { margin: 0; }
+.examples-dialog h3 { margin: 18px 0 6px; font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; color: #536258; }
+.examples-dialog ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.editor .examples-dialog li button, .examples-dialog li button { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid #d9dfd7; border-radius: 8px; background: white; color: inherit; text-align: left; font-weight: 400; }
+.examples-dialog li button:hover { background: #edf5ee; border-color: #9fb8a8; }
+.examples-dialog li button strong { font-weight: 600; }
+.examples-dialog .needs { display: flex; gap: 16px; margin-top: 6px; }
+.examples-dialog .need { display: inline-flex; align-items: center; gap: 4px; color: #35584a; font-size: .85rem; font-weight: 600; }
+.examples-dialog .need svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.examples-dialog li button span { font-size: .9rem; color: #536258; }
 .confirm-dialog { max-width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 24px; border: 1px solid #c3cdc4; border-radius: 12px; color: inherit; box-shadow: 0 16px 48px rgb(23 36 30 / .3); }
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; overflow-wrap: anywhere; }
 .confirm-dialog p { margin: 0 0 20px; }

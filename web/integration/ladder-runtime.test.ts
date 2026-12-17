@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { faultExample, rungOrderExample } from '../src/editor/example';
+import { edgeExample, faultExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -121,4 +121,36 @@ it('lets a contact on a later coil branch see an earlier coil', () => {
 
 it('keeps a coil wired straight to the rail on', () => {
   expect(run(project([[leaf('coil', 1, 'Q0')]], ['Q0']), [{}, {}]).map(scan => scan.Q0)).toEqual([true, true]);
+});
+
+it('latches with set and reset coils, and the later rung wins', () => {
+  const source = project([[leaf('no', 1, 'I0'), leaf('set', 2, 'Q0')], [leaf('no', 3, 'I1'), leaf('reset', 4, 'Q0')]], ['I0', 'I1', 'Q0']);
+  expect(run(source, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+  const setLast = project([[leaf('no', 3, 'I1'), leaf('reset', 4, 'Q0')], [leaf('no', 1, 'I0'), leaf('set', 2, 'Q0')]], ['I0', 'I1', 'Q0']);
+  expect(run(setLast, [{ I0: true, I1: true }, { I0: false, I1: false }, { I0: false, I1: true }]).map(scan => scan.Q0))
+    .toEqual([true, true, false]);
+});
+
+it('toggles a light on each press, with no pulse for a button held at start', () => {
+  // [P I0] (M0) makes a one-scan pulse; [M0 /Q0, /M0 Q0] (Q0) flips Q0 on each pulse.
+  const source = project([
+    [leaf('rising', 1, 'I0'), leaf('coil', 2, 'M0')],
+    [branch([leaf('no', 3, 'M0'), leaf('nc', 4, 'Q0')], [leaf('nc', 5, 'M0'), leaf('no', 6, 'Q0')]), leaf('coil', 7, 'Q0')],
+    [leaf('falling', 8, 'I0'), leaf('coil', 9, 'Q1')],
+  ], ['I0', 'M0', 'Q0', 'Q1']);
+  const presses = [true, true, false, true, true, false, false, true, false];
+  const result = run(source, presses.map(I0 => ({ I0 })));
+  expect(result.map(scan => scan.M0)).toEqual([false, false, false, true, false, false, false, true, false]);
+  expect(result.map(scan => scan.Q0)).toEqual([false, false, false, true, true, true, true, false, false]);
+  expect(result.map(scan => scan.Q1)).toEqual([false, false, true, false, false, true, false, false, true]);
+});
+
+it('runs the set, reset, and edge examples as their comments say', () => {
+  expect(run(setResetExample(), latchScans.map(({ I0, I1 }) => ({ Start: I0, Stop: I1 }))).map(scan => scan.Motor)).toEqual(latchOutputs);
+  // Held at start, so the first press does not count; then press, release, press, hold, release.
+  const presses = [true, false, true, true, false, true, true, true, false];
+  expect(run(toggleExample(), presses.map(Button => ({ Button }))).map(scan => scan.Light))
+    .toEqual([false, false, true, true, true, false, false, false, false]);
+  expect(run(edgeExample(), presses.map(Button => ({ Button }))).map(scan => scan.Light))
+    .toEqual([false, false, true, true, false, true, true, true, false]);
 });

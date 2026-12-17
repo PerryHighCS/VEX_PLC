@@ -50,11 +50,35 @@ describe('compileProject', () => {
     ['an empty parallel path', [[branch([leaf('no', 1, 'I0')], []), leaf('coil', 2, 'Q0')]], 'empty branch', 1000],
     ['a coil branch path without a coil', [[branch([leaf('coil', 1, 'Q0')], [leaf('no', 2, 'I0')])]], 'End this branch with a coil', 1000],
     ['a bit nothing controls', [[leaf('no', 1, 'M0'), leaf('coil', 2, 'Q0')]], 'No coil controls M0', 1],
+    ['a set coil on an input', [[leaf('set', 2, 'I0')]], 'I0 is an input', 2],
+    ['a coil after a set coil', [[leaf('set', 1, 'Q0')], [leaf('coil', 2, 'Q0')]], 'Q0 has both a coil and set or reset coils', 2],
+    ['a reset coil after a coil', [[leaf('coil', 1, 'Q0')], [leaf('reset', 2, 'Q0')]], 'Q0 has both a coil and set or reset coils', 2],
+    ['an unassigned edge contact', [[leaf('rising', 1, ''), leaf('coil', 2, 'Q0')]], 'Choose a tag for this contact', 1],
+    ['an unassigned reset coil', [[leaf('reset', 2, '')]], 'Choose a tag for this coil', 2],
+    ['a contact after a set coil', [[leaf('set', 1, 'Q0'), leaf('falling', 2, 'I0')]], 'Nothing can follow a coil', 1],
   ])('explains %s', (_label, rungs, message, sourceId) => {
     const found = problems(rungs, ['I0', 'M0', 'Q0']);
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain(message);
     expect(found[0].sourceId).toBe(sourceId);
+  });
+  it('emits edges and set and reset coils, which may share a tag', () => {
+    const result = compileProject(project([
+      [leaf('rising', 1, 'I0'), leaf('set', 2, 'Q0')],
+      [leaf('falling', 3, 'I0'), branch([leaf('reset', 4, 'Q0')], [leaf('set', 5, 'M0')])],
+      [leaf('no', 6, 'M0'), leaf('reset', 7, 'Q0')],
+    ], ['I0', 'M0', 'Q0']));
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    expect(result.program.networks.map(network => network.evaluate)).toEqual([
+      [['CONST', true], ['READ', 'I0'], ['RISE'], ['AND'], ['SET', 'Q0']],
+      [['CONST', true], ['READ', 'I0'], ['FALL'], ['AND'], ['DUP'], ['RESET', 'Q0'], ['SET', 'M0']],
+      [['CONST', true], ['READ', 'M0'], ['AND'], ['RESET', 'Q0']],
+    ]);
+    expect(result.program.networks[0].instructionSourceNodeIds).toEqual([1000, 1, 1, 1, 2]);
+  });
+  it('accepts a tag that is only ever set', () => {
+    expect(compileProject(project([[leaf('no', 1, 'I0'), leaf('set', 2, 'M0')], [leaf('no', 3, 'M0'), leaf('coil', 4, 'Q0')]],
+      ['I0', 'M0', 'Q0'])).ok).toBe(true);
   });
   it('reports every problem at once', () => {
     expect(problems([[leaf('no', 1, ''), leaf('coil', 2, '')], [leaf('no', 3, 'I0')]], ['I0']).map(d => d.sourceId)).toEqual([1, 2, 1001]);

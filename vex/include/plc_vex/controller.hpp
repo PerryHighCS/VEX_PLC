@@ -41,6 +41,9 @@ public:
   PLCController(const PLCController&) = delete;
   PLCController& operator=(const PLCController&) = delete;
   bool load(ProgramStorage& storage);
+  // A 3-wire port reads OFF until the Brain first samples it after configuration.
+  // The first scan waits this long after the first poll, so it sees real inputs.
+  static constexpr std::uint64_t input_settle_ms = 100;
   // One scan at most; caller supplies monotonic ms and owns sleeping/scheduling.
   bool poll(std::uint64_t now_ms);
   void stop();
@@ -56,6 +59,6 @@ private:
   plc::LoadedProgram loaded_;
   ControllerStatus status_;
   bool running_ = false, has_poll_ = false, has_scan_ = false;
-  std::uint64_t last_poll_ = 0, last_scan_ = 0;
+  std::uint64_t first_poll_ = 0, last_poll_ = 0, last_scan_ = 0;
 };
 } // namespace plc_vex

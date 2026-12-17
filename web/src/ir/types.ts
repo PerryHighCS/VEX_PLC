@@ -15,7 +15,11 @@ export type Instruction =
   | ['AND']
   | ['OR']
   | ['DUP']
-  | ['WRITE', string];
+  | ['RISE']
+  | ['FALL']
+  | ['WRITE', string]
+  | ['SET', string]
+  | ['RESET', string];
 
 export interface Tag {
   name: string;

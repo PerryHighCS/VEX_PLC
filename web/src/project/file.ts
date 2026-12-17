@@ -2,7 +2,7 @@ import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
 import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from '../ir/strict';
 import { limits } from '../ir/types';
-import { projectLimits, type Element, type Project, type ProjectTag, type Rung } from './types';
+import { coilTypes, contactTypes, projectLimits, type Element, type LeafType, type Project, type ProjectTag, type Rung } from './types';
 
 export type OpenedProject = { ok: true; project: Project } | { ok: false; message: string };
 
@@ -102,12 +102,12 @@ function readProject(data: unknown): Project {
           `${label}: a branch needs 2–${projectLimits.branchPaths} paths.`);
         return { type: 'branch', paths: paths.map((path: unknown) => readSeries(path, depth + 1, label)) };
       }
-      requireValid(value.type === 'no' || value.type === 'nc' || value.type === 'coil',
+      requireValid([...contactTypes, ...coilTypes].includes(value.type as LeafType),
         `${label}: unsupported element ${String(value.type)}.`);
       const leaf = object(value, ['type', 'id', 'tag'], `${label} element`);
       const id = readId(leaf.id);
       requireValid(leaf.tag === '' || (typeof leaf.tag === 'string' && roles.has(leaf.tag)), `Element ${id}: unknown tag.`);
-      return { type: value.type, id, tag: leaf.tag as string };
+      return { type: value.type as LeafType, id, tag: leaf.tag as string };
     });
   }
   requireValid(Array.isArray(root.rungs) && root.rungs.length <= projectLimits.rungs, 'The project has too many rungs.');

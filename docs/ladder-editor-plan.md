@@ -129,9 +129,20 @@ Decided 2026-12-17:
 - Edge contacts remember the value from the first scan, so a button already held at start-up does not fire them.
 - A motor's direction is Forward, Reverse, or From tag, where the chosen tag being ON means reverse and the motor's own tag runs it. Two motor tags may share a port only with fixed, opposite directions; both ON stops the motor. Later, when numbers exist, the same "fixed or from tag" choice extends to speed, servo positions, and targets, and a negative speed flips the direction.
 
-- [ ] Add set/reset coils and rising/falling edge contacts.
+- [x] Add set/reset coils and rising/falling edge contacts (IR `SET`, `RESET`, `RISE`, `FALL`). The toolbar's Contact and Coil split buttons add the type last chosen from their lists, and the side panel changes an element's type. The Brain binary was rebuilt. Examples: Set and reset latch, Push on, push off, and Edge test.
+- [x] Check set/reset coils and edge contacts on hardware: Edge test, Set and reset latch (both buttons held stops the motor), and Push on, push off work on the Brain (2026-12-17).
 - [ ] Add forward/reverse motor mapping for Smart Motors and MC29 motors.
 - [ ] Check the forward/reverse interlock on hardware.
+
+### 2a. Stay connected to the Brain
+
+Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload or download is a nuisance, and a Brain shows two ports, only the first of which answers.
+
+- [ ] After the first transfer that gets an answer from the Brain or Controller, keep that port and reuse it for later uploads and downloads without the browser's port picker. A port that never answered, such as the Brain's second (user) port, is not kept.
+- [ ] Show the connection in the Brain panel and the program menu (for example "Connected: V5 Brain via USB"), with a **Disconnect** button. Disconnect closes the port and stops reusing it; the next transfer asks for a port again.
+- [ ] Forget the port when it is unplugged (the Web Serial `disconnect` event) or a transfer finds it gone, and say so instead of failing silently.
+- [ ] Decide whether a remembered port survives a page reload. The browser keeps the permission (`navigator.serial.getPorts()`), but reconnecting after a reload without a click may surprise students; the proposed default is to reconnect only on the next transfer.
+- [ ] Test with the fake Brain: one picker prompt for two transfers, Disconnect, unplug during and between transfers, and a port that does not answer. Check on hardware over direct USB and through a Controller.
 
 ### 3. Integer tags, timers, and counters
 
@@ -168,7 +179,7 @@ Add and bench-test one group at a time:
 ### 5. Classroom readiness
 
 - [ ] Finish keyboard operation, accessible names, and narrow-screen layout.
-- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, and Find the fault exist.
+- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, Find the fault, Set and reset latch, Push on, push off, and Edge test exist. Each phase adds examples for its new elements. **Load example** opens an Examples dialog that groups them and shows what each needs (buttons, LEDs, motors), counted from its tags.
 - [ ] Complete the [hardware acceptance checklist](hardware-acceptance.md), extended for the new features.
 
 ## Proposed defaults

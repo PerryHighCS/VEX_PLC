@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import type { LeafType, Project } from '../project/types';
+import { isCoilType, type LeafType, type Project } from '../project/types';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   type Edit, type Selection, type Side } from './edit';
 import { LeafSymbol, leafNames } from './LadderCanvas';
@@ -27,16 +27,22 @@ export default function Inspector({ project, sel, problems, editField, onChange 
     {trouble.map(message => <p key={message} className="field-error">{message}</p>)}
     {leaf && <>
       <TagPicker key={leaf.id} project={project} value={leaf.tag} inputRef={editField as RefObject<HTMLInputElement>}
-        roles={leaf.type === 'coil' ? ['output', 'internal'] : ['input', 'output', 'internal']}
+        roles={isCoilType(leaf.type) ? ['output', 'internal'] : ['input', 'output', 'internal']}
         onPick={tag => onChange(current => updateLeaf(current, leaf.id, { tag }))}
         onCreate={(name, role) => onChange(current => updateLeaf(addTag(current, name, role), leaf.id, { tag: name }))} />
-      {leaf.type !== 'coil' && <>
-        <label htmlFor="element-type">Contact type</label>
-        <select id="element-type" value={leaf.type} onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
+      <label htmlFor="element-type">{isCoilType(leaf.type) ? 'Coil type' : 'Contact type'}</label>
+      <select id="element-type" value={leaf.type} onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
+        {isCoilType(leaf.type) ? <>
+          <option value="coil">Coil (on while the rung is on)</option>
+          <option value="set">Set (turns the tag on and leaves it on)</option>
+          <option value="reset">Reset (turns the tag off and leaves it off)</option>
+        </> : <>
           <option value="no">Normally open (on when the tag is on)</option>
           <option value="nc">Normally closed (on when the tag is off)</option>
-        </select>
-      </>}
+          <option value="rising">Rising edge (on for one scan when the tag turns on)</option>
+          <option value="falling">Falling edge (on for one scan when the tag turns off)</option>
+        </>}
+      </select>
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

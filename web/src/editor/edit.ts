@@ -2,7 +2,8 @@
 import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
-import type { Branch, Element, Leaf, LeafType, Project, ProjectTag, Rung } from '../project/types';
+import { isCoilType, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+  type Rung } from '../project/types';
 import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
   resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 
@@ -18,7 +19,7 @@ export function blankProject(): Project {
 }
 
 const hasCoil = (element: Element): boolean =>
-  isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : element.type === 'coil';
+  isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : isCoilType(element.type);
 const beforeCoil = (series: readonly Element[]) => {
   const index = series.findIndex(hasCoil);
   return index < 0 ? series.length : index;
@@ -59,7 +60,7 @@ function target(project: Project, sel: Selection): { project: Project; sel: Ladd
 }
 
 /** Contacts follow the selected element, but always stay to the left of a coil. */
-export function insertContact(source: Project, selection: Selection, type: 'no' | 'nc', tag = ''): Edit {
+export function insertContact(source: Project, selection: Selection, type: ContactType, tag = ''): Edit {
   const { project, sel } = target(source, selection);
   const home = homeOf(sel);
   const series = seriesAt(project.rungs, sel.rung, home);
@@ -69,16 +70,16 @@ export function insertContact(source: Project, selection: Selection, type: 'no' 
 }
 
 /** Coils end a path. A second coil goes on its own branch path. */
-export function insertCoil(source: Project, selection: Selection, tag = ''): Edit {
+export function insertCoil(source: Project, selection: Selection, tag = '', type: CoilType = 'coil'): Edit {
   const { project, sel } = target(source, selection);
-  const leaf: Leaf = { type: 'coil', id: 0, tag };
+  const leaf: Leaf = { type, id: 0, tag };
   let home = homeOf(sel);
   // Leave contact-only branches: their paths rejoin before the coil.
   while (home.length) {
     const outer = seriesAt(project.rungs, sel.rung, home.slice(0, -2))!;
     const at = home[home.length - 2];
     const path = seriesAt(project.rungs, sel.rung, home)!;
-    if (at === outer.length - 1 && hasCoil(outer[at]) && !(path.length === 1 && path[0].type === 'coil')) break;
+    if (at === outer.length - 1 && hasCoil(outer[at]) && !(path.length === 1 && !isBranch(path[0]) && isCoilType(path[0].type))) break;
     home = home.slice(0, -2);
   }
   const series = seriesAt(project.rungs, sel.rung, home);
