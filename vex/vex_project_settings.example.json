@@ -1,0 +1,16 @@
+{
+  "extension": { "version": "0.8.2026020401", "json": 2 },
+  "project": {
+    "name": "vex-plc",
+    "description": "MakersDeck PLC runtime",
+    "creationDate": "2026-10-19",
+    "platform": "V5",
+    "language": "cpp",
+    "slot": 1,
+    "sdkVersion": "V5_20240802_15_00_00",
+    "cpp": {
+      "includePath": ["${workspaceFolder}/include", "${workspaceFolder}/../runtime/include", "${workspaceFolder}/../runtime/third_party"],
+      "printf_float": false
+    }
+  }
+}

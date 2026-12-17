@@ -1,0 +1,14 @@
+{
+  "format": "vex-plc", "version": 1, "name": "synthetic-controller-latch", "scanIntervalMs": 20,
+  "tags": [
+    {"name":"I0","type":"bool","role":"input"},
+    {"name":"I1","type":"bool","role":"input"},
+    {"name":"Q0","type":"bool","role":"output"}
+  ],
+  "networks": [{"sourceNodeId":6,"evaluate":[["READ","I0"],["READ","Q0"],["OR"],["READ","I1"],["NOT"],["AND"]],"instructionSourceNodeIds":[1,2,3,4,5,6],"write":"Q0"}],
+  "hardware": {
+    "I0":{"device":"digitalInput","port":"A"},
+    "I1":{"device":"digitalInput","port":"B"},
+    "Q0":{"device":"motor","port":1,"mode":"run","direction":"forward","velocityPct":50,"stopMode":"brake"}
+  }
+}

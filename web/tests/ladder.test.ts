@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { compileProject } from '../src/compiler/ladder';
+import { limits } from '../src/ir/types';
+import type { Element } from '../src/project/types';
+import { branch, latchProject, leaf, project } from '../test-support/project';
+
+const problems = (rungs: Element[][], names: string[]) => {
+  const result = compileProject(project(rungs, names));
+  if (result.ok) throw new Error('Expected compilation to fail.');
+  return result.diagnostics;
+};
+
+describe('compileProject', () => {
+  it('asks for a new program name when it has half of a surrogate pair', () => {
+    const result = compileProject({ ...latchProject(), name: 'Latch\uD800' });
+    expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: 'Give the program a name of 1–128 UTF-8 bytes.' });
+  });
+  it('emits ordered IR with element IDs as sources', () => {
+    const result = compileProject(latchProject());
+    expect(result).toMatchObject({ ok: true, program: {
+      format: 'vex-plc', version: 2, scanIntervalMs: 20,
+      tags: [{ name: 'I0', role: 'input' }, { name: 'I1', role: 'input' }, { name: 'Q0', role: 'output' }],
+    } });
+    if (!result.ok) return;
+    const [network] = result.program.networks;
+    expect(network.sourceNodeId).toBe(1000);
+    expect(network.evaluate.at(-1)).toEqual(['WRITE', 'Q0']);
+    expect(network.instructionSourceNodeIds).toHaveLength(network.evaluate.length);
+    const read = network.evaluate.findIndex(instruction => instruction[0] === 'READ' && instruction[1] === 'I1');
+    expect(network.instructionSourceNodeIds[read]).toBe(3);
+  });
+  it('leaves out undrawn tags and asks for ports only on physical ones', () => {
+    const result = compileProject(project([
+      [leaf('no', 1, 'I0'), leaf('coil', 2, 'M0')], [leaf('no', 3, 'M0'), leaf('coil', 4, 'Q0')],
+    ], ['I0', 'I9', 'M0', 'Q0', 'Q9']));
+    expect(result.ok && result.program.tags.map(tag => tag.name)).toEqual(['I0', 'M0', 'Q0']);
+    expect(result.ok && result.hardwareTags.map(tag => tag.name)).toEqual(['I0', 'Q0']);
+  });
+  it.each<[string, Element[][], string, number | undefined]>([
+    ['an empty program', [], 'Add a rung', undefined],
+    ['a rung without a coil', [[leaf('no', 1, 'I0')]], 'Add a coil', 1000],
+    ['an empty rung', [[]], 'Add a coil', 1000],
+    ['an unassigned contact', [[leaf('no', 1, ''), leaf('coil', 2, 'Q0')]], 'Choose a tag for this contact', 1],
+    ['an unassigned coil', [[leaf('coil', 2, '')]], 'Choose a tag for this coil', 2],
+    ['a deleted tag', [[leaf('no', 1, 'I8'), leaf('coil', 2, 'Q0')]], 'I8 does not exist', 1],
+    ['a coil on an input', [[leaf('coil', 2, 'I0')]], 'I0 is an input', 2],
+    ['two coils on one tag', [[leaf('coil', 1, 'Q0')], [leaf('coil', 2, 'Q0')]], 'Another coil already controls Q0', 2],
+    ['a contact after a coil', [[leaf('coil', 1, 'Q0'), leaf('no', 2, 'I0')]], 'Nothing can follow a coil', 1],
+    ['an element after coil branches', [[branch([leaf('coil', 1, 'Q0')], [leaf('coil', 2, 'M0')]), leaf('no', 3, 'I0')]], 'Nothing can follow a coil', 1000],
+    ['an empty parallel path', [[branch([leaf('no', 1, 'I0')], []), leaf('coil', 2, 'Q0')]], 'empty branch', 1000],
+    ['a coil branch path without a coil', [[branch([leaf('coil', 1, 'Q0')], [leaf('no', 2, 'I0')])]], 'End this branch with a coil', 1000],
+    ['a bit nothing controls', [[leaf('no', 1, 'M0'), leaf('coil', 2, 'Q0')]], 'No coil controls M0', 1],
+  ])('explains %s', (_label, rungs, message, sourceId) => {
+    const found = problems(rungs, ['I0', 'M0', 'Q0']);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain(message);
+    expect(found[0].sourceId).toBe(sourceId);
+  });
+  it('reports every problem at once', () => {
+    expect(problems([[leaf('no', 1, ''), leaf('coil', 2, '')], [leaf('no', 3, 'I0')]], ['I0']).map(d => d.sourceId)).toEqual([1, 2, 1001]);
+  });
+  it('finds missing tags on contacts that do not lead to a coil', () => {
+    const found = (elements: Element[]) => problems([elements], ['I0', 'M0', 'Q0']).map(d => [d.message.split(' ', 3).join(' '), d.sourceId]);
+    expect(found([leaf('no', 1, ''), branch([leaf('nc', 2, '')], [])])).toEqual(
+      [['Add a coil', 1000], ['Choose a tag', 1], ['Choose a tag', 2], ['Add a contact', 1000]]);
+    expect(found([branch([leaf('coil', 1, 'Q0')], [leaf('no', 2, '')])])).toEqual([['End this branch', 1000], ['Choose a tag', 2]]);
+    expect(found([leaf('coil', 1, 'Q0'), leaf('no', 2, '')])).toEqual([['Nothing can follow', 1], ['Choose a tag', 2]]);
+  });
+  it('enforces the instruction and stack limits', () => {
+    const contacts = Array.from({ length: limits.instructions / 2 }, (_, id) => leaf('no', id + 1, 'I0'));
+    expect(problems([[...contacts, leaf('coil', 9000, 'Q0')]], ['I0', 'Q0'])[0].message).toContain('instructions');
+    let nested: Element[] = [leaf('no', 1, 'I0')];
+    for (let i = 0; i < limits.stackDepth; ++i) nested = [branch([leaf('no', i + 2, 'I0')], nested)];
+    expect(problems([[...nested, leaf('coil', 9000, 'Q0')]], ['I0', 'Q0'])).toEqual([{ message: 'This rung is nested too deeply.', sourceId: 1000 }]);
+  });
+});

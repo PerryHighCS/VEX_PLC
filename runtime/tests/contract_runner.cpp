@@ -1,0 +1,41 @@
+#include "plc/loader.hpp"
+#include <iostream>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+// JSON bytes go through the production loader. Only scan inputs use a test transport.
+int main() {
+#ifdef _WIN32
+  // The program arrives with its byte count, so line endings must not be translated.
+  _setmode(_fileno(stdin), _O_BINARY);
+#endif
+  std::size_t byte_count;
+  if (!(std::cin >> byte_count) || byte_count > plc::max_program_bytes || std::cin.get() != '\n') return 1;
+  std::string bytes(byte_count, '\0');
+  if (!std::cin.read(bytes.data(), static_cast<std::streamsize>(byte_count))) return 1;
+  plc::Interpreter interpreter;
+  plc::LoadedProgram loaded;
+  const auto status = plc::load_program_into(interpreter, bytes, loaded);
+  if (!status) {
+    std::cerr << status.message << " (source " << status.source_node_id << ", byte " << status.byte_offset << ")\n";
+    return 1;
+  }
+  const auto tag_count = loaded.tag_names.size();
+  std::size_t scan_count;
+  if (!(std::cin >> scan_count) || scan_count > 1000) return 1;
+  for (std::size_t i = 0; i < scan_count; ++i) {
+    std::uint64_t now;
+    plc::Values inputs{};
+    if (!(std::cin >> now)) return 1;
+    for (std::size_t tag = 0; tag < tag_count; ++tag) {
+      int value;
+      if (!(std::cin >> value) || (value != 0 && value != 1)) return 1;
+      inputs[tag] = value != 0;
+    }
+    if (!interpreter.scan(inputs, tag_count, now)) return 1;
+    for (std::size_t tag = 0; tag < tag_count; ++tag) std::cout << (interpreter.values()[tag] ? 1 : 0) << ' ';
+    std::cout << '\n';
+  }
+}

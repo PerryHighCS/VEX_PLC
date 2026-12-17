@@ -1,0 +1,187 @@
+#include "plc_vex/hardware.hpp"
+#include "plc_vex/storage.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <vector>
+using namespace plc;
+using namespace plc_vex;
+namespace {
+void check(bool condition, const char* label) {
+  if (!condition) { std::cerr << "FAIL: " << label << '\n'; std::exit(1); }
+}
+struct Storage : ProgramStorage {
+  std::string bytes;
+  FileError result = FileError::none;
+  std::size_t limit = 0;
+  FileError read(const char* name, std::size_t bound, std::string& target) override {
+    check(std::string(name) == program_filename, "SD filename");
+    limit = bound; target = bytes; return result;
+  }
+};
+struct Card {
+  bool inserted = true, exists_flag = true, remove_on_read = false;
+  int reported_size = 4, size_after_read = 4, returned = 4, calls = 0, requested = 0;
+  bool isInserted() { return inserted; }
+  bool exists(const char*) { return exists_flag; }
+  int size(const char*) { return calls ? size_after_read : reported_size; }
+  int loadfile(const char*, std::uint8_t* buffer, int length) {
+    ++calls; requested=length;
+    std::fill(buffer,buffer+length,static_cast<std::uint8_t>('x'));
+    if (remove_on_read) inserted=false;
+    return returned;
+  }
+};
+struct Event { std::string op; std::size_t tag; double value; StopMode stop = StopMode::coast; };
+struct Driver : DeviceDriver {
+  Values inputs{};
+  std::vector<Event> events;
+  std::size_t missing = max_tags, fail_attach = max_tags, fail_read = max_tags, fail_write = max_tags;
+  std::size_t attaches = 0;
+  bool attach(std::size_t tag, const HardwareBinding&) override { ++attaches; events.push_back({"attach",tag,0}); return tag != fail_attach; }
+  bool connected(std::size_t tag) override { return tag != missing; }
+  bool read(std::size_t tag, bool& value) override { value = inputs[tag]; return tag != fail_read; }
+  bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
+  bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
+  bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
+  bool move(std::size_t tag, double degrees, double, StopMode stop) override { events.push_back({"move",tag,degrees,stop}); return tag != fail_write; }
+  bool stop(std::size_t tag, StopMode mode) override { events.push_back({"stop",tag,0,mode}); return tag != fail_write; }
+  bool servo(std::size_t tag, double percent) override { events.push_back({"servo",tag,percent}); return tag != fail_write; }
+  void disable_servo(std::size_t tag) override { events.push_back({"disable",tag,0}); }
+  void release() override { events.push_back({"release",0,0}); }
+  std::size_t count(const char* op) const { std::size_t n=0; for (const auto& e : events) if (e.op==op) ++n; return n; }
+};
+}
+int main(int argc, char** argv) {
+  check(argc == 2, "fixture argument");
+  std::ifstream file(argv[1], std::ios::binary);
+  check(bool(file), "fixture file");
+  Storage storage; storage.bytes.assign(std::istreambuf_iterator<char>(file), {});
+  const auto valid = storage.bytes;
+  Driver driver; VEXHardware hardware(driver); PLCController controller(hardware);
+  check(controller.load(storage) && storage.limit == max_program_bytes, "load with bounded storage");
+  check(driver.count("run") == 0 && driver.count("move") == 0, "no startup actuation");
+  const bool starts[] = {false,true,false,false,false,true,true};
+  const bool stops[] = {false,false,false,true,false,false,true};
+  const bool expected[] = {false,true,true,false,false,true,false};
+  for (std::size_t i=0; i<7; ++i) {
+    driver.inputs[0]=starts[i]; driver.inputs[1]=stops[i];
+    check(controller.poll(i*20) && controller.values()[2] == expected[i], "controller latch including simultaneous Stop");
+  }
+  check(controller.scans()==7, "scan count");
+  check(controller.poll(120) && controller.poll(139) && controller.scans()==7, "equal/early polls do not scan");
+  check(controller.poll(2000) && controller.scans()==8, "overrun produces one scan, no catch-up burst");
+  check(!controller.poll(1999) && controller.status().error==ControllerError::clock && !controller.values()[2], "clock regression faults even before due");
+  check(!controller.poll(3000), "fault stays latched");
+  check(controller.load(storage) && controller.scans()==0 && controller.poll(0), "reload resets time and state");
+  driver.inputs[0]=true; driver.inputs[1]=false;
+  check(controller.poll(20) && controller.values()[2], "energize");
+  storage.bytes="{";
+  check(!controller.load(storage) && controller.status().error==ControllerError::program && !controller.values()[2], "bad reload stops previous program");
+  check(driver.events.back().op=="release" || driver.events.back().op=="stop", "shutdown before parse");
+  check(!controller.poll(40), "cannot resume old program");
+  for (auto error : {FileError::missing,FileError::oversized,FileError::read_failed}) {
+    storage.bytes=valid; storage.result=error;
+    check(!controller.load(storage) && controller.status().file==error, "storage failures remain stopped");
+  }
+  storage.result=FileError::none; storage.bytes=valid;
+  driver.fail_attach=2;
+  check(!controller.load(storage) && controller.status().io.tag==2, "partial initialization failure");
+  check(driver.events.back().op=="stop", "partial device receives shutdown");
+  driver.fail_attach=max_tags;
+  check(controller.load(storage), "recover initialization");
+  driver.missing=2;
+  check(!controller.poll(0) && controller.status().io.error==IoError::unavailable, "disconnected output stops controller");
+  driver.missing=max_tags;
+  check(controller.load(storage), "recover disconnect"); driver.fail_read=0;
+  check(!controller.poll(0) && controller.status().io.error==IoError::read_failed, "read failure stops");
+  driver.fail_read=max_tags;
+  check(controller.load(storage), "recover read"); driver.fail_write=2;
+  check(!controller.poll(0) && controller.status().io.error==IoError::write_failed, "write failure stops");
+  driver.fail_write=max_tags;
+  check(controller.load(storage) && controller.poll(0), "recover write");
+  controller.stop(); check(!controller.running() && !controller.values()[2], "explicit stop");
+
+  LoadedProgram program;
+  check(bool(load_program(valid,program)), "policy fixture");
+  auto& binding=program.hardware[2];
+  binding.mode=MotorMode::position; binding.target_position_deg=-360.5; binding.stop_mode=StopMode::hold;
+  check(bool(hardware.configure(program)), "configure position");
+  driver.events.clear(); Values outputs{};
+  check(bool(hardware.write(outputs)), "position initial OFF");
+  outputs[2]=true;
+  check(bool(hardware.write(outputs)) && bool(hardware.write(outputs)), "position held ON");
+  check(driver.count("move")==1 && driver.events.back().value==-360.5 && driver.events.back().stop==StopMode::hold, "one move per rising ON");
+  outputs[2]=false; check(bool(hardware.write(outputs)), "position cancellation");
+  check(driver.events.back().op=="stop" && driver.events.back().stop==StopMode::hold, "normal OFF uses configured stop");
+  outputs[2]=true; check(bool(hardware.write(outputs)) && driver.count("move")==2, "position retrigger");
+  hardware.shutdown(); check(driver.events.back().stop==StopMode::coast, "fault stop uses coast independent of normal hold");
+  check(!hardware.write(outputs), "fault rejects later normal writes");
+
+  binding.device=Device::servo; binding.port=8; binding.on_position_pct=25.5; binding.off_position_pct=75.5;
+  driver.events.clear(); check(bool(hardware.configure(program)) && driver.count("servo")==0, "servo never receives startup position");
+  outputs[2]=false; check(bool(hardware.write(outputs)) && driver.events.back().value==75.5, "servo normal OFF");
+  outputs[2]=true; check(bool(hardware.write(outputs)) && driver.events.back().value==25.5, "servo normal ON");
+  hardware.shutdown(); check(driver.events.back().op=="disable", "servo fault disables instead of moving to OFF");
+  binding.device=Device::three_wire_motor; binding.direction=Direction::reverse; binding.velocity_pct=42.5;
+  check(bool(hardware.configure(program)) && bool(hardware.write(outputs)), "three-wire motor");
+  check(driver.events.back().op=="run" && driver.events.back().value==-42.5, "MC29 direction and velocity");
+  binding.device=Device::digital_output;
+  check(bool(hardware.configure(program)) && bool(hardware.write(outputs)) && driver.events.back().value==1, "digital output ON");
+  hardware.shutdown(); check(driver.events.back().op=="digital" && driver.events.back().value==0, "digital fault low");
+  binding.device=Device::led;
+  check(bool(hardware.configure(program)) && driver.events.back().op=="led" && driver.events.back().value==0, "LED starts off");
+  driver.events.clear(); // Configuring shuts down the previous digital output.
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="led" && driver.events.back().value==1, "LED ON lights");
+  outputs[2]=false; check(bool(hardware.write(outputs)) && driver.events.back().value==0, "LED OFF");
+  outputs[2]=true; check(bool(hardware.write(outputs)), "LED relight before fault");
+  hardware.shutdown(); check(driver.events.back().op=="led" && driver.events.back().value==0, "LED fault off");
+  check(driver.count("digital")==0, "LED never uses digital output polarity");
+
+  // Typed configurations cannot bypass the adapter's independent validation.
+  const auto before=driver.attaches;
+  binding.port=1; binding.device=Device::servo;
+  check(!hardware.configure(program) && driver.attaches==before, "shared port conflict rejected before attach");
+  binding.port=8; binding.on_position_pct=std::numeric_limits<double>::quiet_NaN();
+  check(!hardware.configure(program), "nonfinite typed settings rejected");
+  binding.on_position_pct=50; binding.device=static_cast<Device>(99);
+  check(!hardware.configure(program), "unknown typed device rejected");
+  program.hardware[2] = {Device::digital_output,8};
+  program.program.tags.push_back(Role::output);
+  program.program.networks.push_back({3,{{Opcode::constant,0,7}},7});
+  program.hardware.push_back({Device::servo,7});
+  check(bool(hardware.configure(program)), "multiple outputs configure");
+  driver.events.clear(); driver.fail_write=2;
+  check(!hardware.write(outputs) && driver.events.back().op=="disable" && driver.events.back().tag==3, "shutdown continues past failed first output");
+  driver.fail_write=max_tags;
+  hardware.release(); driver.events.clear(); hardware.shutdown();
+  check(driver.events.empty(), "release leaves no stale device commands");
+
+  // Actual SD read algorithm with controlled card responses.
+  std::string bytes="old"; Card card;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::none && bytes=="xxxx" && card.requested==5, "bounded SD read");
+  card={}; card.inserted=false;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::missing && bytes.empty() && card.calls==0, "missing SD card");
+  card={}; card.exists_flag=false;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::missing && card.calls==0, "missing SD file");
+  card={}; card.reported_size=-1;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed, "bad file size");
+  card={}; card.reported_size=max_program_bytes+1;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::oversized && card.calls==0 && bytes.empty(), "reject oversize before allocating or reading");
+  card={}; card.reported_size=card.size_after_read=card.returned=max_program_bytes;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::none && bytes.size()==max_program_bytes && card.requested==max_program_bytes+1, "exact SD limit");
+  for (int returned : {-1,0,3,5}) {
+    card={}; card.returned=returned;
+    check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed && bytes.empty(), "short/failed/grown SD read");
+  }
+  card={}; card.size_after_read=5;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed, "changed SD size");
+  card={}; card.remove_on_read=true;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed, "card removed during read");
+  card={}; card.reported_size=card.size_after_read=card.returned=0;
+  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::none && bytes.empty(), "empty file passes to schema validation");
+  std::cout << "Controller/adapter checks passed: latch, scheduling, reloads, faults, command policies\n";
+}

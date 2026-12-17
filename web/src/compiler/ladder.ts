@@ -1,0 +1,131 @@
+import { limits, type OrderedInstruction, type OrderedNetwork, type ProgramV2 } from '../ir/types';
+import type { HardwareTag } from '../hardware/types';
+import { hardwareTags, validName } from '../project/file';
+import type { Branch, Element, Project } from '../project/types';
+
+/** A problem to show beside a rung or element. No sourceId means the whole project. */
+export interface Diagnostic { message: string; sourceId?: number }
+export type ProjectCompilation =
+  | { ok: true; program: Omit<ProgramV2, 'hardware'>; hardwareTags: HardwareTag[] }
+  | { ok: false; diagnostics: Diagnostic[] };
+
+const isBranch = (element: Element): element is Branch => element.type === 'branch';
+const hasCoil = (series: readonly Element[]): boolean =>
+  series.some(element => isBranch(element) ? element.paths.some(hasCoil) : element.type === 'coil');
+
+/**
+ * Compile rungs to IR v2, one network per rung in drawing order. Each rung's
+ * condition is evaluated once; DUP hands the same power to every coil branch.
+ */
+export function compileProject(project: Project): ProjectCompilation {
+  const diagnostics: Diagnostic[] = [];
+  const report = (message: string, sourceId?: number) => { diagnostics.push({ message, ...(sourceId === undefined ? {} : { sourceId }) }); };
+  const roles = new Map(project.tags.map(tag => [tag.name, tag.role]));
+  const used = new Set<string>();
+  const readers = new Map<string, number>();
+  const writers = new Map<string, number>();
+  const networks: OrderedNetwork[] = [];
+  let total = 0;
+
+  if (!validName(project.name)) report('Give the program a name of 1–128 UTF-8 bytes.');
+  if (!project.rungs.length) report('Add a rung to the program.');
+  if (project.rungs.length > limits.networks) report(`A program can have at most ${limits.networks} rungs.`);
+
+  for (const rung of project.rungs) {
+    const evaluate: OrderedInstruction[] = [];
+    const sources: number[] = [];
+    let depth = 0;
+    let tooDeep = false;
+    function emit(instruction: OrderedInstruction, id: number) {
+      evaluate.push(instruction);
+      sources.push(id);
+      const op = instruction[0];
+      if (op === 'READ' || op === 'CONST' || op === 'DUP') ++depth;
+      else if (op !== 'NOT') --depth;
+      if (depth > limits.stackDepth) tooDeep = true;
+    }
+    function resolve(element: Exclude<Element, Branch>): boolean {
+      const role = roles.get(element.tag);
+      if (!element.tag) report(`Choose a tag for this ${element.type === 'coil' ? 'coil' : 'contact'}.`, element.id);
+      else if (!role) report(`Tag ${element.tag} does not exist.`, element.id);
+      else { used.add(element.tag); return true; }
+      return false;
+    }
+    /** Check elements that no power can reach a coil through, so their own problems still show. */
+    function checkUnused(series: readonly Element[]) {
+      for (const element of series) {
+        if (!isBranch(element)) { resolve(element); continue; }
+        for (const path of element.paths) {
+          if (!path.length) report('Add a contact to the empty branch, or delete it.', rung.id);
+          checkUnused(path);
+        }
+      }
+    }
+    /** AND one contact or contact-only branch into the power on top of the stack. */
+    function gate(element: Element) {
+      if (isBranch(element)) {
+        element.paths.forEach((path, index) => {
+          if (!path.length) report('Add a contact to the empty branch, or delete it.', rung.id);
+          condition(path);
+          if (index) emit(['OR'], rung.id);
+        });
+        emit(['AND'], rung.id);
+        return;
+      }
+      if (resolve(element) && !readers.has(element.tag)) readers.set(element.tag, element.id);
+      emit(['READ', element.tag], element.id);
+      if (element.type === 'nc') emit(['NOT'], element.id);
+      emit(['AND'], element.id);
+    }
+    function condition(series: readonly Element[]) {
+      emit(['CONST', true], rung.id);
+      series.forEach(gate);
+    }
+    /** Consume the power on top of the stack, ending every path at a coil. */
+    function drive(series: readonly Element[]) {
+      const end = series.findIndex(element => isBranch(element) ? element.paths.some(hasCoil) : element.type === 'coil');
+      if (end === -1) { report('End this branch with a coil.', rung.id); checkUnused(series); return; }
+      series.slice(0, end).forEach(gate);
+      const last = series[end];
+      if (end !== series.length - 1) report('Nothing can follow a coil. Put another coil on its own branch.', isBranch(last) ? rung.id : last.id);
+      checkUnused(series.slice(end + 1));
+      if (isBranch(last)) {
+        last.paths.forEach((path, index) => {
+          if (index < last.paths.length - 1) emit(['DUP'], rung.id);
+          drive(path);
+        });
+        return;
+      }
+      if (resolve(last)) {
+        if (roles.get(last.tag) === 'input') report(`${last.tag} is an input. A coil needs an output or internal bit.`, last.id);
+        else if (writers.has(last.tag)) report(`Another coil already controls ${last.tag}. Combine the conditions on one rung.`, last.id);
+        else writers.set(last.tag, last.id);
+      }
+      emit(['WRITE', last.tag], last.id);
+    }
+    if (!hasCoil(rung.elements)) {
+      report('Add a coil to this rung.', rung.id);
+      checkUnused(rung.elements);
+    } else {
+      emit(['CONST', true], rung.id);
+      drive(rung.elements);
+    }
+    total += evaluate.length;
+    if (tooDeep) report('This rung is nested too deeply.', rung.id);
+    networks.push({ sourceNodeId: rung.id, evaluate, instructionSourceNodeIds: sources });
+  }
+  if (total > limits.instructions) report(`The program exceeds the limit of ${limits.instructions} instructions.`);
+  for (const [tag, id] of readers) {
+    if (roles.get(tag) !== 'input' && !writers.has(tag)) report(`No coil controls ${tag}.`, id);
+  }
+  if (diagnostics.length) return { ok: false, diagnostics };
+
+  // Declared but undrawn tags stay in the project and need no port.
+  const tags = project.tags.filter(tag => used.has(tag.name));
+  const program: Omit<ProgramV2, 'hardware'> = {
+    format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,
+    tags: tags.map(({ name, role }) => ({ name, type: 'bool', role })),
+    networks,
+  };
+  return { ok: true, program, hardwareTags: hardwareTags(tags) };
+}

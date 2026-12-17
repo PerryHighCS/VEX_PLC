@@ -1,0 +1,159 @@
+#include "plc_vex/sdk.hpp"
+#include <cstdio>
+#include <new>
+
+// Static lifetime avoids placing bounded runtime/driver storage on the task stack.
+static vex::brain brain;
+static plc_vex::VEXDriver driver(brain);
+static plc_vex::VEXHardware hardware(driver);
+static plc_vex::PLCController controller(hardware);
+#if defined(PLC_PROGRAM_FROM_SD)
+static plc_vex::VEXStorage storage(brain);
+#else
+extern "C" {
+extern const char plc_embedded_program[];
+extern const std::uint32_t plc_embedded_program_size;
+}
+
+class EmbeddedStorage final : public plc_vex::ProgramStorage {
+public:
+  plc_vex::FileError read(const char*, std::size_t limit, std::string& bytes) override {
+    bytes.clear();
+    if (plc_embedded_program_size > limit) return plc_vex::FileError::oversized;
+    bytes.assign(plc_embedded_program, plc_embedded_program_size);
+    return plc_vex::FileError::none;
+  }
+};
+
+static EmbeddedStorage storage;
+#endif
+
+// Draw the PLC badge in the running application. The VEXos slot icon is separate.
+// Coordinates are those of web/public/plc-brain.svg, whose 96 x 96 box sits in the bottom right corner.
+static void drawPlcBadge() {
+  constexpr int left = 380, top = 142;
+  const auto use = [](const vex::color& color) {
+    brain.Screen.setPenColor(color);
+    brain.Screen.setFillColor(color);
+  };
+  const auto circle = [](int x, int y, int radius) { brain.Screen.drawCircle(left + x, top + y, radius); };
+  const auto box = [](int x, int y, int width, int height) { brain.Screen.drawRectangle(left + x, top + y, width, height); };
+  // A cubic curve, stamped with dots for an even width and round ends.
+  const auto fold = [&](const int (&x)[4], const int (&y)[4]) {
+    constexpr int steps = 16;
+    for (int i = 0; i <= steps; ++i) {
+      const int t = i, u = steps - i;
+      const int weight[4] = {u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t};
+      int sum_x = 0, sum_y = 0;
+      for (int k = 0; k < 4; ++k) { sum_x += weight[k] * x[k]; sum_y += weight[k] * y[k]; }
+      constexpr int whole = steps * steps * steps;
+      circle((sum_x + whole / 2) / whole, (sum_y + whole / 2) / whole, 2);
+    }
+  };
+  const auto green = vex::color(0x287550);
+
+  // The two halves are mirror images about x = 48.
+  static const int lobes[][3] = {{35, 23, 11}, {22, 34, 12}, {18, 53, 14}, {22, 69, 13}, {39, 76, 9}};
+  for (int outline = 4; outline >= 0; outline -= 4) {
+    use(outline ? vex::color(0x17241e) : green);
+    for (const auto& lobe : lobes) {
+      circle(lobe[0], lobe[1], lobe[2] + outline);
+      circle(96 - lobe[0], lobe[1], lobe[2] + outline);
+    }
+  }
+  box(22, 24, 52, 52);
+
+  use(vex::color(0xa4d4b3));
+  fold({48, 48, 48, 48}, {18, 23, 28, 33});
+  fold({48, 48, 48, 48}, {64, 70, 75, 81});
+  fold({23, 23, 28, 34}, {20, 27, 30, 30});
+  fold({73, 73, 68, 62}, {20, 27, 30, 30});
+  fold({15, 22, 28, 33}, {68, 72, 71, 67});
+  fold({81, 74, 68, 63}, {68, 72, 71, 67});
+
+  use(vex::color::white);
+  box(15, 36, 6, 25); box(21, 36, 7, 14); circle(28, 43, 7);  // P
+  box(39, 36, 6, 25); box(45, 55, 12, 6);                     // L
+  circle(70, 46, 10); circle(70, 51, 10); box(60, 46, 10, 6); // C
+  box(70, 36, 11, 6); box(70, 55, 11, 6);
+  use(green);
+  box(21, 41, 7, 4); circle(28, 43, 2);
+  box(66, 45, 4, 7); box(70, 42, 12, 13); circle(70, 46, 4); circle(70, 51, 4);
+
+  brain.Screen.setPenColor(vex::color::white);
+  brain.Screen.setFillColor(vex::color::black);
+}
+
+static void display() {
+  brain.Screen.clearScreen(); brain.Screen.setCursor(1, 1);
+  if (controller.running()) {
+    brain.Screen.print("PLC running: %s", controller.program().name.c_str());
+#if !defined(PLC_PROGRAM_FROM_SD)
+    brain.Screen.newLine(); brain.Screen.print("Source: embedded");
+#endif
+    brain.Screen.newLine(); brain.Screen.print("Scan interval: %lu ms", static_cast<unsigned long>(controller.program().scan_interval_ms));
+    drawPlcBadge();
+  } else {
+    const auto& status = controller.status();
+    const char* reason = "Stopped";
+    switch (status.error) {
+    case plc_vex::ControllerError::file:
+#if defined(PLC_PROGRAM_FROM_SD)
+      reason = "SD file error";
+#else
+      reason = "Embedded program error";
+#endif
+      break;
+    case plc_vex::ControllerError::program: reason = "Invalid program"; break;
+    case plc_vex::ControllerError::hardware: reason = "Hardware error"; break;
+    case plc_vex::ControllerError::clock: reason = "Clock regressed"; break;
+    case plc_vex::ControllerError::scan: reason = "Scan failed"; break;
+    default: break;
+    }
+    brain.Screen.print("PLC stopped: %s", reason);
+    brain.Screen.newLine();
+    if (!status.load) brain.Screen.print("%s", status.load.message.c_str());
+    else if (status.error == plc_vex::ControllerError::file) {
+#if defined(PLC_PROGRAM_FROM_SD)
+      const char* detail = status.file == plc_vex::FileError::missing ? "SD card or program file missing" :
+        status.file == plc_vex::FileError::oversized ? "Program exceeds 1 MiB" : "SD read failed; check card";
+      brain.Screen.print("%s", detail);
+#else
+      brain.Screen.print("Embedded program exceeds 1 MiB.");
+#endif
+    } else if (status.io.tag < controller.program().tag_names.size()) {
+      brain.Screen.print("Check tag %s (I/O error %d)", controller.program().tag_names[status.io.tag].c_str(), static_cast<int>(status.io.error));
+    }
+    const auto source = status.load.source_node_id >= 0 ? status.load.source_node_id : status.scan.source_node_id;
+    if (source >= 0) {
+      brain.Screen.newLine(); brain.Screen.print("Source: %lld", static_cast<long long>(source));
+    }
+    brain.Screen.newLine(); brain.Screen.print("Fix the issue and restart.");
+  }
+}
+int main() {
+  // The official SDK disables exceptions. OOM cannot recover, but outputs must
+  // still receive shutdown commands before this task remains halted.
+  std::set_new_handler([] {
+    controller.stop();
+    brain.Screen.clearScreen(); brain.Screen.setCursor(1, 1);
+    brain.Screen.print("PLC stopped: out of memory. Restart.");
+    while (true) vex::this_thread::sleep_for(20);
+  });
+  controller.load(storage); display();
+  // Load once at startup. Faults latch; restart the application to reload.
+  bool was_running = controller.running();
+  while (true) {
+    if (controller.running()) {
+      // SDK system time wraps at uint32 milliseconds; extend wraps monotonically.
+      static std::uint32_t previous = 0;
+      static std::uint64_t epoch = 0;
+      const auto now = static_cast<std::uint32_t>(vex::timer::system());
+      if (now < previous) epoch += (std::uint64_t{1} << 32);
+      previous = now;
+      controller.poll(epoch + now);
+    }
+    if (was_running != controller.running()) { display(); was_running = controller.running(); }
+    vex::this_thread::sleep_for(1);
+  }
+}

@@ -1,0 +1,63 @@
+# Ladder project format v1
+
+Status: implemented in `web/src/project/` and used by the ladder editor for Save, Open, the browser draft, and Brain slots.
+
+A project is the student's editable work: rungs, comments, tags, and hardware settings. The Brain never runs it. The [compiler](ir-v2.md) turns it into IR v2, and the two are stored side by side in a Brain slot.
+
+```json
+{
+  "format": "vex-plc-project",
+  "version": 1,
+  "name": "Motor latch",
+  "tags": [
+    { "name": "Start", "role": "input", "comment": "Green button" },
+    { "name": "Motor", "role": "output", "comment": "" }
+  ],
+  "rungs": [
+    {
+      "id": 1,
+      "comment": "Hold the motor on",
+      "elements": [
+        { "type": "branch", "paths": [
+          [{ "type": "no", "id": 2, "tag": "Start" }],
+          [{ "type": "no", "id": 3, "tag": "Motor" }]
+        ] },
+        { "type": "coil", "id": 4, "tag": "Motor" }
+      ]
+    }
+  ],
+  "hardware": {}
+}
+```
+
+## Fields
+
+- `tags`: unique names with role `input`, `output`, or `internal`. Names follow the IR rules: at most 128 UTF-8 bytes of valid Unicode text, with no surrounding spaces.
+- `rungs`: run top to bottom. `elements` is a series, left to right.
+- Elements: `no` (normally open contact), `nc` (normally closed contact), `coil`, or `branch` with two or more parallel `paths`. Each path is another series.
+- `id`: a positive integer, unique across all rungs and elements. It stays with the element through edits and appears in diagnostics and in the IR. Branches have no ID; problems with a branch are reported on its rung.
+- `hardware`: the mapping controls' values for input and output tags, kept as text. Missing entries get defaults.
+
+## Unfinished and invalid files
+
+Save and Open accept unfinished work: blank tags, empty branches, empty rungs, and missing ports. The compiler reports each of these beside the affected element, and export stays disabled until they are fixed.
+
+The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again.
+
+Open refuses a file it does not fully understand, including unknown or repeated fields, element types, and versions. This prevents an older page from dropping part of a student's program.
+
+Limits: 1 MiB per file, measured both as opened and as Save would write it, 256 rungs, 256 tags, 2,048 elements, 64 paths per branch, 16 levels of nested branches, and 2,048 bytes per comment. The compiled program has the [IR limits](ir-v1.md#scan-and-failure-contracts) as well.
+
+## Compiler rules
+
+- Every rung needs a coil, and nothing can follow a coil. To drive several coils, put each on its own path of a branch; each path can have its own contacts before the coil.
+- One coil per tag. Coils cannot write inputs.
+- An output or internal bit that a contact reads must have a coil.
+- A coil connected straight to the left rail is always on.
+- An empty path beside contacts is an error, because it would bypass them.
+
+## Storage in a Brain slot
+
+The packaged binary holds the marker `VEXPLC_PAYLOAD_V2`, then three little-endian 32-bit sizes (capacity, program, project), then a 1 MiB data area with the program followed by the project. The two must fit in the area together. The Brain reads only the program. A program uploaded from the MakersDeck page has a project size of zero. The editor's **Import VEX binary** reads the project back from a file saved with **Export VEX binary**; the converter imports files without one.
+
+The page also reads the earlier `VEXPLC_PAYLOAD_V1` layout, which has no project size or project. New binaries always use V2.

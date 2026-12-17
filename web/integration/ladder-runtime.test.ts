@@ -1,0 +1,87 @@
+import { expect, it } from 'vitest';
+import { bindHardware } from '../src/compiler/compile';
+import { dropRung } from '../src/editor/edit';
+import { rungOrderExample } from '../src/editor/example';
+import { compileProject } from '../src/compiler/ladder';
+import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
+import type { AssignmentDraft } from '../src/hardware/types';
+import type { Project } from '../src/project/types';
+import { branch, latchProject, leaf, project } from '../test-support/project';
+import { latchOutputs, latchScans, runNative } from '../test-support/native';
+
+/** Compile, map every physical tag, and run the resulting JSON in the production C++ runtime. */
+function run(source: Project, scans: Record<string, boolean>[], output: Partial<AssignmentDraft> = { device: 'led' }) {
+  const compiled = compileProject(source);
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map(d => d.message).join(' '));
+  const assignments = structuredClone(source.hardware);
+  compiled.hardwareTags.forEach(({ name, role }, index) => {
+    assignments[name] = { ...assignments[name], port: digitalPorts[index], ...(role === 'output' ? output : {}) };
+  });
+  const bindings = validateAssignments(compiled.hardwareTags, assignments);
+  if (!bindings.ok) throw new Error('Invalid test hardware assignments.');
+  const bound = bindHardware(compiled.program, bindings.hardware);
+  if (!bound.ok) throw new Error(bound.message);
+  return runNative(`${JSON.stringify(bound.program, null, 2)}\n`, scans);
+}
+const inputs = (count: number) => Array.from({ length: 2 ** count }, (_, bits) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`I${i}`, Boolean(bits & (1 << i))])));
+
+it.each<[string, Partial<AssignmentDraft>]>([
+  ['LED', { device: 'led' }],
+  ['digital output', { device: 'digitalOutput' }],
+  ['Smart Motor', { device: 'motor', port: '1' }],
+])('runs the latch sequence from the editor with a %s', (_name, output) => {
+  expect(run(latchProject(), latchScans, output).map(scan => scan.Q0)).toEqual(latchOutputs);
+});
+
+it('passes a value down the rungs in one scan, and up the rungs on the next', () => {
+  const copy = (id: number, from: string, to: string) => [leaf('no', id, from), leaf('coil', id + 1, to)];
+  const scans = [{ I0: true }, { I0: true }, { I0: true }];
+  const down = project([copy(1, 'I0', 'M0'), copy(3, 'M0', 'M1'), copy(5, 'M1', 'Q0')], ['I0', 'M0', 'M1', 'Q0']);
+  expect(run(down, scans).map(scan => scan.Q0)).toEqual([true, true, true]);
+  const up = project([copy(1, 'M1', 'Q0'), copy(3, 'M0', 'M1'), copy(5, 'I0', 'M0')], ['I0', 'M0', 'M1', 'Q0']);
+  expect(run(up, scans).map(scan => scan.Q0)).toEqual([false, false, true]);
+});
+
+it('lights only InOrder in the rung order test, until its rungs are moved', () => {
+  const scans = [false, true, true, true, false, true, false].map(Button => ({ Button }));
+  const lights = (source: Project) => run(source, scans).map(scan => [scan.InOrder, scan.OutOfOrder]);
+  const on = [true, false], off = [false, false], both = [true, true], wrong = [false, true];
+  expect(lights(rungOrderExample())).toEqual([off, on, on, on, off, on, off]);
+  // Rung 3 above rung 2 reads Pressed too early. All of the rungs upside down read it the wrong way around.
+  expect(lights(dropRung(rungOrderExample(), 2, 1).project)).toEqual([off, both, both, both, off, both, off]);
+  const order = rungOrderExample();
+  expect(lights({ ...order, rungs: [...order.rungs].reverse() })).toEqual([off, off, wrong, wrong, off, off, off]);
+});
+
+it('evaluates series, parallel, and nested branches', () => {
+  // (I0 AND (I1 OR NOT I2)) OR (NOT I0 AND I2)
+  const source = project([[branch(
+    [leaf('no', 1, 'I0'), branch([leaf('no', 2, 'I1')], [leaf('nc', 3, 'I2')])],
+    [leaf('nc', 4, 'I0'), leaf('no', 5, 'I2')],
+  ), leaf('coil', 6, 'Q0')]], ['I0', 'I1', 'I2', 'Q0']);
+  const scans = inputs(3);
+  expect(run(source, scans).map(scan => scan.Q0)).toEqual(scans.map(({ I0, I1, I2 }) => (I0 && (I1 || !I2)) || (!I0 && I2)));
+});
+
+it('evaluates the shared condition once for every coil branch', () => {
+  // M0 toggles each scan. Q0 must match it, not see the changed M0 in the condition.
+  const source = project([[leaf('nc', 1, 'M0'), branch(
+    [leaf('coil', 2, 'M0')], [leaf('coil', 3, 'Q0')], [leaf('no', 4, 'I0'), leaf('coil', 5, 'Q1')],
+  )]], ['I0', 'M0', 'Q0', 'Q1']);
+  const result = run(source, [{ I0: true }, { I0: true }, { I0: false }, { I0: true }]);
+  expect(result.map(scan => scan.M0)).toEqual([true, false, true, false]);
+  expect(result.map(scan => scan.Q0)).toEqual([true, false, true, false]);
+  expect(result.map(scan => scan.Q1)).toEqual([true, false, false, false]);
+});
+
+it('lets a contact on a later coil branch see an earlier coil', () => {
+  const source = project([[leaf('no', 1, 'I0'), branch(
+    [leaf('coil', 2, 'M0')], [leaf('no', 3, 'M0'), leaf('coil', 4, 'Q0')],
+  )]], ['I0', 'M0', 'Q0']);
+  expect(run(source, [{ I0: true }, { I0: false }]).map(scan => scan.Q0)).toEqual([true, false]);
+});
+
+it('keeps a coil wired straight to the rail on', () => {
+  expect(run(project([[leaf('coil', 1, 'Q0')]], ['Q0']), [{}, {}]).map(scan => scan.Q0)).toEqual([true, true]);
+});

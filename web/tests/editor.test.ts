@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest';
+import { compileProject } from '../src/compiler/ladder';
+import { loadDraft, storeDraft } from '../src/editor/draft';
+import { addBranchPath, addTag, blankProject, branchSelected, canResize, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
+  moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
+import { latchExample, rungOrderExample } from '../src/editor/example';
+import { editorReducer, startEditor } from '../src/editor/history';
+import { openProject, saveProject } from '../src/project/file';
+import { projectLimits, type Element, type Project } from '../src/project/types';
+import { branch, latchProject, leaf, project } from '../test-support/project';
+
+const draw = (series: Element[]): string => series.map(element => element.type === 'branch' ?
+  `[${element.paths.map(draw).join(', ')}]` : element.type === 'coil' ? `(${element.tag})` : element.type === 'nc' ? `/${element.tag}` : element.tag).join(' ');
+const text = (edit: Edit | Project) => ('project' in edit ? edit.project : edit).rungs.map(rung => draw(rung.elements));
+const names = ['A', 'B', 'C', 'Q0', 'Q1', 'Q2'];
+const one = (...elements: Element[]) => project([elements], names);
+const A = () => leaf('no', 1, 'A'), B = () => leaf('no', 2, 'B'), C = () => leaf('no', 3, 'C'), Q = () => leaf('coil', 4, 'Q0');
+const at = (...trail: number[]) => ({ rung: 0, trail });
+
+describe('inserting', () => {
+  it('builds the latch the way a student would, and it compiles', () => {
+    expect(text(latchExample())).toEqual(['[Start, Motor] /Stop (Motor)']);
+    expect(compileProject(latchExample()).ok).toBe(true);
+    expect(openProject(saveProject(latchExample())).ok).toBe(true);
+  });
+  it('builds the rung order test, and it compiles', () => {
+    const order = rungOrderExample();
+    expect(text(order)).toEqual(['Button /Pressed (Before)', 'Button (Pressed)', 'Button /Pressed (After)',
+      'Button [Before, InOrder] (InOrder)', 'Button [After, OutOfOrder] (OutOfOrder)']);
+    expect(compileProject(order).ok).toBe(true);
+    expect(openProject(saveProject(order)).ok).toBe(true);
+  });
+  it('keeps contacts left of the coil wherever the selection is', () => {
+    const rung = one(A(), Q());
+    for (const sel of [at(), at(0), at(1), null]) expect(text(insertContact(rung, sel, 'nc', 'B'))).toEqual(['A /B (Q0)']);
+    const outputs = one(A(), branch([Q()], [B(), leaf('coil', 5, 'Q1')]));
+    expect(text(insertContact(outputs, at(1, 1, 1), 'no', 'C'))).toEqual(['A [(Q0), B C (Q1)]']);
+    expect(text(insertContact(outputs, at(1), 'no', 'C'))).toEqual(['A C [(Q0), B (Q1)]']);
+  });
+  it('puts a coil at the end of the rung, outside contact branches', () => {
+    expect(text(insertCoil(one(branch([A()], [B()]), C()), at(0, 1, 0), 'Q0'))).toEqual(['[A, B] C (Q0)']);
+    expect(text(insertCoil(one(branch([A()], [B()])), at(0, 1, 0), 'Q0'))).toEqual(['[A, B] (Q0)']);
+  });
+  it('gives each further coil its own path', () => {
+    let edit = insertCoil(one(A(), Q()), at(1), 'Q1');
+    expect(text(edit)).toEqual(['A [(Q0), (Q1)]']);
+    edit = insertCoil(edit.project, edit.sel, 'Q2');
+    expect(text(edit)).toEqual(['A [(Q0), (Q1), (Q2)]']);
+    expect(compileProject(edit.project).ok).toBe(false); // A is an internal bit nothing writes.
+    const gated = one(A(), branch([Q()], [B(), leaf('coil', 5, 'Q1')]));
+    expect(text(insertCoil(gated, at(1, 1, 1), 'Q2'))).toEqual(['A [(Q0), B [(Q1), (Q2)]]']);
+  });
+  it('creates a rung when there is none, and never reuses a live ID', () => {
+    const edit = insertContact({ ...blankProject(), rungs: [] }, null, 'no');
+    expect(edit.project.rungs).toEqual([{ id: 1, comment: '', elements: [{ type: 'no', id: 2, tag: '' }] }]);
+    const more = insertRung(insertContact(latchProject(), at(), 'no').project, at()).project;
+    const ids = JSON.stringify(more.rungs).match(/"id":\d+/g)!;
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(more.rungs[0].id).toBe(1000);
+  });
+});
+
+describe('branches', () => {
+  it('wraps a contact, and adds paths to a branch', () => {
+    const edit = branchSelected(one(A(), Q()), at(0));
+    expect(text(edit)).toEqual(['[A, ] (Q0)']);
+    expect(edit.sel).toEqual(at(0, 1));
+    expect(text(branchSelected(edit.project, edit.sel))).toEqual(['[A, , ] (Q0)']);
+    expect(text(addBranchPath(edit.project, at(0, 0, 0)))).toEqual(['[A, , ] (Q0)']);
+    expect(text(branchSelected(one(A()), at()))).toEqual(['A']);
+  });
+  it('widens and narrows without taking in a coil or emptying the path', () => {
+    const rung = one(A(), branch([B()], [C()]), leaf('nc', 5, 'A'), Q());
+    expect(text(resize(rung, at(1, 1, 0), 'right', 9))).toEqual(['A [B /A, C] (Q0)']);
+    const left = resize(rung, at(1), 'left', 1);
+    expect(text(left)).toEqual(['[A B, C] /A (Q0)']);
+    expect(text(resize(left.project, left.sel!, 'left', -5))).toEqual(['A [B, C] /A (Q0)']);
+    expect(canResize(rung, at(1), 'right', -1)).toBe(false);
+    expect(canResize(one(A(), branch([Q()], [leaf('coil', 5, 'Q1')])), at(1), 'right', 1)).toBe(false);
+  });
+  it('moves elements, stopping contacts before the coil, and deletes them', () => {
+    const rung = one(A(), B(), Q());
+    expect(text(moveTo(rung, at(0), { rung: 0, home: [], index: 3 }))).toEqual(['B A (Q0)']);
+    expect(text(remove(rung, at(1)))).toEqual(['A (Q0)']);
+    expect(remove(rung, at()).project.rungs).toEqual([]);
+    expect(text(shiftRung(project([[A()], [Q()]], names), 1, -1))).toEqual(['(Q0)', 'A']);
+  });
+  it('keeps a moved element selected wherever it goes', () => {
+    // From the review of PR 2: the branch moves left when A leaves the series before it.
+    const before = one(A(), branch([B()], [C()]), Q());
+    const into = moveTo(before, at(0), { rung: 0, home: [1, 1], index: 1 });
+    expect(text(into)).toEqual(['[B, C A] (Q0)']);
+    expect(into.sel).toEqual(at(0, 1, 1));
+
+    const nested = one(A(), branch([B(), branch([C()], [leaf('nc', 5, 'A')])], [leaf('nc', 6, 'B')]), Q());
+    const series = (elements: Element[], home: number[]): { home: number[]; length: number }[] => [{ home, length: elements.length },
+      ...elements.flatMap((element, i) => element.type === 'branch' ? element.paths.flatMap((path, j) => series(path, [...home, i, j])) : [])];
+    const homes = series(nested.rungs[0].elements, []);
+    for (const id of [1, 2, 3, 5, 6]) for (const { home, length } of homes) for (let index = 0; index <= length; ++index) {
+      const edit = moveTo(nested, locate(nested, id)!, { rung: 0, home, index });
+      expect(selectedLeaf(edit.project, edit.sel)?.id).toBe(id);
+    }
+  });
+  it('deletes a branch but keeps what it was drawn around', () => {
+    const rung = one(branch([A(), B()], [C()], [leaf('no', 9, 'A')]), Q());
+    expect(text(remove(rung, at(0)))).toEqual(['A B (Q0)']);
+    expect(text(remove(rung, at(0, 2)))).toEqual(text(one(branch([A(), B()], [C()]), Q())));
+    const nested = one(branch([A()], [branch([B()], [C()])]), Q());
+    expect(text(remove(nested, at(0, 1, 0)))).toEqual(text(one(branch([A()], [B()]), Q())));
+  });
+  it('drops a rung into the gap it was dragged to', () => {
+    const three = project([[A()], [B()], [C()]], names);
+    const moved = [0, 1, 2, 3].map(slot => text(dropRung(three, 1, slot)).join(''));
+    expect(moved).toEqual(['BAC', 'ABC', 'ABC', 'ACB']);
+    expect(dropRung(three, 0, 3).sel).toEqual({ rung: 2, trail: [] });
+  });
+  it('finds a diagnostic by ID', () => {
+    const rung = one(A(), branch([B()], [C()]), Q());
+    expect(locate(rung, 3)).toEqual(at(1, 1, 0));
+    expect(locate(rung, 1000)).toEqual(at());
+    expect(locate(rung, 99)).toBeNull();
+  });
+});
+
+describe('tags', () => {
+  it('renames everywhere and keeps the port', () => {
+    const source = latchProject();
+    const mapped = setHardware(source, 'Q0', { ...source.hardware.Q0, device: 'led', port: 'H' });
+    const renamed = renameTag(mapped, 'Q0', 'Lamp');
+    expect(text(renamed)).toEqual(['[I0, Lamp] /I1 (Lamp)']);
+    expect(renamed.hardware.Lamp).toEqual(mapped.hardware.Q0);
+    expect(renamed.hardware).not.toHaveProperty('Q0');
+  });
+  it('changes role, deletes, and checks names', () => {
+    const source = latchProject();
+    expect(updateTag(source, 'Q0', { role: 'internal' }).hardware).not.toHaveProperty('Q0');
+    expect(updateTag(source, 'Q0', { comment: 'Lamp' }).hardware.Q0).toBe(source.hardware.Q0);
+    const deleted = deleteTag(source, 'I1');
+    expect(text(deleted)).toEqual(['[I0, Q0] / (Q0)']);
+    expect(openProject(saveProject(deleted)).ok).toBe(true);
+    expect(tagNameProblem(source, 'I0')).toContain('already exists');
+    expect(tagNameProblem(source, 'I0', 'I0')).toBeNull();
+    expect(tagNameProblem(source, '')).toContain('Enter');
+  });
+});
+
+describe('history', () => {
+  const run = (state = startEditor(latchProject())) => ({
+    edit: (change: (p: Project) => Project, merge?: string) => run(editorReducer(state, { type: 'edit', change, merge })),
+    do: (type: 'undo' | 'redo') => run(editorReducer(state, { type })), state });
+  it('undoes and redoes, joining edits to one field', () => {
+    const start = run();
+    const typed = start.edit(p => ({ ...p, name: 'a' }), 'name').edit(p => ({ ...p, name: 'ab' }), 'name').edit(p => addTag(p, 'M', 'internal'));
+    expect(typed.state.past).toHaveLength(2);
+    const back = typed.do('undo').do('undo');
+    expect(back.state.text).toBe(start.state.text);
+    expect(back.do('undo').state).toBe(back.state);
+    expect(back.do('redo').do('redo').state.text).toBe(typed.state.text);
+    expect(back.edit(p => ({ ...p, name: 'new' })).state.future).toEqual([]);
+  });
+  it('ignores edits that change nothing, and bounds history', () => {
+    expect(run().edit(p => ({ ...p })).state.past).toEqual([]);
+    let editor = run();
+    for (let i = 0; i < 120; ++i) editor = editor.edit(p => ({ ...p, name: `n${i}` }));
+    expect(editor.state.past).toHaveLength(100);
+  });
+  it('refuses an edit that could not be opened again', () => {
+    const full = run().edit(p => ({ ...p, rungs: Array.from({ length: projectLimits.rungs }, (_, i) => ({ id: i + 1, comment: '', elements: [] })) }));
+    const over = editorReducer(full.state, { type: 'edit', change: insertRung });
+    expect(over.refused).toContain('too many rungs');
+    expect(over.text).toBe(full.state.text);
+  });
+});
+
+describe('browser draft', () => {
+  const store = (text?: string) => {
+    const data = new Map(text === undefined ? [] : [['key', text]]);
+    return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+  };
+  it('restores a draft and sets an unreadable one aside', () => {
+    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, unsaved: false });
+    expect(loadDraft(store(saveProject(latchProject())), 'key').project).toEqual(latchProject());
+    const broken = store('{');
+    expect(loadDraft(broken, 'key')).toEqual({ project: null, unreadable: '{', unsaved: false });
+    expect(broken.data.get('key:unreadable')).toBe('{');
+  });
+  it('remembers whether the draft was saved to a file', () => {
+    const drafts = store();
+    for (const unsaved of [true, false]) {
+      storeDraft(drafts, 'key', saveProject(latchProject()), unsaved);
+      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, unsaved });
+    }
+  });
+});

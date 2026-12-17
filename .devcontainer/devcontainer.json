@@ -1,0 +1,49 @@
+{
+  "name": "VEX PLC",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": { "ghcr.io/devcontainers/features/github-cli:1": {} },
+  "remoteUser": "node",
+  "init": true,
+  // Chromium needs more shared memory than Docker's 64 MB default.
+  "runArgs": ["--shm-size=1g"],
+  // Linux packages and native builds must not replace the host's copies.
+  "mounts": [
+    "source=vex-plc-node-modules-${devcontainerId},target=${containerWorkspaceFolder}/node_modules,type=volume",
+    "source=vex-plc-build-${devcontainerId},target=${containerWorkspaceFolder}/build,type=volume",
+    "source=vex-plc-browsers-${devcontainerId},target=/home/node/.cache/ms-playwright,type=volume",
+    "source=vex-plc-sdk-${devcontainerId},target=/opt/vex,type=volume",
+    // Logins, settings, and history for GitHub and the coding assistants. Never commit these.
+    "source=vex-plc-gh-${devcontainerId},target=/home/node/.config/gh,type=volume",
+    "source=vex-plc-claude-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=vex-plc-codex-${devcontainerId},target=/home/node/.codex,type=volume"
+  ],
+  // Install the official SDK and toolchain separately; see .devcontainer/README.md.
+  "containerEnv": {
+    "VEX_SDK_PATH": "/opt/vex/sdk",
+    "VEX_TOOLCHAIN_PATH": "/opt/vex/toolchain",
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "CODEX_HOME": "/home/node/.codex"
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  // Web Serial needs a secure page. Forwarding to localhost provides one.
+  "forwardPorts": [5173],
+  "portsAttributes": {
+    "5173": { "label": "Web app", "requireLocalPort": true, "onAutoForward": "notify" },
+    "4173": { "label": "Production preview", "onAutoForward": "silent" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "openai.chatgpt",
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "ms-playwright.playwright"
+      ],
+      "settings": {
+        "cmake.sourceDirectory": "${workspaceFolder}/runtime",
+        "cmake.buildDirectory": "${workspaceFolder}/build/runtime"
+      }
+    }
+  }
+}

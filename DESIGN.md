@@ -1,10 +1,14 @@
 # MakersDeck → VEX PLC: hardware-first MVP plan
 
-Status: proposal for review, before implementation.
+> **Scope update, 2026-12-17.** The project now includes a browser ladder editor, which is the main page; the converter is at `makersdeck/`. The [ladder editor plan](docs/ladder-editor-plan.md) holds its decisions and progress. This document still describes the MakersDeck converter, the Brain application, and the boundaries both share. Where it says programs read the previous scan, that applies to IR v1 from MakersDeck. Editor programs use [IR v2](docs/ir-v2.md), which runs rungs in order.
+
+Status: converter, portable Boolean interpreter, and production IR JSON loader are implemented and tested on desktop; VEX adapter/controller integration compiles with the official SDK; physical acceptance is next. See `README.md` for implemented behavior and remaining milestones.
+
+The student target is shifting to USB deployment with no SD card. The first bench build embeds the motor-latch JSON in the Brain application and uses the official VS Code upload flow. The static converter packages and downloads a V5 binary. The converter also offers Web Serial upload to a direct Brain or linked Controller. Both browser transfer routes still need physical acceptance. The existing SD path remains available for development.
 
 ## Deliverable
 
-A static website deployed with GitHub Pages. Students import MakersDeck JSON, inspect validation results and a logic preview, configure VEX hardware bindings, and download a compiled program for the Brain's SD card. All processing happens in the browser. No server, account, or upload service is required.
+A static website deployed with GitHub Pages. Students import MakersDeck JSON, inspect validation results and a logic preview, configure VEX hardware bindings, and download a compiled program. The current converter exports JSON, and the USB workflow packages that JSON with the Brain application. All processing happens in the browser. No server, account, or upload service is required.
 
 The MVP includes the portable C++ interpreter, VEX V5 hardware adapter and controller, and static converter. Success means students can run exported ladder programs on the Brain without recompiling the VEX application. The website previews compiled logic but does not execute it in the MVP.
 
@@ -17,9 +21,14 @@ The compiler emits a versioned intermediate representation (IR) consumed by the 
 ```text
 web/
   src/
-    compiler/         # MakersDeck parsing, graph validation, IR emission
+    compiler/         # MakersDeck and ladder project compilers
     ir/               # Versioned types and independent IR validator
     hardware/         # Binding types and supported device/port validation
+    editor/           # Ladder editor UI, edits, undo, and browser draft
+    third_party/      # Adapted open-source editing code, with its license
+    project/          # Ladder project types, Open validation, and Save
+    packaging/        # V5 binary slot layout, compression, and file saving
+    transfer/         # Web Serial upload and slot reading
     components/       # Import, diagnostics, preview, mapping, export
     App.tsx
   tests/
@@ -40,7 +49,10 @@ vex/
   include/
   README.md           # VEX build, installation, wiring, and SD instructions
 docs/
-  ir-v1.md
+  ir-v1.md            # MakersDeck programs; envelope, bindings, and limits
+  ir-v2.md            # Ladder editor programs; ordered scan
+  project-format.md   # Editable ladder project and slot storage
+  ladder-editor-plan.md
 .github/workflows/
   pages.yml
 ```
@@ -51,7 +63,9 @@ Use TypeScript, React, and Vite, with Vitest for compiler and mapping tests and 
 
 Use the official VEX C++ SDK and toolchain, installed separately through the VEX VS Code setup. Add root npm scripts such as `build:vex` to wrap the hardware build commands, and `test:runtime` to run the native C++ checks. The npm scripts provide a common entry point; the SDK/compiler are not npm dependencies or browser assets. Document installation, tested SDK/toolchain versions, and portable path configuration in `vex/README.md`; do not commit machine-specific absolute paths. Build wrappers should report missing prerequisites clearly. Community CLI packages are not required for the MVP.
 
-Keep the hardware build separate from GitHub Pages deployment. Add a VEX compile check in CI once the official toolchain's installation and runner compatibility have been verified; native tests alone do not verify that the Brain application compiles. Students use the precompiled Brain application and replace their SD program file when changing PLC logic.
+The official V5 make environment/rules are integrated under `vex/`, with the portable runtime and adapter/controller sources. The wrapper passes a project name as `P`, the SDK directory as `T`, and the compiler through PATH. The macOS arm64 hardware target compiles and links; see `vex/README.md` for tested versions and the legacy standard-library compatibility flags.
+
+Keep the hardware build separate from GitHub Pages deployment. Add a VEX compile check in CI once the official toolchain's installation and runner compatibility have been verified; native tests alone do not verify that the Brain application compiles. The converter packages updated PLC logic with a prebuilt Brain application. Students can transfer the downloaded binary with the official USB utility.
 
 ## Intermediate representation
 
@@ -86,7 +100,7 @@ The download contains a versioned, runtime-independent program plus separately i
   "hardware": {
     "I0": { "device": "digitalInput", "port": "A" },
     "I1": { "device": "digitalInput", "port": "B" },
-    "Q0": { "device": "motor", "port": 1, "velocityPct": 50 }
+    "Q0": { "device": "motor", "port": 1, "velocityPct": 50, "mode": "run", "direction": "forward", "stopMode": "coast" }
   }
 }
 ```
@@ -99,7 +113,7 @@ Each scan snapshots physical inputs and the previous committed output/internal s
 
 This explicitly defines motor latch behavior as `(I0 OR previous Q0) AND NOT I1`. It does not claim to reproduce unverified MakersDeck same-scan behavior. Document this execution model in the converter. Cross-network reads also use previous state; changes propagate on the next scan.
 
-The MVP runtime loads and validates the complete SD program once before enabling outputs, uses fixed resource limits, and stops actuators on loading or execution failure. The controller reads inputs, executes a scan, writes outputs, updates diagnostics, and schedules the next scan without blocking inside the interpreter. Missing files, invalid bindings, or unavailable devices prevent running and produce diagnostics. Wall-clock timers and rising-edge counters are deferred until their input/reset and state visibility contracts are established. A software stop is not a substitute for a physical safety-rated emergency stop.
+The MVP runtime loads and validates the complete program once before enabling outputs, uses fixed resource limits, and stops actuators on loading or execution failure. The controller reads inputs, executes a scan, writes outputs, updates diagnostics, and schedules the next scan without blocking inside the interpreter. Missing files, invalid bindings, or unavailable devices prevent running and produce diagnostics. Wall-clock timers and rising-edge counters are deferred until their input/reset and state visibility contracts are established. A software stop is not a substitute for a physical safety-rated emergency stop.
 
 ## Boundaries that preserve future emulation
 
@@ -120,16 +134,19 @@ Reject structural cycles, dangling wires, invalid terminal connections, ambiguou
 
 Validate stack operand types, underflow, and exactly one Boolean result per network. Proposed initial limits: 1 MiB imported JSON, 512 nodes, 2,048 wires, 256 tags, 256 networks, 8,192 emitted instructions, and stack depth 128. Fail explicitly when expansion exceeds limits; no silent truncation. These are bounded defaults to validate against the eventual Brain runtime.
 
-Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior.
+Program and tag names are limited to 128 UTF-8 bytes before expansion. Final pretty-printed downloads, including bindings, must fit within 1 MiB. The loader rejects duplicate keys and unknown schema fields, bounds parser construction, and accepts integral scan intervals of 20–1000 ms (compiler default 20 ms). See `docs/ir-v1.md` for exact parser limits. These configuration bounds and memory use require Brain validation.
+
+Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Digital inputs, digital outputs, VEX LEDs, MC29 motors, and servos share exclusive three-wire ports A–H. Smart Motors use Smart Ports 1–21. Both motor types use velocity percentages 0–100 and run direction. Smart Motors also support absolute target positions in degrees and coast/brake/hold stop behavior. Servos use separate Boolean ON/OFF positions, each 0–100%. Output device type and all physical ports require an explicit choice. Position mode requires an explicit target, and servo mode requires both positions. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior. See `docs/ir-v1.md` for motion command semantics.
+
+The default Brain application loads an embedded latch fixture at startup. The optional SD build loads `program.vex-plc.json` from SD root. The controller stops/releases the previous configuration before loading, checks bounded reads, and latches file/configuration/I/O/clock/scan faults until restart. It scans once when due without catch-up bursts. Fault commands stop motors with coast, drive digital outputs low, turn LEDs off, and disable servo PWM; ordinary servo OFF remains a position command. SDK servo construction is deferred until the first successful scan. Digital inputs currently follow normally-open switch/pressed semantics; Smart Motors assume 18:1 cartridges. These choices and the physical acceptance gates are documented in `vex/README.md` and `docs/hardware-acceptance.md`.
 
 ## Page experience
 
-1. Import a file or load a clearly labeled motor-latch example.
-2. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics.
-3. Configure hardware mappings in a compact table with validation next to each field.
-4. Download the validated program JSON and show SD-card, wiring, and Brain application instructions.
+1. Initially show only Import. Import a file or load a clearly labeled motor-latch example. After a successful import, collapse its controls into the program overview in one left-hand card and reveal hardware assignment; allow reopening with Change program. Show program name, supported language, tag inventory, logic preview, and source-linked diagnostics as implemented. Failed imports keep the import controls visible and hide later steps.
+2. Configure hardware mappings in the middle workspace, with responsive tiles for each tag and validation next to each field. Tiles grow independently for device-specific settings. Stack the layout on small screens. Show signal names, device selection, port, and motor velocity. Preserve assignments when reopening Import; clear them when importing/replacing a program.
+3. Reveal the Download button below the program overview within the left-hand card when the imported Boolean graph compiles and all hardware assignments are valid. Keep the two-column layout stable when it appears. Download a V5 binary with the current hardware settings or export the compiled JSON. Invalid settings, reimports, and compilation errors hide Download. Show SD-card, wiring, and Brain application instructions as hardware integration becomes available.
 
-Disable export while errors or missing mappings remain. Handle malformed files and oversized input without losing the page. Keep file processing local and provide keyboard-accessible controls and responsive layouts.
+Do not offer export while errors or missing mappings remain. Handle malformed files and oversized input without losing the page. Keep file processing local and provide keyboard-accessible controls and responsive layouts.
 
 ## Test strategy
 
@@ -137,7 +154,7 @@ The first acceptance test checks OFF → Start ON → release held ON → Stop O
 
 Compiler tests cover serial AND, parallel OR, NC inversion, shared branches, array/coordinate independence, and each graph rejection. IR tests cover unknown opcodes, undeclared tags, type/stack errors, duplicate writers, and resource limits. Hardware tests cover incompatible bindings, port conflicts, and invalid velocities.
 
-An integration test compiles the motor latch fixture in TypeScript, loads the emitted JSON in the native C++ interpreter, and runs the acceptance sequence. The native harness supplies inputs and timestamps; it is test infrastructure, not a separate emulator product. Real MakersDeck exports will become compatibility fixtures when available; synthetic fixtures must remain labeled as such. Check production assets under a GitHub project subpath before deployment.
+Integration tests compile the real motor latch fixture in TypeScript and pass unchanged JSON bytes through the production C++ loader and interpreter for every supported hardware configuration. Browser tests also pass actual downloaded run/position JSON files through that path. The production loader resolves names and validates instructions and bindings; only scan inputs use a test transport. The native harness supplies inputs and timestamps; it is test infrastructure, not a separate emulator product. Synthetic fixtures must remain labeled as such. Check production assets under a GitHub project subpath before deployment.
 
 Playwright tests exercise the production converter in a browser: import the latch fixture, inspect its logic/tag preview, configure valid hardware mappings, download the program, and validate the downloaded JSON. Also cover malformed and unsupported imports, visible source-linked diagnostics, mapping errors and disabled export, recovery by importing a valid file, and the built-in example. Feed the browser-downloaded program to the native C++ harness to verify its latch behavior.
 
@@ -146,6 +163,20 @@ Configure Playwright's `webServer` to serve the production build and test a GitH
 On the Brain, repeat the acceptance sequence using two physical buttons and a motor. Verify missing/malformed programs and invalid hardware configuration leave the motor stopped. Change the program on SD and restart to verify behavior changes without recompiling the VEX application. Hardware acceptance remains required even when native tests pass.
 
 ## Implementation order
+
+Foundation checklist:
+
+- [x] Establish npm workspace, locked dependencies, web shell, and intake tests.
+- [x] Add portable in-memory Boolean core and native latch/validation tests.
+- [x] Configure Playwright, CI, and GitHub Pages deployment.
+- [x] Add tag hardware assignments, LED/MC29/servo/Smart Motor settings, and port/motion-setting validation in the browser.
+- [x] Implement IR JSON loader and full compiler/runtime contract tests.
+- [x] Integrate and build the official VEX project, adapter, and controller.
+- [ ] Complete physical latch and safe-failure acceptance.
+- [x] Implement Boolean graph compilation, hardware mappings, and downloadable programs.
+- [x] Check compiled and browser-downloaded JSON with the production C++ loader and core, including latch scans and hardware configuration validation.
+- [x] Verify the production JSON loader with native boundary/failure tests and browser-downloaded files.
+- [ ] Publish the converter after hardware acceptance.
 
 1. Specify IR v1 and implement the minimal portable C++ interpreter. Validate the latch, scan semantics, and failure cases with native tests.
 2. Integrate VEX hardware, SD loading, safe output handling, and the controller. Prove the hand-authored latch program on the Brain.

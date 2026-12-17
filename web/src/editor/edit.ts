@@ -1,0 +1,244 @@
+// Student-facing edits on a ladder project. Pure: no React, browser, or storage access.
+import { createAssignments } from '../hardware/assignments';
+import type { AssignmentDraft } from '../hardware/types';
+import { hardwareTags, validName } from '../project/file';
+import type { Branch, Element, Leaf, LeafType, Project, ProjectTag, Rung } from '../project/types';
+import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
+  resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
+
+export type Selection = LadderSel | null;
+export interface Edit { project: Project; sel: Selection }
+export type Side = 'left' | 'right';
+
+/** The name a program has until it is given one. */
+export const untitled = 'Untitled program';
+export function blankProject(): Project {
+  return { format: 'vex-plc-project', version: 1, name: untitled, tags: [],
+    rungs: [{ id: 1, comment: '', elements: [] }], hardware: {} };
+}
+
+const hasCoil = (element: Element): boolean =>
+  isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : element.type === 'coil';
+const beforeCoil = (series: readonly Element[]) => {
+  const index = series.findIndex(hasCoil);
+  return index < 0 ? series.length : index;
+};
+function seriesAt(rungs: readonly Rung[], rung: number, home: readonly number[]): Element[] | null {
+  let series: Element[] | null = rungs[rung]?.elements ?? null;
+  for (let i = 0; series && i < home.length; i += 2) {
+    const element: Element | undefined = series[home[i]];
+    series = element && isBranch(element) ? element.paths[home[i + 1]] ?? null : null;
+  }
+  return series;
+}
+const homeOf = (sel: LadderSel) => selKind(sel) === 'element' ? sel.trail.slice(0, -1) : sel.trail;
+
+/** Number new rungs and elements (ID 0 or absent); existing IDs never change. */
+function commit(project: Project, edit: LadderEdit<Leaf> | LadderEdit<Element>): Edit {
+  let last = 0;
+  const visit = (elements: readonly Element[]) => elements.forEach(element => {
+    if (isBranch(element)) element.paths.forEach(visit);
+    else last = Math.max(last, element.id);
+  });
+  for (const rung of project.rungs) { last = Math.max(last, rung.id); visit(rung.elements); }
+  const number = (element: Element): Element => isBranch(element) ?
+    { type: 'branch', paths: element.paths.map(path => path.map(number)) } : { ...element, id: element.id || ++last };
+  const rungs = edit.rungs.map((rung): Rung =>
+    ({ id: (rung as Partial<Rung>).id || ++last, comment: rung.comment, elements: (rung.elements as Element[]).map(number) }));
+  return { project: { ...project, rungs }, sel: edit.sel };
+}
+
+function insertAt(project: Project, rung: number, home: number[], index: number, leaf: Leaf): Edit {
+  return commit(project, insertItem(project.rungs, { rung, trail: index ? [...home, index - 1] : home }, leaf));
+}
+/** Where an insertion goes when nothing is selected: the last rung, created if needed. */
+function target(project: Project, sel: Selection): { project: Project; sel: LadderSel } {
+  if (sel && project.rungs[sel.rung]) return { project, sel };
+  if (!project.rungs.length) return { project: commit(project, addRung(project.rungs, -1)).project, sel: { rung: 0, trail: [] } };
+  return { project, sel: { rung: project.rungs.length - 1, trail: [] } };
+}
+
+/** Contacts follow the selected element, but always stay to the left of a coil. */
+export function insertContact(source: Project, selection: Selection, type: 'no' | 'nc', tag = ''): Edit {
+  const { project, sel } = target(source, selection);
+  const home = homeOf(sel);
+  const series = seriesAt(project.rungs, sel.rung, home);
+  if (!series) return { project: source, sel: selection };
+  const after = selKind(sel) === 'element' ? sel.trail[sel.trail.length - 1] + 1 : series.length;
+  return insertAt(project, sel.rung, home, Math.min(after, beforeCoil(series)), { type, id: 0, tag });
+}
+
+/** Coils end a path. A second coil goes on its own branch path. */
+export function insertCoil(source: Project, selection: Selection, tag = ''): Edit {
+  const { project, sel } = target(source, selection);
+  const leaf: Leaf = { type: 'coil', id: 0, tag };
+  let home = homeOf(sel);
+  // Leave contact-only branches: their paths rejoin before the coil.
+  while (home.length) {
+    const outer = seriesAt(project.rungs, sel.rung, home.slice(0, -2))!;
+    const at = home[home.length - 2];
+    const path = seriesAt(project.rungs, sel.rung, home)!;
+    if (at === outer.length - 1 && hasCoil(outer[at]) && !(path.length === 1 && path[0].type === 'coil')) break;
+    home = home.slice(0, -2);
+  }
+  const series = seriesAt(project.rungs, sel.rung, home);
+  if (!series) return { project: source, sel: selection };
+  const last = series.at(-1);
+  if (!last || !hasCoil(last)) return insertAt(project, sel.rung, home, series.length, leaf);
+  const rungs = structuredClone(project.rungs);
+  const copy = seriesAt(rungs, sel.rung, home)!;
+  const branch: Branch = isBranch(last) ? copy.at(-1) as Branch : { type: 'branch', paths: [[copy.at(-1)!]] };
+  branch.paths.push([leaf]);
+  copy[copy.length - 1] = branch;
+  return commit(project, { rungs, sel: { rung: sel.rung, trail: [...home, copy.length - 1, branch.paths.length - 1, 0] } });
+}
+
+/** Put an empty path in parallel with the selected element, or add a path to the selected branch. */
+export function branchSelected(project: Project, sel: Selection): Edit {
+  if (!sel || !canBranch(project, sel)) return { project, sel };
+  const element = elementAt(project.rungs, sel);
+  if (!element || isBranch(element)) return commit(project, addPath(project.rungs, sel));
+  const home = homeOf(sel);
+  const index = sel.trail[sel.trail.length - 1];
+  const rungs = structuredClone(project.rungs);
+  seriesAt(rungs, sel.rung, home)![index] = { type: 'branch', paths: [[element], []] };
+  return commit(project, { rungs, sel: { rung: sel.rung, trail: [...home, index, 1] } });
+}
+export function canBranch(project: Project, sel: Selection): boolean {
+  return !!sel && sel.trail.length > 0 && !!project.rungs[sel.rung];
+}
+export function addBranchPath(project: Project, sel: LadderSel): Edit {
+  return commit(project, addPath(project.rungs, sel));
+}
+export const inBranch = (project: Project, sel: Selection): boolean => !!sel && branchOf(project.rungs, sel) !== null;
+
+/** One step of widening (1) or narrowing (-1) the part of the rung a branch goes around. */
+export function canResize(project: Project, sel: Selection, side: Side, by: 1 | -1): boolean {
+  const trail = sel && branchOf(project.rungs, sel);
+  if (!sel || !trail) return false;
+  const branch = elementAt(project.rungs, { rung: sel.rung, trail }) as Branch;
+  const outer = seriesAt(project.rungs, sel.rung, trail.slice(0, -1))!;
+  const index = trail[trail.length - 1];
+  if (side === 'right' && hasCoil(branch)) return false;
+  if (by < 0) return branch.paths[0].length > 1;
+  return side === 'left' ? index > 0 : index + 1 < outer.length && !hasCoil(outer[index + 1]);
+}
+export function resize(project: Project, sel: LadderSel, side: Side, by: number): Edit {
+  let edit: Edit = { project, sel };
+  const step = by < 0 ? -1 : 1;
+  for (let i = 0; i < Math.abs(by) && canResize(edit.project, edit.sel, side, step); ++i) {
+    const trail = branchOf(edit.project.rungs, edit.sel!)!;
+    edit = commit(edit.project, resizeBranch(edit.project.rungs, { rung: sel.rung, trail }, side, step));
+  }
+  return edit;
+}
+
+export function moveTo(project: Project, from: LadderSel, slot: DropSlot): Edit {
+  const element = elementAt(project.rungs, from);
+  const series = seriesAt(project.rungs, slot.rung, slot.home);
+  if (!element || !series) return { project, sel: from };
+  const index = hasCoil(element) ? slot.index : Math.min(slot.index, beforeCoil(series));
+  const moved = moveElement(project.rungs, from, { ...slot, index });
+  // Leaving a series shifts what follows, which may be the branch the element went into.
+  const home = from.trail.slice(0, -1), depth = home.length;
+  if (moved.sel && from.rung === slot.rung && slot.home.length > depth && home.every((n, i) => n === slot.home[i]) &&
+    slot.home[depth] > from.trail[depth]) --moved.sel.trail[depth];
+  return commit(project, moved);
+}
+/** Deleting a branch keeps its first path: the elements it was drawn around. */
+export function remove(project: Project, sel: Selection): Edit {
+  const element = sel && elementAt(project.rungs, sel);
+  if (element && isBranch(element)) {
+    const home = sel.trail.slice(0, -1);
+    const rungs = structuredClone(project.rungs);
+    seriesAt(rungs, sel.rung, home)!.splice(sel.trail.at(-1)!, 1, ...structuredClone(element.paths[0]));
+    return commit(project, { rungs, sel: { rung: sel.rung, trail: home } });
+  }
+  return sel && project.rungs[sel.rung] ? commit(project, removeSelected(project.rungs, sel)) : { project, sel };
+}
+export function insertRung(project: Project, sel: Selection): Edit {
+  return commit(project, addRung(project.rungs, sel ? sel.rung : project.rungs.length - 1));
+}
+export function shiftRung(project: Project, index: number, by: 1 | -1): Edit {
+  return commit(project, moveRung(project.rungs, index, by));
+}
+/** Move a rung into the gap above rung `slot`; the rung count means the end. */
+export function dropRung(project: Project, from: number, slot: number): Edit {
+  return commit(project, moveRungTo(project.rungs, from, slot > from ? slot - 1 : slot));
+}
+export function setRungComment(project: Project, index: number, comment: string): Project {
+  return { ...project, rungs: project.rungs.map((rung, i) => i === index ? { ...rung, comment } : rung) };
+}
+
+function mapLeaves(project: Project, change: (leaf: Leaf) => Leaf): Project {
+  const visit = (element: Element): Element =>
+    isBranch(element) ? { ...element, paths: element.paths.map(path => path.map(visit)) } : change(element);
+  return { ...project, rungs: project.rungs.map(rung => ({ ...rung, elements: rung.elements.map(visit) })) };
+}
+export function updateLeaf(project: Project, id: number, patch: { type?: LeafType; tag?: string }): Project {
+  return mapLeaves(project, leaf => leaf.id === id ? { ...leaf, ...patch } : leaf);
+}
+export function selectedLeaf(project: Project, sel: Selection): Leaf | null {
+  const element = sel && elementAt<Leaf>(project.rungs, sel);
+  return element && !isBranch(element) ? element : null;
+}
+/** The selection for a diagnostic's rung or element ID. */
+export function locate(project: Project, id: number): Selection {
+  const find = (series: readonly Element[], home: number[]): number[] | null => {
+    for (const [index, element] of series.entries()) {
+      const trail = [...home, index];
+      if (!isBranch(element)) { if (element.id === id) return trail; continue; }
+      for (const [path, inner] of element.paths.entries()) {
+        const found = find(inner, [...trail, path]);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  for (const [rung, { id: rungId, elements }] of project.rungs.entries()) {
+    const trail = rungId === id ? [] : find(elements, []);
+    if (trail) return { rung, trail };
+  }
+  return null;
+}
+export function tagUses(project: Project): Map<string, number> {
+  const uses = new Map<string, number>();
+  mapLeaves(project, leaf => { if (leaf.tag) uses.set(leaf.tag, (uses.get(leaf.tag) ?? 0) + 1); return leaf; });
+  return uses;
+}
+
+export function tagNameProblem(project: Project, name: string, current?: string): string | null {
+  if (!name) return 'Enter a tag name.';
+  if (!validName(name)) return 'Use a tag name of at most 128 bytes.';
+  if (name !== current && project.tags.some(tag => tag.name === name)) return `${name} already exists.`;
+  return null;
+}
+/** Keep one settings entry per physical tag, and none for internal bits. */
+function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string; to: string }): Project {
+  const physical = hardwareTags(tags);
+  const defaults = createAssignments(physical);
+  return { ...project, tags, hardware: Object.fromEntries(physical.map(({ name, role }) => {
+    const previous = renamed && name === renamed.to ? renamed.from : name;
+    const keep = project.tags.some(tag => tag.name === previous && tag.role === role) && Object.hasOwn(project.hardware, previous);
+    return [name, keep ? project.hardware[previous] : defaults[name]];
+  })) };
+}
+export function addTag(project: Project, name: string, role: ProjectTag['role']): Project {
+  return withTags(project, [...project.tags, { name, role, comment: '' }]);
+}
+export function renameTag(project: Project, from: string, to: string): Project {
+  const next = withTags(project, project.tags.map(tag => tag.name === from ? { ...tag, name: to } : tag), { from, to });
+  return mapLeaves(next, leaf => leaf.tag === from ? { ...leaf, tag: to } : leaf);
+}
+export function updateTag(project: Project, name: string, patch: Partial<Pick<ProjectTag, 'role' | 'comment'>>): Project {
+  return withTags(project, project.tags.map(tag => tag.name === name ? { ...tag, ...patch } : tag));
+}
+/** Elements that used the tag stay on the ladder, unassigned. */
+export function deleteTag(project: Project, name: string): Project {
+  const next = withTags(project, project.tags.filter(tag => tag.name !== name));
+  return mapLeaves(next, leaf => leaf.tag === name ? { ...leaf, tag: '' } : leaf);
+}
+export function setHardware(project: Project, name: string, draft: AssignmentDraft): Project {
+  const bounded = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, value.slice(0, 64)])) as unknown as AssignmentDraft;
+  return { ...project, hardware: Object.fromEntries(Object.entries(project.hardware).map(([key, value]) => [key, key === name ? bounded : value])) };
+}

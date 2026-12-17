@@ -1,0 +1,61 @@
+#pragma once
+#include "plc/loader.hpp"
+
+namespace plc_vex {
+constexpr const char* program_filename = "program.vex-plc.json";
+enum class FileError { none, missing, oversized, read_failed };
+class ProgramStorage {
+public:
+  virtual ~ProgramStorage() = default;
+  // Implementations must enforce limit while reading, not after unbounded allocation.
+  virtual FileError read(const char* filename, std::size_t limit, std::string& bytes) = 0;
+};
+enum class IoError { none, invalid_configuration, unavailable, read_failed, write_failed };
+struct IoStatus {
+  IoError error = IoError::none;
+  std::size_t tag = plc::max_tags;
+  explicit operator bool() const { return error == IoError::none; }
+};
+class Hardware {
+public:
+  virtual ~Hardware() = default;
+  virtual IoStatus configure(const plc::LoadedProgram&) = 0;
+  virtual IoStatus sample(plc::Values&) = 0;
+  virtual IoStatus write(const plc::Values&) = 0;
+  // Attempt shutdown of every configured output even if a device is unavailable.
+  virtual void shutdown() = 0;
+  virtual void release() = 0;
+};
+enum class ControllerError { none, file, program, hardware, clock, scan, stopped };
+struct ControllerStatus {
+  ControllerError error = ControllerError::stopped;
+  FileError file = FileError::none;
+  plc::LoadStatus load;
+  IoStatus io;
+  plc::Result scan;
+};
+class PLCController {
+public:
+  explicit PLCController(Hardware& hardware) : hardware_(hardware) {}
+  ~PLCController();
+  PLCController(const PLCController&) = delete;
+  PLCController& operator=(const PLCController&) = delete;
+  bool load(ProgramStorage& storage);
+  // One scan at most; caller supplies monotonic ms and owns sleeping/scheduling.
+  bool poll(std::uint64_t now_ms);
+  void stop();
+  bool running() const { return running_; }
+  const ControllerStatus& status() const { return status_; }
+  const plc::LoadedProgram& program() const { return loaded_; }
+  const plc::Values& values() const { return interpreter_.values(); }
+  std::uint64_t scans() const { return interpreter_.scans(); }
+private:
+  bool fail(ControllerError error);
+  Hardware& hardware_;
+  plc::Interpreter interpreter_;
+  plc::LoadedProgram loaded_;
+  ControllerStatus status_;
+  bool running_ = false, has_poll_ = false, has_scan_ = false;
+  std::uint64_t last_poll_ = 0, last_scan_ = 0;
+};
+} // namespace plc_vex
