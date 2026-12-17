@@ -10,6 +10,12 @@ An optional Linux environment with Node 24, CMake, a C++ compiler, and Playwrigh
 
 Linux `node_modules`, the native `build/` directory, browsers, and VEX tools live in Docker volumes, so they do not replace the host's copies. `web/dist` and `vex/build` are shared with the host.
 
+## Claude Code and Codex
+
+VS Code installs both extensions in the container. Using them is optional, and each needs its own sign-in the first time. Logins, settings, and history stay in Docker volumes on your computer and survive a container rebuild. The host's logins and history are not shared with the container.
+
+To remove a saved login, sign out in the tool or delete its `vex-plc-claude-…` or `vex-plc-codex-…` volume.
+
 ## Upload to a Brain
 
 Run `npm run dev` in the container, then open <http://localhost:5173/VEX_PLC/> in Chrome or Edge **on the host**. Web Serial runs in that browser, so the container needs no USB access. Use a localhost address: browsers block Web Serial on plain HTTP network addresses.

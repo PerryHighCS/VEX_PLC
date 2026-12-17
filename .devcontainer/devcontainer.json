@@ -10,12 +10,17 @@
     "source=vex-plc-node-modules-${devcontainerId},target=${containerWorkspaceFolder}/node_modules,type=volume",
     "source=vex-plc-build-${devcontainerId},target=${containerWorkspaceFolder}/build,type=volume",
     "source=vex-plc-browsers-${devcontainerId},target=/home/node/.cache/ms-playwright,type=volume",
-    "source=vex-plc-sdk-${devcontainerId},target=/opt/vex,type=volume"
+    "source=vex-plc-sdk-${devcontainerId},target=/opt/vex,type=volume",
+    // Logins, settings, and history for the coding assistants. Never commit these.
+    "source=vex-plc-claude-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=vex-plc-codex-${devcontainerId},target=/home/node/.codex,type=volume"
   ],
   // Install the official SDK and toolchain separately; see .devcontainer/README.md.
   "containerEnv": {
     "VEX_SDK_PATH": "/opt/vex/sdk",
-    "VEX_TOOLCHAIN_PATH": "/opt/vex/toolchain"
+    "VEX_TOOLCHAIN_PATH": "/opt/vex/toolchain",
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "CODEX_HOME": "/home/node/.codex"
   },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   // Web Serial needs a secure page. Forwarding to localhost provides one.
@@ -27,6 +32,8 @@
   "customizations": {
     "vscode": {
       "extensions": [
+        "anthropic.claude-code",
+        "openai.chatgpt",
         "ms-vscode.cpptools",
         "ms-vscode.cmake-tools",
         "ms-playwright.playwright"
