@@ -1,8 +1,16 @@
 #include "plc/loader.hpp"
 #include <iostream>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 // JSON bytes go through the production loader. Only scan inputs use a test transport.
 int main() {
+#ifdef _WIN32
+  // The program arrives with its byte count, so line endings must not be translated.
+  _setmode(_fileno(stdin), _O_BINARY);
+#endif
   std::size_t byte_count;
   if (!(std::cin >> byte_count) || byte_count > plc::max_program_bytes || std::cin.get() != '\n') return 1;
   std::string bytes(byte_count, '\0');

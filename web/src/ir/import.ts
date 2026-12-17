@@ -1,13 +1,13 @@
 import { bindHardware, compileLadder, type Compilation } from '../compiler/compile';
 import { createAssignments, validateAssignments } from '../hardware/assignments';
 import type { Assignments, HardwareTag } from '../hardware/types';
-import { onlyFields, record, rejectDuplicateKeys, requireValid } from './strict';
+import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from './strict';
 import { limits, type Program } from './types';
 
 const sourceId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const encoder = new TextEncoder();
 const validName = (value: unknown): value is string =>
-  typeof value === 'string' && !!value.trim() && encoder.encode(value).length <= limits.nameBytes;
+  typeof value === 'string' && !!value.trim() && wellFormed(value) && encoder.encode(value).length <= limits.nameBytes;
 
 export function importProgram(text: string): { result: Compilation; assignments: Assignments; compiled: boolean } {
   let data: unknown;

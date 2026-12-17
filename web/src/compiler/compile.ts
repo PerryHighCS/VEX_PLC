@@ -1,4 +1,5 @@
 import { inspectExport, type Summary } from './inspect';
+import { wellFormed } from '../ir/strict';
 import { limits, type Instruction, type Network, type Program, type ProgramV2 } from '../ir/types';
 
 export type UnboundProgram = Omit<Program, 'hardware'>;
@@ -14,8 +15,8 @@ export function compileLadder(text: string): Compilation {
   if (!inspection.ok) return inspection;
   const fail = (message: string): Compilation => ({ ok: false, message });
   const encoder = new TextEncoder();
-  if (!inspection.summary.name.trim() || encoder.encode(inspection.summary.name).length > limits.nameBytes) {
-    return fail('Program names must contain 1–128 UTF-8 bytes.');
+  if (!inspection.summary.name.trim() || !wellFormed(inspection.summary.name) || encoder.encode(inspection.summary.name).length > limits.nameBytes) {
+    return fail('Program names must contain 1–128 UTF-8 bytes of valid text.');
   }
   // Intake has checked the supported kinds, node fields, and envelope.
   const source = JSON.parse(text) as { program: { nodes: Node[]; wires: unknown[] } };
@@ -26,8 +27,8 @@ export function compileLadder(text: string): Compilation {
     if (node.tag !== undefined && (node.tag !== node.tag.trim() || !node.tag.length)) {
       return fail(`Node ${node.id}: tag names cannot be blank or have surrounding whitespace.`);
     }
-    if (node.tag !== undefined && encoder.encode(node.tag).length > limits.nameBytes) {
-      return fail(`Node ${node.id}: tag names may contain at most 128 UTF-8 bytes.`);
+    if (node.tag !== undefined && (!wellFormed(node.tag) || encoder.encode(node.tag).length > limits.nameBytes)) {
+      return fail(`Node ${node.id}: tag names may contain at most 128 UTF-8 bytes of valid text.`);
     }
     nodes.set(node.id, node);
   }

@@ -164,6 +164,13 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
     .setInputFiles({ name: 'file.json', mimeType: 'application/json', buffer: Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)) });
   await open('{');
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
+  // A byte that is not UTF-8 in a tag name is refused, not quietly replaced.
+  const latch = Buffer.from(JSON.stringify({ format: 'vex-plc-project', version: 1,
+    name: 'Bad', tags: [{ name: 'Start', role: 'input', comment: '' }], rungs: [], hardware: {} }));
+  await page.getByLabel('Open a ladder project').setInputFiles({ name: 'bad.json', mimeType: 'application/json',
+    buffer: Buffer.concat([latch.subarray(0, latch.indexOf('Start')), Buffer.from([0xff]), latch.subarray(latch.indexOf('Start'))]) });
+  await expect(page.getByRole('alert')).toContainText('bad.json is not valid UTF-8 text.');
+  await expect(page.getByLabel('Program name')).toHaveValue('Motor latch');
   await open({ format: 'vex-plc-project', version: 2 });
   await expect(page.getByRole('alert')).toContainText('newer version');
   await expect(elements(page)).toHaveCount(4);
@@ -917,8 +924,8 @@ test('opens the examples beside the menu by pointer and keyboard, and in it on a
 
 test('keeps the newest program when an earlier file finishes reading late', async ({ page }) => {
   await page.addInitScript(() => {
-    const read = File.prototype.text;
-    File.prototype.text = async function () {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
       if (this.name === 'slow.json') await new Promise<void>(done => { (window as unknown as { finish: () => void }).finish = done; });
       return read.call(this);
     };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import example from '../../samples/motorLatch.json?raw';
 import { bindHardware, type Compilation } from './compiler/compile';
 import { importProgram } from './ir/import';
+import { decodeUtf8, NotUtf8Error } from './ir/strict';
 import { limits } from './ir/types';
 import HardwareAssignments from './components/HardwareAssignments';
 import BrainReadback from './components/BrainReadback';
@@ -56,10 +57,10 @@ export default function App() {
         const { program, project } = await readV5File(file);
         if (project) throw new Error('This binary holds a ladder editor program. Use Import VEX binary on the Ladder editor page.');
         text = program;
-      } else text = await file.text();
+      } else text = decodeUtf8(new Uint8Array(await file.arrayBuffer()), file.name);
       if (current === request.current) inspect(text);
     } catch (cause) {
-      const message = binary && cause instanceof Error ? cause.message : 'The file could not be read. Try importing it again.';
+      const message = (binary || cause instanceof NotUtf8Error) && cause instanceof Error ? cause.message : 'The file could not be read. Try importing it again.';
       if (current === request.current) setResult({ ok: false, message });
     } finally {
       if (current === request.current) setReading(false);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decodeUtf8 } from '../src/ir/strict';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element } from '../src/project/types';
 import { branch, latchProject, leaf, project } from '../test-support/project';
@@ -16,6 +17,12 @@ const changed = (edit: (data: any) => void) => {
 };
 
 describe('project files', () => {
+  it('reads UTF-8 and refuses bytes that are not', () => {
+    expect(decodeUtf8(new TextEncoder().encode('Démarrage 🚀'), 'f.json')).toBe('Démarrage 🚀');
+    for (const bad of [[0xff], [0xc3], [0xed, 0xa0, 0x80]]) {
+      expect(() => decodeUtf8(new Uint8Array([0x41, ...bad]), 'f.json')).toThrow('f.json is not valid UTF-8 text.');
+    }
+  });
   it('saves and opens the same project, byte for byte', () => {
     const original = latchProject();
     original.rungs[0].comment = 'Démarrage — motor latch';
@@ -33,6 +40,25 @@ describe('project files', () => {
   it('supplies default settings for a physical tag without any', () => {
     const opened = openProject(JSON.stringify(changed(data => { delete data.hardware.I1; })));
     expect(opened).toEqual({ ok: true, project: latchProject() });
+  });
+  it('refuses names with half of a surrogate pair, which the Brain cannot read', () => {
+    const broken = project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q\uD800')]], ['I0', 'Q\uD800']);
+    expect(openProject(saveProject(broken))).toEqual({ ok: false, message: 'A tag name is invalid.' });
+    expect(openProject(saveProject({ ...latchProject(), name: '\uDC00Motor' }))).toEqual({ ok: false, message: 'The project name is invalid.' });
+    // A whole emoji is fine.
+    const emoji = { ...latchProject(), name: 'Motor 🚀' };
+    expect(openProject(saveProject(emoji))).toEqual({ ok: true, project: emoji });
+  });
+  it('refuses a compact file that would exceed the limit once laid out', () => {
+    const tags = Array.from({ length: 250 }, (_, i) => ({ name: `T${i}`, role: 'internal', comment: 'c'.repeat(2048) }));
+    const rungs = Array.from({ length: 250 }, (_, i) => ({ id: i + 1, comment: 'r'.repeat(2048), elements: [] as Element[] }));
+    const data = { format: 'vex-plc-project', version: 1, name: 'Big', tags, rungs, hardware: {} };
+    while (new TextEncoder().encode(JSON.stringify(data)).length > projectLimits.bytes) rungs.pop();
+    const opened = openProject(JSON.stringify(data));
+    expect(opened.ok ? '' : opened.message).toContain('once saved by this editor');
+    // Without the comments that push it over, the same file opens.
+    rungs.splice(200);
+    expect(openProject(JSON.stringify(data))).toMatchObject({ ok: true });
   });
   it('handles tag names that match object properties', () => {
     const odd = project([[leaf('coil', 1, '__proto__')]], ['__proto__', 'Iconstructor']);

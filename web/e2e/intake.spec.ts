@@ -48,6 +48,12 @@ test('shows errors and recovers with a valid program', async ({ page }) => {
   await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
   await expect(page.getByRole('list', { name: 'Program tags' })).toHaveCount(0);
+  // A byte that is not UTF-8 is refused, not quietly replaced.
+  const latch = readFileSync(sample('motorLatch.json'));
+  const at = latch.indexOf('"programName": "') + 16;
+  await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.concat([latch.subarray(0, at), Buffer.from([0xc3]), latch.subarray(at)]) });
+  await expect(page.getByRole('alert')).toContainText('bad.json is not valid UTF-8 text.');
+  await expect(page.getByRole('list', { name: 'Program tags' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download VEX PLC program' })).toHaveCount(0);
   await input.setInputFiles(sample('motorlatch-2.json'));
   await expect(page.getByRole('alert')).toContainText('TON');

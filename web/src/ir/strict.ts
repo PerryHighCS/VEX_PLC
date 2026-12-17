@@ -2,6 +2,19 @@
 export const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Half of a surrogate pair cannot be written as UTF-8. TextEncoder would quietly replace it,
+ * while the C++ loader refuses the file, so names must not contain one.
+ */
+export const wellFormed = (text: string) => !/[\uD800-\uDFFF]/u.test(text);
+
+/** Text that is not UTF-8. Browsers would quietly replace the bad bytes, changing names; the C++ loader refuses them. */
+export class NotUtf8Error extends Error {}
+export function decodeUtf8(bytes: Uint8Array, what: string): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw new NotUtf8Error(`${what} is not valid UTF-8 text.`); }
+}
+
 export function requireValid(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }

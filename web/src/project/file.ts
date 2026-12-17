@@ -1,6 +1,6 @@
 import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
-import { onlyFields, record, rejectDuplicateKeys, requireValid } from '../ir/strict';
+import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from '../ir/strict';
 import { limits } from '../ir/types';
 import { projectLimits, type Element, type Project, type ProjectTag, type Rung } from './types';
 
@@ -21,7 +21,7 @@ function comment(value: unknown, label: string): string {
 
 /** Tag and program names follow the same rules as the compiled program. */
 export function validName(value: unknown): value is string {
-  return typeof value === 'string' && value !== '' && value === value.trim() && bytes(value) <= limits.nameBytes;
+  return typeof value === 'string' && value !== '' && value === value.trim() && wellFormed(value) && bytes(value) <= limits.nameBytes;
 }
 
 const draftChoices = {
@@ -55,7 +55,11 @@ export function openProject(text: string): OpenedProject {
     let data: unknown;
     try { data = JSON.parse(text); } catch { throw new Error('This file is not valid JSON.'); }
     rejectDuplicateKeys(text);
-    return { ok: true, project: readProject(data) };
+    const project = readProject(data);
+    // The editor keeps projects laid out as Save writes them, so a compact file must still fit once laid out.
+    requireValid(bytes(saveProject(project)) <= projectLimits.bytes,
+      'The project would exceed the 1 MiB file limit once saved by this editor. Shorten some comments.');
+    return { ok: true, project };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : 'The project could not be opened.' };
   }

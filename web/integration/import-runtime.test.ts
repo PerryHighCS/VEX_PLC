@@ -45,6 +45,8 @@ it.each<[string, string, string]>([
   ['two speeds', twice(JSON.stringify(program(run)), '"velocityPct":50', '"velocityPct" : 100'), 'Duplicate field: velocityPct'],
   ['two names, one escaped', twice(JSON.stringify(good), '"name":"Test"', '"n\\u0061me":"Test"'), 'Duplicate field: name'],
   ['two mappings for a tag', twice(JSON.stringify(good), `"I":${JSON.stringify(input)}`, `"I":${JSON.stringify(input)}`), 'Duplicate field: I'],
+  ['half of a surrogate pair in the name', JSON.stringify(program(led, { name: 'Test\uD800' })), 'program name is invalid'],
+  ['half of a surrogate pair in a tag', JSON.stringify(program(led)).replaceAll('"Q"', '"Q\\udc00"'), 'Invalid Boolean tag'],
 ])('web and Brain loaders refuse %s', (_name, json, message) => {
   const { result } = importProgram(json);
   expect(result.ok ? '' : result.message).toContain(message);
