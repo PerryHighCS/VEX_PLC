@@ -34,6 +34,31 @@ it.each<[string, Partial<AssignmentDraft>]>([
   expect(run(latchProject(), latchScans, output).map(scan => scan.Q0)).toEqual(latchOutputs);
 });
 
+// Every output setting the editor offers, as the strict production loader sees it.
+it.each<[string, Partial<AssignmentDraft>, object]>([
+  ['an MC29 motor in reverse', { device: 'threeWireMotor', velocityPct: '75', direction: 'reverse' },
+    { device: 'threeWireMotor', port: 'C', velocityPct: 75, direction: 'reverse' }],
+  ['a servo at fractional positions', { device: 'servo', onPositionPct: '62.5', offPositionPct: '12.25' },
+    { device: 'servo', port: 'C', onPositionPct: 62.5, offPositionPct: 12.25 }],
+  ['a Smart Motor running in reverse with brake', { device: 'motor', port: '7', direction: 'reverse', stopMode: 'brake', velocityPct: '33.5' },
+    { device: 'motor', port: 7, velocityPct: 33.5, stopMode: 'brake', mode: 'run', direction: 'reverse' }],
+  ['a Smart Motor moving to a position with hold', { device: 'motor', port: '21', mode: 'position', targetPositionDeg: '-90.5', stopMode: 'hold' },
+    { device: 'motor', port: 21, velocityPct: 50, stopMode: 'hold', mode: 'position', targetPositionDeg: -90.5 }],
+])('generates and runs the settings for %s', (_name, output, expected) => {
+  const compiled = compileProject(latchProject());
+  if (!compiled.ok) throw new Error('The latch must compile.');
+  const assignments = structuredClone(latchProject().hardware);
+  compiled.hardwareTags.forEach(({ name, role }, index) => {
+    assignments[name] = { ...assignments[name], port: digitalPorts[index], ...(role === 'output' ? output : {}) };
+  });
+  const bindings = validateAssignments(compiled.hardwareTags, assignments);
+  if (!bindings.ok) throw new Error(JSON.stringify(bindings.errors));
+  expect(bindings.hardware.Q0).toEqual(expected);
+  const bound = bindHardware(compiled.program, bindings.hardware);
+  if (!bound.ok) throw new Error(bound.message);
+  expect(runNative(`${JSON.stringify(bound.program, null, 2)}\n`, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+});
+
 it('passes a value down the rungs in one scan, and up the rungs on the next', () => {
   const copy = (id: number, from: string, to: string) => [leaf('no', id, from), leaf('coil', id + 1, to)];
   const scans = [{ I0: true }, { I0: true }, { I0: true }];
