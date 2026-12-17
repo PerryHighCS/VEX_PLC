@@ -10,5 +10,5 @@ RUN if [ "$(dpkg --print-architecture)" != amd64 ]; then dpkg --add-architecture
   && rm -rf /var/lib/apt/lists/*
 
 # New named volumes copy ownership from these directories.
-RUN install -d -o node -g node /opt/vex /home/node/.cache /home/node/.cache/ms-playwright \
-  && install -d -o node -g node -m 700 /home/node/.claude /home/node/.codex
+RUN install -d -o node -g node /opt/vex /home/node/.cache /home/node/.cache/ms-playwright /home/node/.config \
+  && install -d -o node -g node -m 700 /home/node/.claude /home/node/.codex /home/node/.config/gh

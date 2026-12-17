@@ -1,6 +1,7 @@
 {
   "name": "VEX PLC",
   "build": { "dockerfile": "Dockerfile" },
+  "features": { "ghcr.io/devcontainers/features/github-cli:1": {} },
   "remoteUser": "node",
   "init": true,
   // Chromium needs more shared memory than Docker's 64 MB default.
@@ -11,7 +12,8 @@
     "source=vex-plc-build-${devcontainerId},target=${containerWorkspaceFolder}/build,type=volume",
     "source=vex-plc-browsers-${devcontainerId},target=/home/node/.cache/ms-playwright,type=volume",
     "source=vex-plc-sdk-${devcontainerId},target=/opt/vex,type=volume",
-    // Logins, settings, and history for the coding assistants. Never commit these.
+    // Logins, settings, and history for GitHub and the coding assistants. Never commit these.
+    "source=vex-plc-gh-${devcontainerId},target=/home/node/.config/gh,type=volume",
     "source=vex-plc-claude-${devcontainerId},target=/home/node/.claude,type=volume",
     "source=vex-plc-codex-${devcontainerId},target=/home/node/.codex,type=volume"
   ],

@@ -16,6 +16,16 @@ VS Code installs both extensions in the container. Using them is optional, and e
 
 To remove a saved login, sign out in the tool or delete its `vex-plc-claude-…` or `vex-plc-codex-…` volume.
 
+## GitHub CLI
+
+The container includes `gh` for pull requests and check results. Using it is optional. Sign in once:
+
+```sh
+gh auth login --hostname github.com --git-protocol https --web
+```
+
+The login is stored in plain text in the `vex-plc-gh-…` Docker volume and survives a container rebuild. Remove it with `gh auth logout`.
+
 ## Upload to a Brain
 
 Run `npm run dev` in the container, then open <http://localhost:5173/VEX_PLC/> in Chrome or Edge **on the host**. Web Serial runs in that browser, so the container needs no USB access. Use a localhost address: browsers block Web Serial on plain HTTP network addresses.
