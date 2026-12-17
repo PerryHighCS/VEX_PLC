@@ -8,6 +8,13 @@ export const record = (value: unknown): value is Record<string, unknown> =>
  */
 export const wellFormed = (text: string) => !/[\uD800-\uDFFF]/u.test(text);
 
+/** Text that is not UTF-8. Browsers would quietly replace the bad bytes, changing names; the C++ loader refuses them. */
+export class NotUtf8Error extends Error {}
+export function decodeUtf8(bytes: Uint8Array, what: string): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw new NotUtf8Error(`${what} is not valid UTF-8 text.`); }
+}
+
 export function requireValid(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }

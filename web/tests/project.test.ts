@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decodeUtf8 } from '../src/ir/strict';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element } from '../src/project/types';
 import { branch, latchProject, leaf, project } from '../test-support/project';
@@ -16,6 +17,12 @@ const changed = (edit: (data: any) => void) => {
 };
 
 describe('project files', () => {
+  it('reads UTF-8 and refuses bytes that are not', () => {
+    expect(decodeUtf8(new TextEncoder().encode('Démarrage 🚀'), 'f.json')).toBe('Démarrage 🚀');
+    for (const bad of [[0xff], [0xc3], [0xed, 0xa0, 0x80]]) {
+      expect(() => decodeUtf8(new Uint8Array([0x41, ...bad]), 'f.json')).toThrow('f.json is not valid UTF-8 text.');
+    }
+  });
   it('saves and opens the same project, byte for byte', () => {
     const original = latchProject();
     original.rungs[0].comment = 'Démarrage — motor latch';

@@ -6,6 +6,7 @@ import { validateAssignments } from '../hardware/assignments';
 import { fileName, save } from '../packaging/save';
 import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary } from '../transfer/v5';
+import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
 import { projectLimits, type Project } from '../project/types';
 import BrainPanel, { type BrainTask } from './BrainPanel';
@@ -143,10 +144,10 @@ export default function EditorApp() {
     if (!binary && file.size > projectLimits.bytes) { setError('The project exceeds the 1 MiB file limit.'); return; }
     let text: string | null;
     try {
-      text = binary ? (await readV5File(file)).project : await file.text();
+      text = binary ? (await readV5File(file)).project : decodeUtf8(new Uint8Array(await file.arrayBuffer()), file.name);
     } catch (cause) {
       if (request !== opening.current) return;
-      setError(binary ? `Could not open ${file.name}. ${cause instanceof Error ? cause.message : ''}` : `Could not read ${file.name}. Try again.`);
+      setError(binary || cause instanceof NotUtf8Error ? `Could not open ${file.name}. ${cause instanceof Error ? cause.message : ''}` : `Could not read ${file.name}. Try again.`);
       return;
     }
     if (request !== opening.current) return;

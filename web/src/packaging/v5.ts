@@ -1,4 +1,5 @@
 import type { AnyProgram } from '../ir/types';
+import { decodeUtf8 } from '../ir/strict';
 
 // Packaged slot layout, all integers little-endian. Keep in step with vex/src/embedded_program.S.
 // V1: marker, capacity, program size, program.
@@ -32,8 +33,7 @@ function findPayloadSlot(bytes: Uint8Array): Slot {
 export interface SlotPayload { program: string; project: string | null }
 export function extractV5Payload(bytes: Uint8Array): SlotPayload {
   const { data, programSize, projectSize } = findPayloadSlot(bytes);
-  const decode = (start: number, size: number) =>
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(start, start + size));
+  const decode = (start: number, size: number) => decodeUtf8(bytes.subarray(start, start + size), 'The slot');
   const json = decode(data, programSize);
   const program = JSON.parse(json);
   if (program?.format !== 'vex-plc' || ![1, 2].includes(program.version) || typeof program.name !== 'string') {
