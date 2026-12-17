@@ -29,19 +29,58 @@ static EmbeddedStorage storage;
 #endif
 
 // Draw the PLC badge in the running application. The VEXos slot icon is separate.
+// Coordinates are those of web/public/plc-brain.svg, whose 96 x 96 box sits in the bottom right corner.
 static void drawPlcBadge() {
+  constexpr int left = 380, top = 142;
+  const auto use = [](const vex::color& color) {
+    brain.Screen.setPenColor(color);
+    brain.Screen.setFillColor(color);
+  };
+  const auto circle = [](int x, int y, int radius) { brain.Screen.drawCircle(left + x, top + y, radius); };
+  const auto box = [](int x, int y, int width, int height) { brain.Screen.drawRectangle(left + x, top + y, width, height); };
+  // A cubic curve, stamped with dots for an even width and round ends.
+  const auto fold = [&](const int (&x)[4], const int (&y)[4]) {
+    constexpr int steps = 16;
+    for (int i = 0; i <= steps; ++i) {
+      const int t = i, u = steps - i;
+      const int weight[4] = {u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t};
+      int sum_x = 0, sum_y = 0;
+      for (int k = 0; k < 4; ++k) { sum_x += weight[k] * x[k]; sum_y += weight[k] * y[k]; }
+      constexpr int whole = steps * steps * steps;
+      circle((sum_x + whole / 2) / whole, (sum_y + whole / 2) / whole, 2);
+    }
+  };
   const auto green = vex::color(0x287550);
-  brain.Screen.setPenColor(green);
-  brain.Screen.setFillColor(green);
-  brain.Screen.drawCircle(413, 202, 14);
-  brain.Screen.drawCircle(433, 202, 14);
-  brain.Screen.drawCircle(406, 218, 15);
-  brain.Screen.drawCircle(440, 218, 15);
-  brain.Screen.drawCircle(414, 231, 13);
-  brain.Screen.drawCircle(432, 231, 13);
-  brain.Screen.drawRectangle(412, 202, 23, 29);
+
+  // The two halves are mirror images about x = 48.
+  static const int lobes[][3] = {{35, 23, 11}, {22, 34, 12}, {18, 53, 14}, {22, 69, 13}, {39, 76, 9}};
+  for (int outline = 4; outline >= 0; outline -= 4) {
+    use(outline ? vex::color(0x17241e) : green);
+    for (const auto& lobe : lobes) {
+      circle(lobe[0], lobe[1], lobe[2] + outline);
+      circle(96 - lobe[0], lobe[1], lobe[2] + outline);
+    }
+  }
+  box(22, 24, 52, 52);
+
+  use(vex::color(0xa4d4b3));
+  fold({48, 48, 48, 48}, {18, 23, 28, 33});
+  fold({48, 48, 48, 48}, {64, 70, 75, 81});
+  fold({23, 23, 28, 34}, {20, 27, 30, 30});
+  fold({73, 73, 68, 62}, {20, 27, 30, 30});
+  fold({15, 22, 28, 33}, {68, 72, 71, 67});
+  fold({81, 74, 68, 63}, {68, 72, 71, 67});
+
+  use(vex::color::white);
+  box(15, 36, 6, 25); box(21, 36, 7, 14); circle(28, 43, 7);  // P
+  box(39, 36, 6, 25); box(45, 55, 12, 6);                     // L
+  circle(70, 46, 10); circle(70, 51, 10); box(60, 46, 10, 6); // C
+  box(70, 36, 11, 6); box(70, 55, 11, 6);
+  use(green);
+  box(21, 41, 7, 4); circle(28, 43, 2);
+  box(66, 45, 4, 7); box(70, 42, 12, 13); circle(70, 46, 4); circle(70, 51, 4);
+
   brain.Screen.setPenColor(vex::color::white);
-  brain.Screen.printAt(406, 225, false, "PLC");
   brain.Screen.setFillColor(vex::color::black);
 }
 
