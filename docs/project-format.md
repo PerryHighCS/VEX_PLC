@@ -1,6 +1,6 @@
 # Ladder project format v1
 
-Status: implemented in `web/src/project/`. The editor interface is not built yet.
+Status: implemented in `web/src/project/` and used by the ladder editor for Save, Open, the browser draft, and Brain slots.
 
 A project is the student's editable work: rungs, comments, tags, and hardware settings. The Brain never runs it. The [compiler](ir-v2.md) turns it into IR v2, and the two are stored side by side in a Brain slot.
 
@@ -41,6 +41,8 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 ## Unfinished and invalid files
 
 Save and Open accept unfinished work: blank tags, empty branches, empty rungs, and missing ports. The compiler reports each of these beside the affected element, and export stays disabled until they are fixed.
+
+The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again.
 
 Open refuses a file it does not fully understand, including unknown fields, element types, and versions. This prevents an older page from dropping part of a student's program.
 

@@ -1,0 +1,612 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { extractV5Payload } from '../src/packaging/v5';
+import type { Project } from '../src/project/types';
+import { runNative, latchOutputs } from '../test-support/native';
+
+const add = (page: Page, name: string) => page.getByRole('group', { name: 'Add to ladder' }).getByRole('button', { name, exact: true }).click();
+const rungs = (page: Page) => page.getByRole('list', { name: 'Ladder rungs' }).getByRole('listitem');
+const elements = (page: Page) => rungs(page).getByRole('button', { name: /^Normally|^Coil/ });
+async function menu(page: Page, item: string) {
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  await page.getByRole('button', { name: item, exact: true }).click();
+}
+const tagField = (page: Page) => page.getByRole('combobox', { name: 'Tag', exact: true });
+/** Enter takes the first choice: a matching tag, or else a new one of the element's usual type. */
+async function useTag(page: Page, name: string, newType?: string) {
+  await tagField(page).fill(name);
+  if (newType) await page.getByRole('option', { name: `New ${newType} “${name}”` }).click();
+  else await tagField(page).press('Enter');
+  await expect(tagField(page)).toHaveValue(name);
+  await expect(page.getByRole('listbox')).toBeHidden();
+}
+async function downloaded(page: Page, button: string) {
+  const event = page.waitForEvent('download');
+  if (button === 'Save') await menu(page, button);
+  else await page.getByRole('button', { name: button, exact: true }).click();
+  const file = await event;
+  const path = test.info().outputPath(file.suggestedFilename());
+  await file.saveAs(path);
+  return path;
+}
+const tab = (page: Page, name: 'Ladder' | 'Tags') => page.getByRole('tab', { name: new RegExp(`^${name}`) });
+/** Choose a device (inputs have only one) and port in the tag's own pop-up. */
+async function setUp(page: Page, tag: string, port: string, device?: string) {
+  await tab(page, 'Tags').click();
+  const button = page.getByRole('button', { name: new RegExp(`^${tag}: `) });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  if (device) await page.getByLabel(`${tag} device`, { exact: true }).selectOption(device);
+  await page.getByLabel(`${tag} port`, { exact: true }).selectOption(port);
+  await expect(button).toContainText('✓');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+}
+async function mapLatch(page: Page) {
+  await setUp(page, 'Start', 'A');
+  await setUp(page, 'Stop', 'B');
+  await setUp(page, 'Motor', 'H', 'led');
+}
+const brain = (page: Page) => page.getByRole('dialog', { name: 'Upload to Brain' });
+async function downloadBinary(page: Page) {
+  await menu(page, 'Upload to Brain');
+  const path = await downloaded(page, 'Download VEX binary');
+  await page.keyboard.press('Escape');
+  await expect(brain(page)).toBeHidden();
+  return extractV5Payload(readFileSync(path));
+}
+
+test('draws, maps, and packages a latch that runs in the C++ runtime', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('pageerror', error => failures.push(error.message));
+  page.on('response', response => { if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`); });
+  await page.goto('./');
+  await expect(page).toHaveTitle('VEX PLC · Ladder editor');
+  await page.getByLabel('Program name').fill('My latch');
+  await page.getByLabel('Program name').press('Enter');
+
+  await add(page, 'Normally open'); await useTag(page, 'Start');
+  await add(page, 'Branch');
+  await add(page, 'Normally open'); await useTag(page, 'Motor', 'output');
+  await rungs(page).getByRole('button', { name: /^Rung 1/ }).click();
+  await add(page, 'Normally closed'); await useTag(page, 'Stop');
+  await add(page, 'Coil');
+  await expect(page.getByText('2 problems to fix')).toBeVisible();
+  await useTag(page, 'Motor');
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await expect(elements(page)).toHaveCount(4);
+  await page.screenshot({ path: test.info().outputPath('editor-desktop.png'), fullPage: true });
+
+  await menu(page, 'Upload to Brain');
+  await expect(brain(page)).toContainText('Choose a device and port in Tags for: Start, Motor, Stop.');
+  await expect(page.getByRole('button', { name: 'Download VEX binary' })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('brain-panel.png') });
+  await brain(page).getByRole('button', { name: 'Close' }).click();
+  await mapLatch(page);
+  await tab(page, 'Ladder').click();
+  await expect(page.getByText('No errors. Ready to upload.')).toBeVisible();
+  const payload = await downloadBinary(page);
+  const scans = [[0, 0], [1, 0], [0, 0], [0, 1], [0, 0], [1, 0], [1, 1]].map(([Start, Stop]) => ({ Start: !!Start, Stop: !!Stop }));
+  expect(runNative(payload.program, scans).map(scan => scan.Motor)).toEqual(latchOutputs);
+  expect(JSON.parse(payload.program)).toMatchObject({ version: 2, name: 'My latch', hardware: { Motor: { device: 'led', port: 'H' } } });
+
+  // The slot carries the same project that Save writes, and Open restores it exactly.
+  const saved = await downloaded(page, 'Save');
+  expect(saved).toMatch(/My_latch\.vex-ladder\.json$/);
+  expect(payload.project).toBe(readFileSync(saved, 'utf8'));
+  await menu(page, 'New');
+  await expect(elements(page)).toHaveCount(0);
+  await page.getByLabel('Open a ladder project').setInputFiles(saved);
+  await expect(page.getByText('Opened My_latch.vex-ladder.json.')).toBeVisible();
+  await tab(page, 'Tags').click();
+  await expect(page.getByRole('button', { name: /^Motor: / })).toHaveText(/✓.*VEX LED, port H/);
+  expect(readFileSync(await downloaded(page, 'Save'), 'utf8')).toBe(payload.project);
+  expect(failures).toEqual([]);
+});
+
+test('runs rungs in order and drives two coils from one rung', async ({ page }) => {
+  await page.goto('./');
+  await add(page, 'Normally open'); await useTag(page, 'In');
+  await add(page, 'Coil'); await useTag(page, 'Bit', 'internal bit');
+  await add(page, 'Coil'); await useTag(page, 'Direct');
+  await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+  await add(page, 'Normally open');
+  await useTag(page, 'Bit');
+  await add(page, 'Coil'); await useTag(page, 'Later');
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await setUp(page, 'In', 'A');
+  await setUp(page, 'Direct', 'B', 'digitalOutput');
+  await setUp(page, 'Later', 'C', 'digitalOutput');
+  const { program } = await downloadBinary(page);
+  expect(runNative(program, [{ In: true }, { In: false }])).toEqual([
+    { In: true, Bit: true, Direct: true, Later: true }, { In: false, Bit: false, Direct: false, Later: false }]);
+});
+
+test('undoes, restores the draft after a reload, and explains problems', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await expect(elements(page)).toHaveCount(4);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(elements(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await tab(page, 'Tags').click();
+  await page.getByRole('button', { name: 'Delete tag Stop' }).click();
+  await tab(page, 'Ladder').click();
+  await expect(page.getByText('1 problem to fix')).toBeVisible();
+  await expect(rungs(page).getByRole('button', { name: /no tag\. Problem: Choose a tag/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Restored the draft')).toBeVisible();
+  await page.getByRole('button', { name: 'Rung 1: Choose a tag for this contact.' }).click();
+  await expect(page.getByRole('heading', { name: 'Normally closed contact' })).toBeVisible();
+  // Renaming reaches the ladder; a duplicate name is refused beside the field.
+  await tab(page, 'Tags').click();
+  const name = page.getByLabel('Name of Start', { exact: true });
+  await name.fill('Motor'); await name.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Motor already exists.');
+  await name.fill('Go'); await name.press('Enter');
+  await tab(page, 'Ladder').click();
+  await expect(rungs(page).getByRole('button', { name: 'Normally open contact, Go' })).toBeVisible();
+});
+
+test('keeps the program when a file cannot be opened, and sets aside a broken draft', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  const open = (value: unknown) => page.getByLabel('Open a ladder project')
+    .setInputFiles({ name: 'file.json', mimeType: 'application/json', buffer: Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)) });
+  await open('{');
+  await expect(page.getByRole('alert')).toContainText('not valid JSON');
+  await open({ format: 'vex-plc-project', version: 2 });
+  await expect(page.getByRole('alert')).toContainText('newer version');
+  await expect(elements(page)).toHaveCount(4);
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) localStorage.setItem(key, 'broken'); });
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('could not be opened');
+  expect(readFileSync(await downloaded(page, 'Download it'), 'utf8')).toBe('broken');
+});
+
+test('edits from the keyboard', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await rungs(page).getByRole('button', { name: /^Rung 1/ }).focus();
+  const focused = page.locator(':focus');
+  for (const name of [/open contact, Start/, /open contact, Motor/, /closed contact, Stop/, /^Coil, Motor/]) {
+    await page.keyboard.press('ArrowRight');
+    await expect(focused).toHaveAccessibleName(name);
+    await expect(focused).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(tagField(page)).toBeFocused();
+  await rungs(page).getByRole('button', { name: /contact, Stop/ }).focus();
+  await page.keyboard.press('Delete');
+  await expect(elements(page)).toHaveCount(3);
+  await expect(focused).toHaveAccessibleName(/^Rung 1/);
+  await page.keyboard.press('Control+z');
+  await expect(elements(page)).toHaveCount(4);
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(elements(page)).toHaveCount(3);
+});
+
+test('drags an element and a branch end', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  const middle = async (name: RegExp) => {
+    const box = (await rungs(page).getByRole('button', { name }).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  async function drag(from: { x: number; y: number }, to: { x: number; y: number }) {
+    await page.mouse.move(from.x, from.y); await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 }); await page.mouse.up();
+  }
+  const project = async () => JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
+  // Widen the branch around Stop.
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  const handle = (await page.locator('.branch-handle.right').boundingBox())!;
+  const stop = await middle(/contact, Stop/);
+  await drag({ x: handle.x + 7, y: handle.y + 7 }, { x: stop.x + 20, y: handle.y + 7 });
+  let [first] = (await project()).rungs[0].elements;
+  expect(first.type === 'branch' && first.paths.map(path => path.map(e => 'tag' in e && e.tag))).toEqual([['Start', 'Stop'], ['Motor']]);
+  // Move Stop in front of the branch.
+  const start = await middle(/contact, Start/);
+  const series = (await page.locator('.rung-line > .series').boundingBox())!;
+  await drag(await middle(/contact, Stop/), { x: series.x + 10, y: start.y });
+  [first] = (await project()).rungs[0].elements;
+  expect(first).toMatchObject({ type: 'nc', tag: 'Stop' });
+});
+
+test('fits a narrow screen and links both pages', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await mapLatch(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('tags-mobile.png'), fullPage: true });
+  await tab(page, 'Ladder').click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('editor-mobile.png'), fullPage: true });
+  await page.getByRole('link', { name: 'MakersDeck converter' }).click();
+  await expect(page).toHaveTitle('VEX PLC · MakersDeck converter');
+  await page.getByRole('link', { name: 'Ladder editor' }).click();
+  await expect(page).toHaveTitle('VEX PLC · Ladder editor');
+  await expect(elements(page)).toHaveCount(4);
+});
+
+test('shows setup conflicts on the tags and needs no port for unused ones', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await mapLatch(page);
+  const start = page.getByRole('button', { name: /^Start: / });
+  const stop = page.getByRole('button', { name: /^Stop: / });
+  await stop.click();
+  await page.getByLabel('Stop port', { exact: true }).selectOption('A');
+  await expect(start).toContainText('Needs attention');
+  await expect(stop).toContainText('Needs attention');
+  await expect(page.getByText('Port is also assigned to Start.')).toBeVisible();
+  await page.getByLabel('Stop port', { exact: true }).selectOption('C');
+  await expect(start).toContainText('✓');
+  // Renaming keeps the setup with its tag.
+  const name = page.getByLabel('Name of Stop', { exact: true });
+  await name.fill('Halt'); await name.press('Enter');
+  await expect(page.getByRole('button', { name: /^Halt: / })).toHaveText(/✓.*Digital input, port C/);
+  const tags = page.getByRole('tabpanel', { name: /^Tags/ });
+  await tags.getByLabel('New tag name').fill('Spare');
+  await tags.getByRole('button', { name: 'Add tag' }).click();
+  await expect(page.getByRole('button', { name: /^Spare: / })).toContainText('Set up');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).tags.map((tag: { name: string }) => tag.name)).toEqual(['Start', 'Halt', 'Motor']);
+  await page.screenshot({ path: test.info().outputPath('tags.png'), fullPage: true });
+});
+
+test('clears an upload result when the program changes', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true,
+    value: { async requestPort() { throw new Error('Cable unplugged.'); } } }));
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await mapLatch(page);
+  await menu(page, 'Upload to Brain');
+  await page.getByLabel('Brain slot (replaces its program)').selectOption({ label: 'Slot 3' });
+  // Uploading is the main path, so the file download comes after it.
+  await expect(brain(page).locator('.program-download button')).toHaveText(['Upload to VEX', 'Download VEX binary']);
+  await expect(page.getByRole('button', { name: 'Download VEX binary' })).toHaveAccessibleDescription('For manual upload to a VEX Brain');
+  await page.screenshot({ path: test.info().outputPath('upload-panel.png') });
+  await page.getByRole('button', { name: 'Upload to VEX' }).click();
+  const result = brain(page).getByRole('alert');
+  await expect(result).toContainText('Cable unplugged.');
+  await page.screenshot({ path: test.info().outputPath('upload-failed.png') });
+  // Closing the panel alone keeps the result and the chosen slot.
+  await page.keyboard.press('Escape');
+  await menu(page, 'Upload to Brain');
+  await expect(result).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Comment for Motor').fill('Conveyor');
+  await menu(page, 'Upload to Brain');
+  await expect(result).toHaveCount(0);
+  await expect(page.getByLabel('Brain slot (replaces its program)')).toHaveValue('2');
+});
+
+test('moves, adds, and deletes rungs from the buttons and the drag handle', async ({ page }) => {
+  await page.goto('./');
+  const comment = page.getByLabel('Comment', { exact: true });
+  await comment.fill('one');
+  for (const text of ['two', 'three']) {
+    await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+    await comment.fill(text);
+  }
+  const order = () => rungs(page).locator('.rung-comment');
+  await expect(order()).toHaveText(['one', 'two', 'three']);
+  await expect(page.getByRole('button', { name: 'Move rung 1 up' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Move rung 3 down' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Move rung 3 up' }).click();
+  await expect(order()).toHaveText(['one', 'three', 'two']);
+
+  async function dragRung(from: number, to: number, place: number) {
+    const handle = (await page.locator('.rung-handle').nth(from).boundingBox())!;
+    const target = (await page.locator('.rung').nth(to).boundingBox())!;
+    await page.mouse.move(handle.x + 5, handle.y + handle.height / 2); await page.mouse.down();
+    await page.mouse.move(handle.x + 5, target.y + target.height * place, { steps: 5 }); await page.mouse.up();
+  }
+  await dragRung(0, 2, 0.9);
+  await expect(order()).toHaveText(['three', 'two', 'one']);
+  await dragRung(2, 0, 0.1);
+  await expect(order()).toHaveText(['one', 'three', 'two']);
+
+  // From the keyboard: focus stays with the work after a button removes itself.
+  await page.getByRole('button', { name: 'Delete rung 2' }).focus();
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('dialog', { name: 'Delete rung 2?' });
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('confirm.png') });
+  await page.keyboard.press('Escape');
+  await expect(order()).toHaveText(['one', 'three', 'two']);
+  await rungs(page).getByRole('button', { name: /^Rung 2/ }).focus();
+  await page.keyboard.press('Delete');
+  await confirm.getByRole('button', { name: 'Delete rung' }).click();
+  await expect(order()).toHaveText(['one', 'two']);
+  await expect(page.locator(':focus')).toHaveAccessibleName(/^Rung 2/);
+  // An empty rung has nothing to lose, so it goes without asking.
+  await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete rung 3' }).click();
+  await expect(rungs(page)).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('rungs.png'), fullPage: true });
+});
+
+test('opens and closes the program menu from the keyboard', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByLabel('Open a ladder project')).toBeHidden();
+  const button = page.getByRole('button', { name: 'Program menu' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('menu.png') });
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await menu(page, 'Upload to Brain');
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await expect(panel.getByLabel('Slot to read')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Download program' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Upload to VEX' })).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('download-panel.png') });
+  await page.keyboard.press('Escape');
+  const chooser = page.waitForEvent('filechooser');
+  await menu(page, 'Open');
+  await chooser;
+});
+
+test('deletes the selected element or branch path with its trash can', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await expect(page.locator('.delete-here')).toHaveCount(0);
+  await rungs(page).getByRole('button', { name: /contact, Motor/ }).click();
+  await page.screenshot({ path: test.info().outputPath('trash.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Delete selected element' }).click();
+  await expect(elements(page)).toHaveCount(3);
+  await expect(rungs(page).getByRole('button', { name: 'Empty branch', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: test.info().outputPath('trash-path.png') });
+  await page.getByRole('button', { name: 'Delete branch path 2' }).click();
+  await expect(page.locator('.branch')).toHaveCount(0);
+  await expect(elements(page)).toHaveCount(3);
+});
+
+test('draws the side rails unbroken from rung to rung', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  for (let i = 0; i < 2; ++i) await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+  const boxes = await page.locator('.rung-body').evaluateAll(bodies => bodies.map(body => {
+    const { left, right, top, bottom } = body.getBoundingClientRect();
+    return { left, right, top, bottom };
+  }));
+  expect(boxes).toHaveLength(3);
+  for (const [index, box] of boxes.slice(1).entries()) {
+    expect(box.top).toBeCloseTo(boxes[index].bottom, 1);
+    expect([box.left, box.right]).toEqual([boxes[index].left, boxes[index].right]);
+  }
+  await page.screenshot({ path: test.info().outputPath('rails.png'), fullPage: true });
+});
+
+test('asks before leaving with changes that are not in a file', async ({ page }) => {
+  let asked = 0;
+  let leave = false;
+  page.on('dialog', async dialog => {
+    expect(dialog.type()).toBe('beforeunload');
+    ++asked;
+    await (leave ? dialog.accept() : dialog.dismiss());
+  });
+  const link = page.getByRole('link', { name: 'MakersDeck converter' });
+  const back = async () => { await expect(page).toHaveTitle(/MakersDeck/); await page.goto('./'); };
+  await page.goto('./');
+  // The untouched example is nobody's work.
+  await menu(page, 'Load example');
+  await link.click(); await back();
+  expect(asked).toBe(0);
+
+  await tab(page, 'Tags').click();
+  await page.getByLabel('Comment for Motor').fill('Conveyor');
+  await link.click();
+  await expect.poll(() => asked).toBe(1);
+  await expect(page).toHaveTitle('VEX PLC · Ladder editor');
+  // Leaving anyway keeps the draft, which still counts as unsaved.
+  leave = true;
+  await link.click(); await back();
+  expect(asked).toBe(2);
+  await tab(page, 'Tags').click();
+  await expect(page.getByLabel('Comment for Motor')).toHaveValue('Conveyor');
+  await page.getByLabel('Comment for Motor').click();
+  await link.click(); await back();
+  expect(asked).toBe(3);
+
+  await downloaded(page, 'Save');
+  await link.click(); await back();
+  expect(asked).toBe(3);
+});
+
+test('finds or creates a tag in one field', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  const tagNames = page.getByRole('textbox', { name: /^Name of/, includeHidden: true });
+  const options = page.getByRole('listbox', { name: 'Tags' }).getByRole('option');
+  await rungs(page).getByRole('button', { name: /^Coil, Motor/ }).click();
+
+  // A coil is only offered tags it can write.
+  await tagField(page).click();
+  await expect(options).toHaveText([/^Motor/]);
+  await tagField(page).fill('Start');
+  await expect(page.getByText('Start is an input, so a coil cannot use it.')).toBeVisible();
+  await expect(options).toHaveCount(0);
+
+  // Escape and leaving the field both drop a half-typed name.
+  await tagField(page).fill('Mot');
+  await expect(options).toHaveText([/^Motor/, 'New output “Mot”', 'New internal bit “Mot”']);
+  await page.screenshot({ path: test.info().outputPath('tag-picker.png') });
+  await tagField(page).press('Escape');
+  await expect(tagField(page)).toHaveValue('Motor');
+  await tagField(page).fill('Half');
+  await page.getByLabel('Program name').click();
+  await expect(tagField(page)).toHaveValue('Motor');
+  await expect(tagNames).toHaveCount(3);
+
+  // Arrow keys reach the other types, and one undo takes back the tag and its use.
+  await tagField(page).fill('Run');
+  await tagField(page).press('ArrowDown');
+  await tagField(page).press('Enter');
+  await expect(page.getByLabel('Type of Run')).toHaveValue('internal');
+  await expect(rungs(page).getByRole('button', { name: /^Coil, Run/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(tagNames).toHaveCount(3);
+  await expect(tagField(page)).toHaveValue('Motor');
+});
+
+test('switches between Ladder and Tags and marks the tab that needs fixing', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  const ladder = page.getByRole('tabpanel', { name: /^Ladder/ });
+  const tags = page.getByRole('tabpanel', { name: /^Tags/ });
+  await expect(ladder).toBeVisible();
+  await expect(tags).toBeHidden();
+  await expect(tab(page, 'Ladder')).toHaveAccessibleName('Ladder');
+  await expect(tab(page, 'Tags')).toHaveAccessibleName('Tags, 3 to set up');
+  await expect(page.locator('.tab-warning')).toHaveCount(1);
+
+  await tab(page, 'Ladder').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(page, 'Tags')).toBeFocused();
+  await expect(tab(page, 'Tags')).toHaveAttribute('aria-selected', 'true');
+  await expect(tags).toBeVisible();
+  await expect(ladder).toBeHidden();
+  await mapLatch(page);
+  await expect(tab(page, 'Tags')).toHaveAccessibleName('Tags');
+  await expect(page.locator('.tab-warning')).toHaveCount(0);
+
+  // A change on one tab can break the other, and Undo is there to fix it.
+  await page.getByRole('button', { name: 'Delete tag Stop' }).click();
+  await expect(tab(page, 'Ladder')).toHaveAccessibleName('Ladder, 1 problem to fix');
+  await page.screenshot({ path: test.info().outputPath('tabs.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.tab-warning')).toHaveCount(0);
+
+  // A newly opened program starts on its ladder.
+  await menu(page, 'New');
+  await expect(ladder).toBeVisible();
+});
+
+test('sets up a tag in a pop-up attached to its button', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await tab(page, 'Tags').click();
+  const start = page.getByRole('button', { name: /^Start: / });
+  const motor = page.getByRole('button', { name: /^Motor: / });
+  const popup = (tag: string) => page.getByRole('dialog', { name: `Set up ${tag}`, exact: true });
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await start.click();
+  await expect(popup('Start')).toBeVisible();
+  // It sits at the button and over the page, which does not move.
+  const [pill, box] = [(await start.boundingBox())!, (await popup('Start').boundingBox())!];
+  expect(Math.abs(box.x - pill.x)).toBeLessThan(2);
+  expect(Math.abs(box.y - pill.y - pill.height - 4)).toBeLessThan(2);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
+  await page.screenshot({ path: test.info().outputPath('setup-popup.png') });
+
+  // The keyboard goes straight from the button into the form, and Escape returns.
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Start device', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(popup('Start')).toBeHidden();
+  await expect(start).toBeFocused();
+
+  // Opening another closes the first. The longest form stays inside a short, narrow window.
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await motor.click();
+  await start.click();
+  await expect(popup('Motor')).toBeHidden();
+  await expect(popup('Start')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await motor.click();
+  await page.setViewportSize({ width: 375, height: 480 });
+  await page.getByLabel('Motor device', { exact: true }).selectOption('motor');
+  await expect(page.getByLabel('Motor stop mode')).toBeVisible();
+  await expect.poll(async () => {
+    const at = (await popup('Motor').boundingBox())!;
+    return at.x >= 0 && at.y >= 0 && at.x + at.width <= 375 && at.y + at.height <= 480;
+  }).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('setup-popup-mobile.png') });
+  await page.getByLabel('Motor port', { exact: true }).selectOption('1');
+  await expect(motor).toContainText('✓');
+  // A press elsewhere closes it.
+  await page.mouse.click(370, 2);
+  await expect(popup('Motor')).toBeHidden();
+});
+
+test('moves either end of a branch from the side panel', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await rungs(page).getByRole('button', { name: /open contact, Motor/ }).click();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const branch = page.locator('.branch');
+  const contact = (tag: string) => branch.getByRole('button', { name: new RegExp(`contact, ${tag}`) });
+  await expect(button('Extend left')).toBeDisabled();
+  await expect(button('Shrink from left')).toBeDisabled();
+  await expect(contact('Stop')).toHaveCount(0);
+  await page.getByRole('group', { name: 'Right end' }).getByRole('button', { name: 'Extend right' }).click();
+  await expect(contact('Stop')).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('branch-tools.png') });
+  // The trash can is on the branch's own line, and leaves what the branch goes around.
+  const trash = page.getByRole('button', { name: 'Delete branch path 2', exact: true });
+  const middle = async (item: Locator) => { const at = (await item.boundingBox())!; return at.y + at.height / 2; };
+  expect(Math.abs(await middle(trash) - await middle(contact('Motor').locator('svg')))).toBeLessThan(3);
+  await trash.click();
+  await expect(branch).toHaveCount(0);
+  await expect(elements(page)).toHaveCount(3);
+  await button('Undo').click();
+  await expect(contact('Stop')).toHaveCount(1);
+  await page.locator('.branch-path').first().click({ position: { x: 4, y: 4 } });
+  await expect(page.locator('.delete-here')).toHaveCount(0);
+  await button('Shrink from left').click();
+  await expect(contact('Start')).toHaveCount(0);
+  await button('Extend left').click();
+  await expect(contact('Start')).toHaveCount(1);
+  await button('Shrink from right').click();
+  await expect(contact('Stop')).toHaveCount(0);
+  await button('Add path').click();
+  await expect(page.getByRole('button', { name: 'Empty branch', exact: true })).toBeVisible();
+});
+
+test('shows the name prompt inside the box until the program is named', async ({ page }) => {
+  await page.goto('./');
+  const name = page.getByRole('textbox', { name: 'Program name' });
+  await expect(name).toHaveValue('');
+  await expect(name).toHaveAttribute('placeholder', 'Program name');
+  await page.screenshot({ path: test.info().outputPath('unnamed.png') });
+  expect(await downloaded(page, 'Save')).toMatch(/Untitled_program\.vex-ladder\.json$/);
+  await name.fill('Sorter'); await name.press('Enter');
+  expect(await downloaded(page, 'Save')).toMatch(/Sorter\.vex-ladder\.json$/);
+  await name.fill(''); await name.press('Enter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await downloaded(page, 'Save')).toMatch(/Untitled_program\.vex-ladder\.json$/);
+});
+
+test('deletes only the branch line whose trash can is pressed', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await rungs(page).getByRole('button', { name: /open contact, Motor/ }).click();
+  await page.getByRole('button', { name: 'Add path', exact: true }).click();
+  const empty = page.getByRole('button', { name: 'Empty branch', exact: true });
+  const motor = page.locator('.branch').getByRole('button', { name: /contact, Motor/ });
+  // Resizing selects the whole branch, so every line below the first can be deleted.
+  const wholeBranch = () => page.getByRole('button', { name: 'Extend right', exact: true }).click();
+  await wholeBranch();
+  await expect(page.locator('.branch')).toHaveClass(/is-selected/);
+  await expect(page.locator('.delete-here')).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('trash-lines.png') });
+  await page.getByRole('button', { name: 'Delete branch path 3', exact: true }).click();
+  await expect(empty).toHaveCount(0);
+  await expect(motor).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(empty).toHaveCount(1);
+  await page.getByRole('button', { name: 'Delete branch path 2', exact: true }).click();
+  await expect(motor).toHaveCount(0);
+  await expect(empty).toHaveCount(1);
+});

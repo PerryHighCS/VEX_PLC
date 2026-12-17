@@ -1,6 +1,6 @@
 # MakersDeck → VEX PLC: hardware-first MVP plan
 
-> **Scope update, 2026-12-17.** The project now includes a browser ladder editor, which will become the main page. The [ladder editor plan](docs/ladder-editor-plan.md) holds its decisions and progress. This document still describes the MakersDeck converter, the Brain application, and the boundaries both share. Where it says programs read the previous scan, that applies to IR v1 from MakersDeck. Editor programs use [IR v2](docs/ir-v2.md), which runs rungs in order.
+> **Scope update, 2026-12-17.** The project now includes a browser ladder editor, which is the main page; the converter is at `makersdeck/`. The [ladder editor plan](docs/ladder-editor-plan.md) holds its decisions and progress. This document still describes the MakersDeck converter, the Brain application, and the boundaries both share. Where it says programs read the previous scan, that applies to IR v1 from MakersDeck. Editor programs use [IR v2](docs/ir-v2.md), which runs rungs in order.
 
 Status: converter, portable Boolean interpreter, and production IR JSON loader are implemented and tested on desktop; VEX adapter/controller integration compiles with the official SDK; physical acceptance is next. See `README.md` for implemented behavior and remaining milestones.
 
@@ -24,6 +24,8 @@ web/
     compiler/         # MakersDeck and ladder project compilers
     ir/               # Versioned types and independent IR validator
     hardware/         # Binding types and supported device/port validation
+    editor/           # Ladder editor UI, edits, undo, and browser draft
+    third_party/      # Adapted open-source editing code, with its license
     project/          # Ladder project types, Open validation, and Save
     packaging/        # V5 binary slot layout, compression, and file saving
     transfer/         # Web Serial upload and slot reading

@@ -1,40 +1,57 @@
 import { useState } from 'react';
-import type { Program } from '../ir/types';
+import type { AnyProgram } from '../ir/types';
 import { buildV5Binary, uploadV5 } from '../transfer/v5';
 import type { ZerobaseSlotNumber } from '@v5x/serial';
 
 import { save } from '../packaging/save';
 
-export default function ProgramDownload({ program }: { program: Program }) {
-  const [error, setError] = useState('');
+const DownloadIcon = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4V15M7 10L12 15L17 10M5 20H19" /></svg>;
+
+export default function ProgramDownload({ program, project }: {
+  /** Null keeps the controls visible but disabled. */
+  program: AnyProgram | null;
+  /** The editable ladder project to store beside the program. */
+  project?: string;
+}) {
+  const [failure, setFailure] = useState<{ message: string; content: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState<{ message: string; percent?: number } | null>(null);
+  const [packaging, setPackaging] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<{ message: string; percent?: number; content?: string } | null>(null);
   const [slot, setSlot] = useState<ZerobaseSlotNumber | null>(null);
   const serialAvailable = window.isSecureContext && 'serial' in navigator;
-  const name = program.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'program';
-  const json = `${JSON.stringify(program, null, 2)}\n`;
+  const name = (program?.name ?? '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'program';
+  const json = program ? `${JSON.stringify(program, null, 2)}\n` : null;
+  // Results describe the exact program they were for, so any later change hides them,
+  // including a change made while the transfer was still running.
+  const content = `${json}\n${project ?? ''}`;
+  const error = failure?.content === content ? failure.message : '';
+  const setError = (message: string) => setFailure(message ? { message, content } : null);
+  const shownStatus = uploadStatus && (uploadStatus.content === undefined || uploadStatus.content === content) ? uploadStatus : null;
 
   async function downloadBinary() {
+    if (!json) return;
     setError('');
     setBusy(true);
+    setPackaging(true);
     try {
-      const binary = await buildV5Binary(json);
+      const binary = await buildV5Binary(json, project);
       save(new Blob([binary], { type: 'application/octet-stream' }), `${name}.bin`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The VEX download failed. Try again.');
     } finally {
       setBusy(false);
+      setPackaging(false);
     }
   }
 
   async function upload() {
-    if (slot === null || busy) return;
+    if (slot === null || busy || !json) return;
     setError('');
     setUploadStatus({ message: 'Choose a VEX device…' });
     setBusy(true);
     try {
-      const uploaded = await uploadV5(navigator.serial, slot, name, json, (message, percent) => setUploadStatus({ message, percent }));
-      setUploadStatus(uploaded ? { message: `Uploaded to slot ${slot + 1}. Start it on the Brain.`, percent: 100 } : null);
+      const uploaded = await uploadV5(navigator.serial, slot, name, json, (message, percent) => setUploadStatus({ message, percent }), project);
+      setUploadStatus(uploaded ? { message: `Uploaded to slot ${slot + 1}. Start it on the Brain.`, percent: 100, content } : null);
     } catch (cause) {
       setUploadStatus(null);
       const detail = cause instanceof Error ? cause.message : 'Unknown transfer error.';
@@ -45,6 +62,7 @@ export default function ProgramDownload({ program }: { program: Program }) {
   }
 
   function downloadJson() {
+    if (!json) return;
     setError('');
     try {
       save(new Blob([json], { type: 'application/json' }), `${name}.vex-plc.json`);
@@ -54,8 +72,6 @@ export default function ProgramDownload({ program }: { program: Program }) {
   }
 
   return <div className="program-download">
-    <button onClick={downloadBinary} disabled={busy}>{busy ? 'Packaging VEX binary…' : 'Download VEX binary'}</button>
-    <button onClick={downloadJson} disabled={busy} aria-label="Download VEX PLC program">Download JSON</button>
     {serialAvailable ? <>
       <label htmlFor="upload-slot">Brain slot (replaces its program)</label>
       <select id="upload-slot" disabled={busy} value={slot ?? ''} onChange={event => {
@@ -65,12 +81,17 @@ export default function ProgramDownload({ program }: { program: Program }) {
         <option value="">Choose a slot</option>
         {Array.from({ length: 8 }, (_, index) => <option key={index} value={index}>Slot {index + 1}</option>)}
       </select>
-      <button onClick={upload} disabled={busy || slot === null}>Upload to VEX</button>
+      <button onClick={upload} disabled={busy || slot === null || !json}>Upload to VEX</button>
     </> : <p>Use Chrome or Edge to upload over USB.</p>}
-    {uploadStatus && <div className="upload-progress">
-      <progress aria-label="VEX upload" aria-valuetext={uploadStatus.message} max={100} value={uploadStatus.percent} />
-      <span role="status">{uploadStatus.message}</span>
+    {shownStatus && <div className="upload-progress">
+      <progress aria-label="VEX upload" aria-valuetext={shownStatus.message} max={100} value={shownStatus.percent} />
+      <span role="status">{shownStatus.message}</span>
     </div>}
     {error && <p role="alert" className="error">{error}</p>}
+    <div className="download-files">
+      <button type="button" className="secondary" aria-describedby="binary-use" onClick={downloadBinary} disabled={busy || !json}><DownloadIcon />{packaging ? 'Packaging VEX binary…' : 'Download VEX binary'}</button>
+      <p id="binary-use" className="note">For manual upload to a VEX Brain</p>
+      {project === undefined && <button type="button" className="secondary" onClick={downloadJson} disabled={busy || !json} aria-label="Download VEX PLC program"><DownloadIcon />Download JSON</button>}
+    </div>
   </div>;
 }

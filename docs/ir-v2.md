@@ -1,6 +1,6 @@
 # Intermediate representation (IR) v2
 
-Status: emitted by the TypeScript ladder compiler (`web/src/compiler/ladder.ts`) and run by the portable C++ loader and interpreter. The editor that will use it is not built yet, and nothing here has been accepted on a physical Brain.
+Status: emitted by the TypeScript ladder compiler (`web/src/compiler/ladder.ts`) and run by the portable C++ loader and interpreter. The [ladder editor](project-format.md) produces it. Ordered scans have not been accepted on a physical Brain.
 
 The ladder editor uses v2. MakersDeck programs stay on [v1](ir-v1.md), with unchanged behavior. One Brain application runs both. Everything in the v1 document applies to v2 except the differences below.
 

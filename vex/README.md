@@ -100,7 +100,7 @@ The wrapper copies the linked binary into `web/public/vex/plc-template.bin`. Vit
 
 ## Upload from Chrome or Edge
 
-Open the converter over HTTPS or localhost and finish mapping its inputs and outputs. Select the Brain slot you want to write, then click **Upload to VEX**. Select the Brain's system serial port for a direct USB connection, or select the USB-connected V5 Controller while it is linked to the powered Brain over VEXnet. Close other VEX tools that have the serial port open.
+The ladder editor and the MakersDeck converter upload the same way. Open either page over HTTPS or localhost and finish mapping its inputs and outputs. Select the Brain slot you want to write, then click **Upload to VEX**. Select the Brain's system serial port for a direct USB connection, or select the USB-connected V5 Controller while it is linked to the powered Brain over VEXnet. Close other VEX tools that have the serial port open.
 
 The page packages the same binary offered by **Download VEX binary**, then gzips it for the serial transfer when that reduces its size. The downloaded file remains a raw binary. It uses the pinned MIT-licensed [@v5x/serial](https://docs.v5x.dev/serial/overview) library to write the slot metadata and binary, and to switch the linked Controller to its download channel. Wait for the upload to finish, then start the selected slot on the Brain. The selected slot's existing program is replaced. Start and stop remain on the Brain.
 
@@ -109,5 +109,7 @@ The browser picker and packaging workflows are covered by desktop tests. Complet
 ### Recover a program from a Brain slot
 
 Open **Download from Brain** below the converter workflow in Chrome or Edge, choose the slot, and select the Brain or its linked Controller. The page reads the slot binary and saves the embedded PLC JSON. This works with binaries made from the web packaging template. Earlier bench-only builds and unrelated VEX programs do not contain that package format. Stop any running program before reading a slot. The recovered JSON includes the compiled logic and hardware settings. Open it with the converter’s **Program JSON file** control to edit the hardware mappings and upload again. The original MakersDeck diagram is not stored in the slot.
+
+Programs uploaded from the ladder editor carry their diagram. Use **Download from Brain** on the editor page to get it back.
 
 Browser uploads use the built-in VEXos code-file icon (`USER999x.bmp`). The custom PLC brain badge appears on the running application screen and in the converter.

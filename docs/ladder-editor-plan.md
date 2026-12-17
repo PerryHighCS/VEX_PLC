@@ -1,6 +1,6 @@
 # Ladder editor plan
 
-Status: approved 2026-12-17. Phase 1 is in progress: the formats, compiler, runtime, and LED output are done; the editor interface has not started. See [IR v2](ir-v2.md) and the [project format](project-format.md) for the contracts.
+Status: approved 2026-12-17. Phase 1 is built and passes desktop tests; its Brain checks are still open. See [IR v2](ir-v2.md) and the [project format](project-format.md) for the contracts.
 
 ## Goal
 
@@ -114,13 +114,13 @@ See [Development container and USB](#development-container-and-usb).
 
 - [x] Update `DESIGN.md`, `AGENTS.md`, and the IR documentation for the new scope and scan order.
 - [x] Define the project format and IR v2, and add v2 scan behavior to the C++ loader and interpreter.
-- [ ] Build the basic editor: contacts, coils, branches, internal bits, tags, comments, and undo/redo.
+- [x] Build the basic editor: contacts, coils, branches, internal bits, tags, comments, and undo/redo.
 - [x] Add the `led` output to hardware mapping, the IR, the loader, and the VEX adapter. Correct the LED descriptions in the IR and hardware acceptance documents.
-- [ ] Add autosave, Save, and Open.
-- [ ] Upload the program with its project, and load it back from a slot. The slot layout and packaging are done; the page does not use them yet.
-- [ ] Move MakersDeck to its own page with its tests intact.
+- [x] Add autosave, Save, and Open.
+- [x] Upload the program with its project, and load it back from a slot. Tested on the desktop through the packaged binary, not over USB.
+- [x] Move MakersDeck to its own page with its tests intact.
 - [x] Rebuild the Brain binary.
-- [ ] On hardware, check the latch sequence, rung order, LED on/off/fault behavior, and an upload/load round trip.
+- [ ] On hardware, check the latch sequence, rung order, LED fault behavior, and an upload/load round trip. LED on/off works, with a brief flash on at program start (2026-12-17).
 
 ### 2. Latches, edges, and reversible motors
 
@@ -175,6 +175,9 @@ These were not discussed individually and can be changed during review.
 - **Resource limits:** numeric state and the new instructions need memory and scan-time checks on the Brain.
 
 ## Future work
+
+- **LED startup flash:** try setting the port value before configuring it as an output, then check on a Brain.
+- **Slot management:** extend the editor's Brain panel beyond uploading to and opening from a slot.
 
 1. **Live view:** highlight powered rungs and show timer, counter, and sensor values while the program runs on the Brain. This needs a serial protocol in the Brain application and testing over direct USB and a linked Controller. Stable element IDs and the interpreter's read-only state inspection are the groundwork.
 2. **Browser simulation:** compile the same C++ interpreter to WebAssembly so students can toggle inputs without a Brain.

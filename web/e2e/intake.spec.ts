@@ -12,7 +12,7 @@ test('loads the production page under the Pages subpath and imports an export', 
   page.on('response', response => {
     if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
   });
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   await expect(page).toHaveTitle('VEX PLC · MakersDeck converter');
   await expect(page.locator('.workflow-cards section.panel')).toHaveCount(1);
   await expect(page.getByLabel('Program JSON file')).toBeVisible();
@@ -43,7 +43,7 @@ test('loads the production page under the Pages subpath and imports an export', 
 });
 
 test('shows errors and recovers with a valid program', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   const input = page.getByLabel('Program JSON file');
   await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
@@ -65,7 +65,7 @@ test('shows errors and recovers with a valid program', async ({ page }) => {
 
 test('example is keyboard accessible on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('Program JSON file')).toBeFocused();
   await page.keyboard.press('Tab');
@@ -82,7 +82,7 @@ test('example is keyboard accessible on a narrow screen', async ({ page }) => {
 
 
 test('assigns motors and LEDs, catches shared ports, and resets on import', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   await page.getByRole('button', { name: 'Load motor-latch example' }).click();
   const hardware = page.getByRole('region', { name: 'Assign inputs & outputs' });
   await expect(hardware.getByRole('group')).toHaveCount(3);
@@ -223,7 +223,7 @@ test('requires a slot and handles a dismissed VEX port picker', async ({ page })
       },
     });
   });
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   await page.getByRole('button', { name: 'Load motor-latch example' }).click();
   await page.getByLabel('I0 port', { exact: true }).selectOption('A');
   await page.getByLabel('I1 port', { exact: true }).selectOption('B');
@@ -246,7 +246,7 @@ test('requires a slot and handles a dismissed VEX port picker', async ({ page })
 
 test('reopens recovered PLC JSON with its saved hardware settings', async ({ page }) => {
   const fixture = fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url));
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   await page.getByLabel('Program JSON file').setInputFiles(fixture);
   await expect(page.getByRole('heading', { name: 'synthetic-controller-latch' })).toBeVisible();
   await expect(page.getByLabel('I0 port', { exact: true })).toHaveValue('A');
@@ -264,7 +264,7 @@ test('reopens recovered PLC JSON with its saved hardware settings', async ({ pag
 });
 
 test('offers VEX LEDs separately from digital outputs', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./makersdeck/');
   await page.getByRole('button', { name: 'Load motor-latch example' }).click();
   await page.getByLabel('I0 port', { exact: true }).selectOption('A');
   await page.getByLabel('I1 port', { exact: true }).selectOption('B');

@@ -1,0 +1,256 @@
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import type { Element, Leaf, LeafType, Project } from '../project/types';
+import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
+import ConfirmDialog from './ConfirmDialog';
+import { dropSlotAt, rungSlotAt, stretchBy } from './drag';
+import { dropRung, remove, shiftRung, type Edit, type Selection, type Side } from './edit';
+
+export const leafNames: Record<LeafType, string> = {
+  no: 'Normally open contact', nc: 'Normally closed contact', coil: 'Coil',
+};
+export function LeafSymbol({ type }: { type: LeafType }) {
+  return <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">
+    {type === 'coil' ? <path d="M0 16H21M43 16H64M27 4C19 11 19 21 27 28M37 4C45 11 45 21 37 28" /> :
+      <path d="M0 16H24M40 16H64M24 4V28M40 4V28" />}
+    {type === 'nc' && <path d="M20 28L44 4" />}
+  </svg>;
+}
+
+const keyOf = (sel: LadderSel) => `${sel.rung}/${sel.trail.join('.')}`;
+const hasCoil = (element: Element): boolean =>
+  isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : element.type === 'coil';
+
+type Drag = { kind: 'element'; from: LadderSel; x: number; y: number; moved: boolean } |
+  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean } |
+  { kind: 'rung'; from: number; x: number; y: number; moved: boolean };
+
+const icons = {
+  up: 'M12 19V5M6 11L12 5L18 11', down: 'M12 5V19M6 13L12 19L18 13',
+  remove: 'M5 7H19M10 7V4H14V7M7 7L8 20H16L17 7M10.5 11V16M13.5 11V16',
+};
+/** The red trash can on the selected element or branch path, or on each path of the selected branch. */
+function DeleteHere({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button type="button" className="delete-here" aria-label={label} title={label}
+    onClick={event => { event.stopPropagation(); onClick(); }}>
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d={icons.remove} /></svg>
+  </button>;
+}
+function RungTool({ icon, label, disabled, focusable, onClick }: {
+  icon: keyof typeof icons; label: string; disabled?: boolean; focusable: boolean; onClick: () => void;
+}) {
+  return <button type="button" className="rung-tool" aria-label={label} title={label} disabled={disabled} tabIndex={focusable ? 0 : -1} onClick={onClick}>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={icons[icon]} /></svg>
+  </button>;
+}
+
+export default function LadderCanvas({ project, sel, problems, onSelect, onMove, onResize, onEdit, onChange }: {
+  project: Project;
+  sel: Selection;
+  problems: ReadonlyMap<number, string[]>;
+  onSelect: (sel: LadderSel) => void;
+  onMove: (from: LadderSel, slot: DropSlot) => void;
+  onResize: (branch: LadderSel, side: Side, by: number) => void;
+  onEdit: () => void;
+  onChange: (change: (project: Project) => Edit) => void;
+}) {
+  const root = useRef<HTMLOListElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const suppressClick = useRef(false);
+  const refocus = useRef(false);
+  const [drop, setDrop] = useState<DropSlot | null>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
+  const [rungDrop, setRungDrop] = useState<number | null>(null);
+  const [pull, setPull] = useState<{ side: Side; dx: number } | null>(null);
+  const selected = sel ? keyOf(sel) : '';
+  const branchTrail = sel && branchOf(project.rungs, sel);
+  const activeBranch = sel && branchTrail ? keyOf({ rung: sel.rung, trail: branchTrail }) : '';
+
+  // One tab stop for the drawing; arrow keys move within it.
+  useEffect(() => {
+    const stops = [...root.current!.querySelectorAll<HTMLElement>('[data-stop]')];
+    const current = stops.find(stop => stop.dataset.stop === selected) ??
+      stops.find(stop => stop.dataset.stop === `${sel?.rung ?? 0}/`) ?? stops[0];
+    for (const stop of stops) stop.tabIndex = stop === current ? 0 : -1;
+    if (refocus.current) { refocus.current = false; current?.focus(); }
+  }, [project, selected, sel]);
+
+  function removeAt(at: LadderSel) {
+    refocus.current = true;
+    onChange(current => remove(current, at));
+  }
+  /** Ask first when a rung has something on it. */
+  function removeRung(index: number) {
+    const { comment, elements } = project.rungs[index];
+    if (comment || elements.length) setDeleting(index);
+    else removeAt({ rung: index, trail: [] });
+  }
+  function choose(trail: LadderSel) {
+    if (!suppressClick.current) onSelect(trail);
+  }
+  function stopAt(stop: HTMLElement): LadderSel {
+    const [rung, trail] = stop.dataset.stop!.split('/');
+    return { rung: Number(rung), trail: trail ? trail.split('.').map(Number) : [] };
+  }
+  const selectStop = (stop: HTMLElement) => onSelect(stopAt(stop));
+  function onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const stops = [...root.current!.querySelectorAll<HTMLElement>('[data-stop]')];
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    const rungs = stops.filter(stop => stop.dataset.stop!.endsWith('/'));
+    const rung = Number(stops[at].dataset.stop!.split('/')[0]);
+    let next: HTMLElement | undefined;
+    switch (event.key) {
+      case 'ArrowRight': next = stops[at + 1]; break;
+      case 'ArrowLeft': next = stops[at - 1]; break;
+      case 'ArrowDown': next = rungs[rung + 1]; break;
+      case 'ArrowUp': next = rungs[Math.max(0, stops[at] === rungs[rung] ? rung - 1 : rung)]; break;
+      case 'Delete': case 'Backspace': {
+        event.preventDefault();
+        const target = stopAt(stops[at]);
+        if (target.trail.length) removeAt(target); else removeRung(target.rung);
+        return;
+      }
+      case 'Enter':
+        event.preventDefault(); selectStop(stops[at]); onEdit(); return;
+      default: return;
+    }
+    event.preventDefault();
+    if (next) {
+      next.focus();
+      selectStop(next);
+    }
+  }
+
+  function begin(event: PointerEvent<HTMLElement>, next: Drag) {
+    if (event.button !== 0) return;
+    drag.current = next;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function onPointerMove(event: PointerEvent<HTMLElement>) {
+    const active = drag.current;
+    if (!active) return;
+    const distance = active.kind === 'branch' ? Math.abs(event.clientX - active.x) : Math.hypot(event.clientX - active.x, event.clientY - active.y);
+    if (!active.moved && distance < 6) return;
+    active.moved = true;
+    if (active.kind === 'element') setDrop(dropSlotAt(event.clientX, event.clientY));
+    else if (active.kind === 'rung') setRungDrop(rungSlotAt(root.current!, event.clientY));
+    else setPull({ side: active.side, dx: event.clientX - active.x });
+  }
+  function end(event: PointerEvent<HTMLElement>) {
+    const active = drag.current;
+    drag.current = null;
+    setDrop(null);
+    setRungDrop(null);
+    setPull(null);
+    if (!active?.moved || event.type === 'pointercancel') return;
+    // The click that ends a drag must not change the selection.
+    suppressClick.current = true;
+    setTimeout(() => { suppressClick.current = false; }, 0);
+    if (active.kind === 'element') {
+      const slot = dropSlotAt(event.clientX, event.clientY);
+      if (slot) onMove(active.from, slot);
+      return;
+    }
+    if (active.kind === 'rung') {
+      const slot = rungSlotAt(root.current!, event.clientY);
+      onChange(current => dropRung(current, active.from, slot));
+      return;
+    }
+    const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(active.branch)}"]`);
+    const by = element ? stretchBy(element, active.side, event.clientX) : 0;
+    if (by) onResize(active.branch, active.side, by);
+  }
+  const dragging = { onPointerMove, onPointerUp: end, onPointerCancel: end };
+
+  function drawLeaf(leaf: Leaf, at: LadderSel) {
+    const key = keyOf(at);
+    const trouble = problems.get(leaf.id);
+    const comment = project.tags.find(tag => tag.name === leaf.tag)?.comment;
+    return <span className="leaf-cell" data-cell={key}><button type="button" className={`leaf${trouble ? ' has-problem' : ''}`} data-stop={key}
+      aria-pressed={key === selected} title={[leaf.tag, comment, ...(trouble ?? [])].filter(Boolean).join('\n')}
+      aria-label={`${leafNames[leaf.type]}, ${leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}`}
+      onClick={event => { event.stopPropagation(); choose(at); }} onDoubleClick={onEdit}
+      onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })} {...dragging}>
+      <span className="leaf-tag">{leaf.tag || '?'}</span>
+      <LeafSymbol type={leaf.type} />
+    </button>
+    {key === selected && <DeleteHere label="Delete selected element" onClick={() => removeAt(at)} />}</span>;
+  }
+  function drawBranch(paths: Element[][], at: LadderSel) {
+    const key = keyOf(at);
+    const handle = (side: Side) => <span className={`branch-handle ${side}`} aria-hidden="true" title="Drag to resize the branch"
+      style={pull?.side === side ? { transform: `translateX(${pull.dx}px)` } : undefined}
+      onClick={event => event.stopPropagation()}
+      onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'branch', branch: at, side, x: event.clientX, moved: false }); }} {...dragging} />;
+    return <div className={`branch${key === selected ? ' is-selected' : ''}`} data-cell={key}>
+      {key === activeBranch && <>{handle('left')}{handle('right')}</>}
+      {paths.map((path, index) => {
+        const trail = { rung: at.rung, trail: [...at.trail, index] };
+        const pathKey = keyOf(trail);
+        return <div key={index} className={`branch-path${pathKey === selected ? ' is-selected' : ''}`}
+          onClick={event => { event.stopPropagation(); choose(trail); }}>
+          {drawSeries(path, trail, path.length ? null :
+            <button type="button" className="empty-path" data-stop={pathKey} aria-pressed={pathKey === selected}
+              onClick={event => { event.stopPropagation(); choose(trail); }}>Empty branch</button>)}
+          {/* Each trash can deletes only the line it is on. The first is what the branch goes around, so it has one only when empty. */}
+          {(pathKey === selected || key === selected) && (index > 0 || !path.length) &&
+            <DeleteHere label={`Delete branch path ${index + 1}`} onClick={() => removeAt(trail)} />}
+        </div>;
+      })}
+    </div>;
+  }
+  /** Coils, and branches that end in coils, sit against the right rail. */
+  function drawSeries(series: Element[], home: LadderSel, empty: ReactNode = null) {
+    const marker = (index: number) => drop && drop.index === index && drop.rung === home.rung &&
+      drop.home.join('.') === home.trail.join('.') && <span className="drop-marker" />;
+    const coil = series.findIndex(hasCoil);
+    return <div className="series" data-series={keyOf(home)}>
+      <span className="wire" />
+      {empty}
+      {series.map((element, index) => {
+        const at = { rung: home.rung, trail: [...home.trail, index] };
+        return <Fragment key={isBranch(element) ? `b${index}` : element.id}>
+          {index === coil && <span className="wire grow" />}
+          {marker(index)}
+          {isBranch(element) ? drawBranch(element.paths, at) : drawLeaf(element, at)}
+        </Fragment>;
+      })}
+      {marker(series.length)}
+      <span className={`wire${coil < 0 ? ' grow' : ''}`} />
+    </div>;
+  }
+
+  return <><ol className="ladder" ref={root} onKeyDown={onKeyDown} aria-label="Ladder rungs">
+    {project.rungs.map((rung, index) => {
+      const at = { rung: index, trail: [] };
+      const trouble = problems.get(rung.id);
+      const last = project.rungs.length - 1;
+      const tool = { focusable: (sel?.rung ?? 0) === index };
+      // A tool that disables or removes itself hands focus to the rung it acted on.
+      const act = (change: (project: Project) => Edit, leaves = false) => { refocus.current = leaves; onChange(change); };
+      return <li key={rung.id} className={`rung${sel?.rung === index ? ' is-current' : ''}${rungDrop === index ? ' drop-above' : ''}${index === last && rungDrop === last + 1 ? ' drop-below' : ''}`}>
+        <span className="rung-handle" aria-hidden="true" title="Drag to move this rung"
+          onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'rung', from: index, x: event.clientX, y: event.clientY, moved: false }); }} {...dragging}>
+          <svg viewBox="0 0 12 24" width="12" height="24"><path d="M3 5h.01M9 5h.01M3 12h.01M9 12h.01M3 19h.01M9 19h.01" /></svg></span>
+        <div className="rung-tools" role="group" aria-label={`Rung ${index + 1} actions`}>
+          <RungTool {...tool} icon="up" label={`Move rung ${index + 1} up`} disabled={index === 0} onClick={() => act(current => shiftRung(current, index, -1), index === 1)} />
+          <RungTool {...tool} icon="remove" label={`Delete rung ${index + 1}`} onClick={() => removeRung(index)} />
+          <RungTool {...tool} icon="down" label={`Move rung ${index + 1} down`} disabled={index === last} onClick={() => act(current => shiftRung(current, index, 1), index === last - 1)} />
+        </div>
+        <button type="button" className={`rung-number${trouble ? ' has-problem' : ''}`} data-stop={keyOf(at)} aria-pressed={keyOf(at) === selected}
+          aria-label={`Rung ${index + 1}${rung.comment ? `, ${rung.comment}` : ''}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}`}
+          title={trouble?.join('\n')} onClick={() => choose(at)}>{index + 1}</button>
+        <div className="rung-body">
+          {rung.comment && <p className="rung-comment">{rung.comment}</p>}
+          <div className="rung-line" onClick={() => choose(at)}>{drawSeries(rung.elements, at)}</div>
+        </div>
+      </li>;
+    })}
+  </ol>
+  <ConfirmDialog open={deleting !== null} title={`Delete rung ${(deleting ?? 0) + 1}?`} confirm="Delete rung"
+    onCancel={() => setDeleting(null)} onConfirm={() => {
+      setDeleting(null);
+      removeAt({ rung: deleting!, trail: [] });
+    }}>Everything on this rung will be removed.</ConfirmDialog></>;
+}

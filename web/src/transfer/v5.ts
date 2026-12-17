@@ -1,15 +1,15 @@
 import { readSlotBinary } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
-import { extractV5Program, packageV5 } from '../packaging/v5';
+import { extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
 
 const brainFilter = { usbVendorId: 10376, usbProductId: 1281 };
 const controllerFilter = { usbVendorId: 10376, usbProductId: 1283 };
 
-export async function buildV5Binary(json: string): Promise<ArrayBuffer> {
+export async function buildV5Binary(json: string, project?: string): Promise<ArrayBuffer> {
   const response = await fetch(`${import.meta.env.BASE_URL}vex/plc-template.bin`);
   if (!response.ok) throw new Error('The VEX application template could not be loaded.');
-  return packageV5(await response.arrayBuffer(), json);
+  return packageV5(await response.arrayBuffer(), json, project);
 }
 
 let transferActive = false;
@@ -103,10 +103,11 @@ export async function uploadV5(
   name: string,
   json: string,
   progress: (message: string, percent?: number) => void,
+  project?: string,
 ): Promise<boolean> {
   const transferred = await withV5(serial, progress, async (connection, route) => {
     progress(`Preparing program ${route}…`);
-    const binary = await compressV5Binary(await buildV5Binary(json));
+    const binary = await compressV5Binary(await buildV5Binary(json, project));
     const config = new ProgramIniConfig();
     config.baseName = `slot_${slot + 1}`;
     config.program.slot = slot;
@@ -131,7 +132,7 @@ export async function readV5(
   serial: Serial,
   slot: ZerobaseSlotNumber,
   progress: (message: string) => void,
-): Promise<string | null> {
+): Promise<SlotPayload | null> {
   return withV5(serial, progress, async (connection, route) => {
     progress(`Reading slot ${slot + 1} ${route}…`);
     let binary = await readSlotBinary(connection, slot + 1, (current, total) => {
@@ -157,6 +158,6 @@ export async function readV5(
       }
       binary = expanded.subarray(0, size);
     }
-    return extractV5Program(binary);
+    return extractV5Payload(binary);
   });
 }

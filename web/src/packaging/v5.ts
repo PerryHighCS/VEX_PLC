@@ -27,7 +27,8 @@ function findPayloadSlot(bytes: Uint8Array): Slot {
 }
 
 /** The compiled program and, when the slot came from the ladder editor, its project. */
-export function extractV5Payload(bytes: Uint8Array): { program: string; project: string | null } {
+export interface SlotPayload { program: string; project: string | null }
+export function extractV5Payload(bytes: Uint8Array): SlotPayload {
   const { data, programSize, projectSize } = findPayloadSlot(bytes);
   const decode = (start: number, size: number) =>
     new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(start, start + size));

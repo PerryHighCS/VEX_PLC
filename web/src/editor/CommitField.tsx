@@ -1,0 +1,34 @@
+import { useId, useState } from 'react';
+
+/** A text field applied on Enter or when leaving it, so half-typed names never reach the program. */
+export default function CommitField({ label, hideLabel = false, placeholder, value, onCommit }: {
+  label: string;
+  hideLabel?: boolean;
+  placeholder?: string;
+  value: string;
+  /** Apply the trimmed text, or return why it cannot be used. */
+  onCommit: (value: string) => string | null;
+}) {
+  const id = useId();
+  const [seen, setSeen] = useState(value);
+  const [draft, setDraft] = useState(value);
+  const [error, setError] = useState('');
+  if (seen !== value) { setSeen(value); setDraft(value); setError(''); }
+  function commit() {
+    const text = draft.trim();
+    const problem = text === value ? null : onCommit(text);
+    setError(problem ?? '');
+    if (!problem) setDraft(text);
+  }
+  return <div className="commit-field">
+    {!hideLabel && <label htmlFor={id}>{label}</label>}
+    <input id={id} value={draft} placeholder={placeholder} aria-label={hideLabel ? label : undefined} aria-invalid={Boolean(error)}
+      aria-describedby={error ? `${id}-error` : undefined} autoComplete="off" spellCheck={false}
+      onChange={event => setDraft(event.target.value)} onBlur={commit}
+      onKeyDown={event => {
+        if (event.key === 'Enter') commit();
+        if (event.key === 'Escape') { setDraft(value); setError(''); }
+      }} />
+    {error && <p id={`${id}-error`} role="alert" className="field-error">{error}</p>}
+  </div>;
+}

@@ -1,8 +1,17 @@
 # VEX PLC
 
-A browser ladder editor is in development; its [plan](docs/ladder-editor-plan.md) lists what is done. The page today converts MakersDeck programs.
+An educational PLC for the VEX V5 Brain. Students draw ladder logic in the browser, choose ports, and upload over USB without recompiling the Brain application. A second page converts MakersDeck ladder exports.
 
-A hardware-first educational PLC project: convert MakersDeck ladder exports in a static browser application, then run the generated program on a VEX V5 Brain without recompiling its application.
+## Ladder editor
+
+1. Add contacts, coils, and branches from the toolbar. New elements go next to the selected one.
+2. Give each element a tag: an input, an output, or an internal bit. The **Tag** field finds an existing tag or creates the name you type.
+3. Fix anything listed under the ladder. On the **Tags** tab, open **Set up** on each input and output and choose its device and port. A checkmark shows it is ready. A warning icon on the **Ladder** or **Tags** tab means something there still needs fixing.
+4. Select **Upload to Brain** in the program menu (☰), pick a slot, and select **Upload to VEX**. This needs Chrome or Edge.
+
+Rungs run top to bottom, and later rungs see new values in the same scan. Drag elements to move them, drag the dots on a branch to resize it, and drag the handle at the left of a rung to reorder it. Buttons do the same for rungs and branches. From the keyboard, arrow keys move through the ladder, Enter edits, Delete removes (asking first for a rung with anything on it), and Ctrl+Z undoes.
+
+The browser keeps one draft automatically, and asks before you leave with changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. The [plan](docs/ladder-editor-plan.md) lists what comes next: set/reset, edges, timers, counters, and sensors.
 
 ## Current status
 
@@ -13,9 +22,9 @@ The converter and Brain application are implemented; physical VEX acceptance rem
 - V5 device adapter and embedded motor-latch bench build. An optional SD build reads a program from the card. See [VEX setup](vex/README.md).
 - Vitest, Playwright, CI, and a manually triggered GitHub Pages deployment workflow.
 - Versioned intermediate representation (IR) v1 export with validated hardware bindings and source node references.
-- Ladder editor groundwork, not yet visible on the page: a [project format](docs/project-format.md), its compiler, and [IR v2](docs/ir-v2.md), which runs rungs in order.
+- Ladder editor with contacts, coils, branches, and internal bits, a versioned [project format](docs/project-format.md), and [IR v2](docs/ir-v2.md), which runs rungs in order.
 
-The portable C++ JSON loader is implemented and tested. The VEX application compiles and links; The standalone Controller transfer was verified on a Brain. Direct USB and browser transfers still need hardware acceptance. Initially the page shows only Import. Loading a valid ladder graph collapses the import controls and combines the file summary and program overview in one card on the left, with hardware assignments in the middle workspace. Use Change program to reopen Import; existing assignments remain until a new import starts. Small screens stack the sections. Completing valid hardware assignments reveals Download below the program overview within the left-hand card, offering Web Serial upload in Chrome or Edge, a packaged `<program-name>.bin`, and optional `<program-name>.vex-plc.json`; invalid edits or reimporting hide it again. Assign digital inputs to A–H. Outputs can be VEX LEDs, digital outputs, MC29 motors, or servos on A–H, or Smart Motors on ports 1–21. Configure motor velocity/direction, Smart Motor run/position and stop settings, or servo ON/OFF positions. Assignments show missing values, port conflicts, and invalid motion settings, and reset when a program is imported. Original MakersDeck exports live in `samples/`.
+The portable C++ JSON loader is implemented and tested. The VEX application compiles and links; The standalone Controller transfer was verified on a Brain. Direct USB and browser transfers still need hardware acceptance. On the MakersDeck page at `makersdeck/`, only Import shows at first. Loading a valid ladder graph collapses the import controls and combines the file summary and program overview in one card on the left, with hardware assignments in the middle workspace. Use Change program to reopen Import; existing assignments remain until a new import starts. Small screens stack the sections. Completing valid hardware assignments reveals Download below the program overview within the left-hand card, offering Web Serial upload in Chrome or Edge, a packaged `<program-name>.bin`, and optional `<program-name>.vex-plc.json`; invalid edits or reimporting hide it again. Assign digital inputs to A–H. Outputs can be VEX LEDs, digital outputs, MC29 motors, or servos on A–H, or Smart Motors on ports 1–21. Configure motor velocity/direction, Smart Motor run/position and stop settings, or servo ON/OFF positions. Assignments show missing values, port conflicts, and invalid motion settings, and reset when a program is imported. Original MakersDeck exports live in `samples/`.
 
 Unsupported blocks and invalid/ambiguous graphs are rejected before mapping. Graphs compile from wires and terminals, independent of layout or array order. The embedded bench build ran on the Brain. A browser-packaged binary was transferred with the official utility through a V5 Controller and ran on the Brain.
 

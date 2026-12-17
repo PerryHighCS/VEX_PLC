@@ -6,6 +6,7 @@ import { limits } from './ir/types';
 import HardwareAssignments from './components/HardwareAssignments';
 import BrainReadback from './components/BrainReadback';
 import ProgramDownload from './components/ProgramDownload';
+import { save } from './packaging/save';
 import { validateAssignments } from './hardware/assignments';
 import type { Assignments } from './hardware/types';
 
@@ -126,8 +127,12 @@ export default function App() {
     </section>
     </>}
     </div>
-    <footer>Perry High CS · VEX PLC</footer>
-    <BrainReadback />
+    <footer>Perry High CS · VEX PLC · <a href={import.meta.env.BASE_URL}>Ladder editor</a></footer>
+    <BrainReadback title="Download from Brain" button="Download PLC JSON" onRead={({ program, project }, slot) => {
+      if (project) throw new Error('This slot holds a ladder editor program. Open it on the Ladder editor page.');
+      save(new Blob([program], { type: 'application/json' }), `slot-${slot}.vex-plc.json`);
+      return `PLC program downloaded from slot ${slot}.`;
+    }} />
 
   </main>;
 }

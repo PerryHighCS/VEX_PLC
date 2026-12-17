@@ -3,7 +3,7 @@ import { digitalPorts, motorPorts, type AssignmentErrors, type AssignmentValidat
 import type { AssignmentDraft, Assignments, HardwareTag } from '../hardware/types';
 
 type NumericField = 'velocityPct' | 'targetPositionDeg' | 'onPositionPct' | 'offPositionPct';
-function Assignment({ tag, draft, errors, onChange }: {
+export function Assignment({ tag, draft, errors, onChange }: {
   tag: HardwareTag;
   draft: AssignmentDraft;
   errors: AssignmentErrors;

@@ -13,9 +13,13 @@ p { line-height: 1.6; }
 .import-toggle { margin-top: 16px; }
 .program-download { border-top: 1px solid #d9dfd7; margin-top: 24px; padding-top: 20px; }
 .program-download button { width: 100%; }
-.program-download button + button { margin-top: 8px; }
-.program-download label { display: block; margin-top: 12px; }
-.program-download select { width: 100%; margin: 6px 0 8px; }
+.program-download label { display: block; }
+.download-files { display: grid; gap: 8px; border-top: 1px solid #d9dfd7; margin-top: 20px; padding-top: 20px; }
+.download-files button { padding-inline: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.download-files .note { margin: 0; text-align: center; }
+.download-files svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.program-download select { width: 100%; margin: 6px 0 0; }
+.program-download select + button { margin-top: 12px; }
 #import-controls:not([hidden]) { margin-top: 16px; }
 .panel { min-width: 0; background: #fff; border: 1px solid #d9dfd7; border-radius: 12px; padding: 24px; }
 h2 { font-size: 1.4rem; margin: 16px 0 8px; }
