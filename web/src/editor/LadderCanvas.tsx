@@ -24,7 +24,7 @@ type Drag = { kind: 'element'; from: LadderSel; x: number; y: number; moved: boo
   { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean } |
   { kind: 'rung'; from: number; x: number; y: number; moved: boolean };
 
-const icons = {
+export const icons = {
   up: 'M12 19V5M6 11L12 5L18 11', down: 'M12 5V19M6 13L12 19L18 13',
   remove: 'M5 7H19M10 7V4H14V7M7 7L8 20H16L17 7M10.5 11V16M13.5 11V16',
 };

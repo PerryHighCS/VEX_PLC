@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import BrainReadback from '../components/BrainReadback';
 import ProgramDownload from '../components/ProgramDownload';
 import type { AnyProgram } from '../ir/types';
@@ -6,14 +6,12 @@ import type { SlotPayload } from '../packaging/v5';
 
 export type BrainTask = 'upload' | 'download';
 /** Side panel for everything that touches a Brain. It stays mounted, so transfers survive closing it. */
-export default function BrainPanel({ open, task, onClose, program, project, blocked, onRead }: {
+export default function BrainPanel({ open, task, onClose, program, project, onRead }: {
   open: boolean;
   task: BrainTask;
   onClose: () => void;
   program: AnyProgram | null;
   project: string;
-  /** What the student still has to do before uploading. */
-  blocked: ReactNode;
   onRead: (payload: SlotPayload, slot: number) => string;
 }) {
   const serialAvailable = window.isSecureContext && 'serial' in navigator;
@@ -31,7 +29,6 @@ export default function BrainPanel({ open, task, onClose, program, project, bloc
         <button type="button" className="secondary" onClick={onClose}>Close</button>
       </div>
       <div hidden={task !== 'upload'}>
-        {blocked}
         <ProgramDownload program={program} project={project} />
       </div>
       <div hidden={task !== 'download'}>

@@ -51,6 +51,16 @@ export function compileProject(project: Project): ProjectCompilation {
       else { used.add(element.tag); return true; }
       return false;
     }
+    /** Check elements that no power can reach a coil through, so their own problems still show. */
+    function checkUnused(series: readonly Element[]) {
+      for (const element of series) {
+        if (!isBranch(element)) { resolve(element); continue; }
+        for (const path of element.paths) {
+          if (!path.length) report('Add a contact to the empty branch, or delete it.', rung.id);
+          checkUnused(path);
+        }
+      }
+    }
     /** AND one contact or contact-only branch into the power on top of the stack. */
     function gate(element: Element) {
       if (isBranch(element)) {
@@ -74,10 +84,11 @@ export function compileProject(project: Project): ProjectCompilation {
     /** Consume the power on top of the stack, ending every path at a coil. */
     function drive(series: readonly Element[]) {
       const end = series.findIndex(element => isBranch(element) ? element.paths.some(hasCoil) : element.type === 'coil');
-      if (end === -1) { report('End this branch with a coil.', rung.id); return; }
+      if (end === -1) { report('End this branch with a coil.', rung.id); checkUnused(series); return; }
       series.slice(0, end).forEach(gate);
       const last = series[end];
       if (end !== series.length - 1) report('Nothing can follow a coil. Put another coil on its own branch.', isBranch(last) ? rung.id : last.id);
+      checkUnused(series.slice(end + 1));
       if (isBranch(last)) {
         last.paths.forEach((path, index) => {
           if (index < last.paths.length - 1) emit(['DUP'], rung.id);
@@ -92,8 +103,10 @@ export function compileProject(project: Project): ProjectCompilation {
       }
       emit(['WRITE', last.tag], last.id);
     }
-    if (!hasCoil(rung.elements)) report('Add a coil to this rung.', rung.id);
-    else {
+    if (!hasCoil(rung.elements)) {
+      report('Add a coil to this rung.', rung.id);
+      checkUnused(rung.elements);
+    } else {
       emit(['CONST', true], rung.id);
       drive(rung.elements);
     }

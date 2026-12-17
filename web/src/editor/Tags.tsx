@@ -5,6 +5,8 @@ import type { AssignmentDraft, HardwareTag } from '../hardware/types';
 import { hardwareTags } from '../project/file';
 import type { Project, ProjectTag } from '../project/types';
 import CommitField from './CommitField';
+import ConfirmDialog from './ConfirmDialog';
+import { icons } from './LadderCanvas';
 import SetupPopup from './SetupPopup';
 import { addTag, deleteTag, renameTag, setHardware, tagNameProblem, tagUses, updateTag } from './edit';
 
@@ -51,6 +53,9 @@ export function TagTable({ project, onChange }: {
   onChange: (change: (project: Project) => Project, merge?: string) => void;
 }) {
   const uses = tagUses(project);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const deletingUses = uses.get(deleting ?? '') ?? 0;
+  const removeTag = (name: string) => onChange(current => deleteTag(current, name));
   const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
   // Tags on the ladder are checked together. A tag that is not on it yet is checked against them.
   const onLadder = validateAssignments(used, project.hardware);
@@ -86,11 +91,15 @@ export function TagTable({ project, onChange }: {
             <td><input aria-label={`Comment for ${tag.name}`} value={tag.comment} maxLength={200}
               onChange={event => onChange(current => updateTag(current, tag.name, { comment: event.target.value }), `tag-comment:${tag.name}`)} /></td>
             <td>{uses.get(tag.name) ?? 0}</td>
-            <td><button type="button" className="secondary" aria-label={`Delete tag ${tag.name}`} onClick={() => onChange(current => deleteTag(current, tag.name))}>Delete</button></td>
+            <td><button type="button" className="delete-tag" aria-label={`Delete tag ${tag.name}`} title={`Delete tag ${tag.name}`} onClick={() => uses.has(tag.name) ? setDeleting(tag.name) : removeTag(tag.name)}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={icons.remove} /></svg></button></td>
           </tr>;
         })}</tbody>
       </table>
     </div>}
+    <ConfirmDialog open={deleting !== null} title={`Delete tag ${deleting ?? ''}?`} confirm="Delete tag"
+      onCancel={() => setDeleting(null)} onConfirm={() => { setDeleting(null); removeTag(deleting!); }}>
+      {deletingUses === 1 ? 'The ladder element that uses it' : `The ${deletingUses} ladder elements that use it`} will need a new tag.</ConfirmDialog>
     <NewTag project={project} onAdd={(name, role) => onChange(current => addTag(current, name, role))} />
   </>;
 }

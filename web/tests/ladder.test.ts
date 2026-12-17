@@ -55,6 +55,13 @@ describe('compileProject', () => {
   it('reports every problem at once', () => {
     expect(problems([[leaf('no', 1, ''), leaf('coil', 2, '')], [leaf('no', 3, 'I0')]], ['I0']).map(d => d.sourceId)).toEqual([1, 2, 1001]);
   });
+  it('finds missing tags on contacts that do not lead to a coil', () => {
+    const found = (elements: Element[]) => problems([elements], ['I0', 'M0', 'Q0']).map(d => [d.message.split(' ', 3).join(' '), d.sourceId]);
+    expect(found([leaf('no', 1, ''), branch([leaf('nc', 2, '')], [])])).toEqual(
+      [['Add a coil', 1000], ['Choose a tag', 1], ['Choose a tag', 2], ['Add a contact', 1000]]);
+    expect(found([branch([leaf('coil', 1, 'Q0')], [leaf('no', 2, '')])])).toEqual([['End this branch', 1000], ['Choose a tag', 2]]);
+    expect(found([leaf('coil', 1, 'Q0'), leaf('no', 2, '')])).toEqual([['Nothing can follow', 1], ['Choose a tag', 2]]);
+  });
   it('enforces the instruction and stack limits', () => {
     const contacts = Array.from({ length: limits.instructions / 2 }, (_, id) => leaf('no', id + 1, 'I0'));
     expect(problems([[...contacts, leaf('coil', 9000, 'Q0')]], ['I0', 'Q0'])[0].message).toContain('instructions');

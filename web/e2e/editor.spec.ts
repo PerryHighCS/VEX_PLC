@@ -71,19 +71,21 @@ test('draws, maps, and packages a latch that runs in the C++ runtime', async ({ 
   await add(page, 'Normally closed'); await useTag(page, 'Stop');
   await add(page, 'Coil');
   await expect(page.getByText('2 problems to fix')).toBeVisible();
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  await expect(page.getByRole('button', { name: 'Upload to Brain', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Upload to Brain', exact: true })).toContainText('Fix the ladder problems first');
+  await page.keyboard.press('Escape');
   await useTag(page, 'Motor');
   await expect(page.getByText('No errors. Next, set up')).toBeVisible();
   await expect(elements(page)).toHaveCount(4);
   await page.screenshot({ path: test.info().outputPath('editor-desktop.png'), fullPage: true });
 
-  await menu(page, 'Upload to Brain');
-  await expect(brain(page)).toContainText('Choose a device and port in Tags for: Start, Motor, Stop.');
-  await page.screenshot({ path: test.info().outputPath('brain-panel.png') });
-  await brain(page).getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Program menu' }).click();
-  const exporting = page.getByRole('button', { name: 'Export VEX binary', exact: true });
-  await expect(exporting).toBeDisabled();
-  await expect(exporting).toContainText('Set up the tags first');
+  for (const name of ['Upload to Brain', 'Export VEX binary']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name, exact: true })).toContainText('Set up the tags first');
+  }
+  await expect(page.getByRole('button', { name: 'Download from Brain', exact: true })).toBeEnabled();
   await page.screenshot({ path: test.info().outputPath('menu-blocked.png') });
   await page.keyboard.press('Escape');
   await mapLatch(page);
@@ -135,11 +137,13 @@ test('undoes, restores the draft after a reload, and explains problems', async (
   await page.getByRole('button', { name: 'Redo' }).click();
   await tab(page, 'Tags').click();
   await page.getByRole('button', { name: 'Delete tag Stop' }).click();
+  await page.getByRole('dialog', { name: 'Delete tag Stop?' }).getByRole('button', { name: 'Delete tag' }).click();
   await tab(page, 'Ladder').click();
   await expect(page.getByText('1 problem to fix')).toBeVisible();
   await expect(rungs(page).getByRole('button', { name: /no tag\. Problem: Choose a tag/ })).toBeVisible();
   await page.reload();
   await expect(page.getByText('Restored the draft')).toBeVisible();
+  await page.getByRole('button', { name: '1 problem to fix' }).click();
   await page.getByRole('button', { name: 'Rung 1: Choose a tag for this contact.' }).click();
   await expect(page.getByRole('heading', { name: 'Normally closed contact' })).toBeVisible();
   // Renaming reaches the ladder; a duplicate name is refused beside the field.
@@ -353,9 +357,6 @@ test('opens and closes the program menu from the keyboard', async ({ page }) => 
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   await expect(button).toHaveAttribute('aria-expanded', 'false');
-  await menu(page, 'Upload to Brain');
-  await page.keyboard.press('Escape');
-  await expect(button).toBeFocused();
   await menu(page, 'Download from Brain');
   const panel = page.getByRole('dialog', { name: 'Download from Brain' });
   await expect(panel.getByLabel('Slot to read')).toBeVisible();
@@ -363,6 +364,7 @@ test('opens and closes the program menu from the keyboard', async ({ page }) => 
   await expect(panel.getByRole('button', { name: 'Upload to VEX' })).toBeHidden();
   await page.screenshot({ path: test.info().outputPath('download-panel.png') });
   await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
   const chooser = page.waitForEvent('filechooser');
   await menu(page, 'Open');
   await chooser;
@@ -502,6 +504,7 @@ test('switches between Ladder and Tags and marks the tab that needs fixing', asy
 
   // A change on one tab can break the other, and Undo is there to fix it.
   await page.getByRole('button', { name: 'Delete tag Stop' }).click();
+  await page.getByRole('dialog', { name: 'Delete tag Stop?' }).getByRole('button', { name: 'Delete tag' }).click();
   await expect(tab(page, 'Ladder')).toHaveAccessibleName('Ladder, 1 problem to fix');
   await page.screenshot({ path: test.info().outputPath('tabs.png'), fullPage: true });
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -703,4 +706,134 @@ test('reports file events in a toast that leaves by itself', async ({ page }) =>
   await expect(toast).toHaveCount(0);
   await page.reload();
   await expect(toast).toHaveText('Restored the draft saved in this browser.');
+});
+
+test('keeps the program name and status on screen, with the problems in a pop-up', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('./');
+  await menu(page, 'Load example');
+  for (let i = 0; i < 12; ++i) await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+  const status = page.getByRole('button', { name: '12 problems to fix' });
+  const list = page.getByRole('list', { name: 'Ladder problems' });
+  const bars = async () => {
+    for (const bar of [page.getByLabel('Program name'), page.getByRole('button', { name: 'Program menu' }), status,
+      tab(page, 'Ladder'), page.getByRole('button', { name: 'Undo', exact: true })]) {
+      await expect(bar).toBeInViewport({ ratio: 1 });
+    }
+  };
+  for (const y of [0, 600, 5000]) {
+    await page.evaluate(top => window.scrollTo(0, top), y);
+    await bars();
+    await expect(page.getByRole('button', { name: 'Add rung', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel('Comment', { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await page.evaluate(() => window.scrollTo(0, 600));
+  // The bars stack without covering each other.
+  const block = (await page.locator('.panel-head').boundingBox())!;
+  const side = page.getByRole('complementary', { name: 'Selected item' });
+  expect((await side.boundingBox())!.y).toBeGreaterThanOrEqual(block.y + block.height);
+
+  // Pointing at the status shows the list, and moving into the list keeps it.
+  await expect(list).toBeHidden();
+  await status.hover();
+  await expect(list).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('problems.png') });
+  await list.getByRole('button').last().hover();
+  await expect(list).toBeVisible();
+  await page.mouse.move(640, 300);
+  await expect(list).toBeHidden();
+  // Pressing it keeps it open until Escape.
+  await status.click();
+  await page.mouse.move(640, 300);
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+
+  // Choosing a problem goes to it, also from the other tab, clear of the bars.
+  await tab(page, 'Tags').click();
+  await bars();
+  await status.press('Enter');
+  await list.getByRole('button', { name: /^Rung 9:/ }).press('Enter');
+  await expect(list).toBeHidden();
+  const rung = rungs(page).getByRole('button', { name: /^Rung 9/ });
+  await expect(rung).toBeFocused();
+  const at = (await rung.boundingBox())!;
+  const top = (await page.locator('.panel-head').boundingBox())!;
+  expect(at.y).toBeGreaterThan(top.y + top.height);
+  expect(at.y + at.height).toBeLessThan(720);
+
+  // On a phone the status sits under the name, and the list fits the screen.
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await bars();
+  await status.click();
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel('Comment', { exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.screenshot({ path: test.info().outputPath('problems-mobile.png') });
+});
+
+test('lists what needs fixing when pointing at a tab warning', async ({ page }) => {
+  await page.goto('./');
+  await add(page, 'Coil');
+  const icon = (name: 'Ladder' | 'Tags') => tab(page, name).locator('.tab-warning');
+  const ladderList = page.getByRole('list', { name: /^Ladder: \d+ problems? to fix$/ });
+  await icon('Ladder').hover();
+  await expect(ladderList).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ladderList).toBeHidden();
+
+  await menu(page, 'Load example');
+  await icon('Tags').hover();
+  const tagList = page.getByRole('list', { name: /^Tags: \d+ to set up$/ });
+  await page.screenshot({ path: test.info().outputPath('tab-problems.png') });
+  const first = tagList.getByRole('button').first();
+  const name = (await first.innerText()).replace('Set up ', '');
+  await first.click();
+  await expect(tagList).toBeHidden();
+  await expect(tab(page, 'Tags')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.setup-button', { hasText: `${name}: ` })).toBeFocused();
+});
+
+test('adds a rung below the selected one, and shows it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('./');
+  await menu(page, 'Load example');
+  const addRung = page.getByRole('button', { name: 'Add rung', exact: true });
+  for (let i = 0; i < 8; ++i) {
+    await addRung.click();
+    await expect(page.getByRole('heading', { name: `Rung ${i + 2}`, exact: true })).toBeInViewport();
+  }
+  await expect(rungs(page).getByRole('button', { name: /^Rung 9/ })).toBeInViewport();
+  await rungs(page).getByRole('button', { name: /contact, Stop/ }).click();
+  await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Rung 2', exact: true })).toBeVisible();
+  await expect(rungs(page)).toHaveCount(10);
+});
+
+test('asks before deleting a tag only when the ladder uses it', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await tab(page, 'Tags').click();
+  const remove = page.getByRole('button', { name: 'Delete tag Motor', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Delete tag Motor?' });
+  await page.getByLabel('Comment for Stop').hover();
+  await page.screenshot({ path: test.info().outputPath('tag-hover.png') });
+  await remove.click();
+  await expect(dialog).toContainText('The 2 ladder elements that use it will need a new tag.');
+  await page.screenshot({ path: test.info().outputPath('delete-tag.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Delete tag' }).click();
+  await expect(remove).toHaveCount(0);
+  // Undo brings the tag back; with its rung gone, nothing uses it.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await tab(page, 'Ladder').click();
+  await page.getByRole('button', { name: 'Delete rung 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete rung', exact: true }).click();
+  await tab(page, 'Tags').click();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(dialog).toBeHidden();
 });
