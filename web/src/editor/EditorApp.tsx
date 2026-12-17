@@ -17,6 +17,7 @@ import { blankProject, branchSelected, canBranch, insertCoil, insertContact, ins
 import { latchExample, rungOrderExample } from './example';
 import { editorReducer, startEditor } from './history';
 import Inspector from './Inspector';
+import { PrintedTags, useFitToPage } from './Print';
 import ProgramMenu from './ProgramMenu';
 import LadderCanvas, { LeafSymbol } from './LadderCanvas';
 import type { LadderSel } from '../third_party/open-industry-project/ladderEdit';
@@ -55,6 +56,7 @@ export default function EditorApp() {
   const downloading = useRef(0);
   const editField = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 
+  useFitToPage();
   // The side panel sticks just below the block at the top, whose height changes with the tab and with errors.
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -216,6 +218,10 @@ export default function EditorApp() {
       </div>
     </header>
 
+    <div className="print-only printed-title">
+      <img src={`${import.meta.env.BASE_URL}plc-brain.svg`} width="40" height="40" alt="" />
+      <h1>{project.name}</h1>
+    </div>
     <div className="panel">
       <div ref={head} className="panel-head">
         <section aria-labelledby="program-title">
@@ -293,6 +299,7 @@ export default function EditorApp() {
         <TagTable project={project} onChange={change} />
       </div>
     </div>
+    <PrintedTags project={project} />
 
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
       onReadStart={() => { downloading.current = ++opening.current; }}

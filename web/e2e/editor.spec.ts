@@ -999,3 +999,69 @@ for (const replaced of [false, true]) {
     await expect(elements(page)).toHaveCount(4);
   });
 }
+
+test('prints the name, ladder, and tags from either tab', async ({ page }) => {
+  const long = 'A_tag_name_far_too_long_to_show_in_full_on_the_screen';
+  const draft = { device: 'digitalInput', port: '', velocityPct: '50', mode: 'run', direction: 'forward', stopMode: 'brake',
+    targetPositionDeg: '', onPositionPct: '', offPositionPct: '' };
+  const wide = Array.from({ length: 16 }, (_, i) => ({ type: 'no', id: 100 + i, tag: i ? 'Start' : long }));
+  const project = { format: 'vex-plc-project', version: 1, name: 'Conveyor',
+    tags: [{ name: 'Start', role: 'input', comment: 'Green button' }, { name: long, role: 'input', comment: '' },
+      { name: 'Motor', role: 'output', comment: 'Belt' }, { name: 'Bit', role: 'internal', comment: '' }],
+    rungs: [
+      { id: 1, comment: 'Runs the belt', elements: [{ type: 'branch', paths: [[{ type: 'no', id: 2, tag: 'Start' }], [{ type: 'nc', id: 3, tag: 'Motor' }]] }, { type: 'coil', id: 4, tag: 'Motor' }] },
+      { id: 5, comment: 'Wider than the page', elements: [...wide, { type: 'coil', id: 6, tag: 'Bit' }] },
+      ...Array.from({ length: 12 }, (_, i) => ({ id: 200 + i, comment: '', elements: [] }))],
+    hardware: { Start: { ...draft, port: 'A' }, [long]: draft, Motor: { ...draft, device: 'motor', port: '3' } } };
+  await page.goto('./');
+  await page.getByLabel('Open a ladder project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await rungs(page).getByRole('button', { name: /contact, Motor/ }).click();
+  await tab(page, 'Tags').click();
+  // Chromium sends beforeprint here, as it does for its print dialog.
+  await page.pdf({ path: test.info().outputPath('print.pdf'), preferCSSPageSize: true, format: 'A4' });
+  await expect(tab(page, 'Tags')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#ladder-panel')).toBeHidden();
+
+  // The same layout at the width of A4 between its margins.
+  await page.setViewportSize({ width: 703, height: 1000 });
+  await page.emulateMedia({ media: 'print' });
+  await page.screenshot({ path: test.info().outputPath('print.png'), fullPage: true });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Conveyor');
+  const logo = page.locator('.printed-title img');
+  await expect(logo).toBeVisible();
+  expect(await logo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  for (const control of [page.getByRole('tab'), page.getByRole('button', { name: 'Program menu' }), page.getByRole('button', { name: /^(Move|Delete)/ }),
+    page.getByRole('textbox'), page.getByRole('link'), page.locator('.branch-handle')]) {
+    await expect(control.filter({ visible: true })).toHaveCount(0);
+  }
+  const name = page.locator('.leaf-tag', { hasText: long });
+  expect(await name.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // Every rung reaches the right rail without crossing it, and only the wide one shrinks.
+  const gaps = await page.locator('.rung-line').evaluateAll(lines => lines.map(line =>
+    line.getBoundingClientRect().right - line.firstElementChild!.getBoundingClientRect().right));
+  expect(Math.max(...gaps.map(Math.abs))).toBeLessThan(1.5);
+  const scales = await page.locator('.rung-line').evaluateAll(lines => lines.map(line => Number((line as HTMLElement).style.getPropertyValue('--fit'))));
+  expect(scales[1]).toBeLessThan(1);
+  expect(scales.filter(scale => scale !== 1)).toHaveLength(1);
+  // A shrunken rung takes up only its shrunken height.
+  const spare = await page.locator('.rung-line').evaluateAll(lines => lines.map(line =>
+    line.getBoundingClientRect().height - line.firstElementChild!.getBoundingClientRect().height));
+  expect(Math.max(...spare) - Math.min(...spare)).toBeLessThan(1);
+  // Wires and symbols are the same whole number of pixels thick, and wires sit level with the middle of the symbols.
+  const lines = await page.locator('.rung').first().evaluate(rung => {
+    const leaf = rung.querySelector('.leaf')!, symbol = leaf.querySelector('.leaf-symbol')!.getBoundingClientRect();
+    const wire = rung.querySelector('.wire')!.getBoundingClientRect(), stub = getComputedStyle(leaf, '::before');
+    return { wire: wire.height, stub: stub.height, symbol: getComputedStyle(leaf.querySelector('.leaf-symbol')!).strokeWidth,
+      off: wire.y + wire.height / 2 - (symbol.y + symbol.height / 2) };
+  });
+  expect(lines).toEqual({ wire: 2, stub: '2px', symbol: '2px', off: 0 });
+  // Problems are for the screen, and short words stay whole.
+  expect(await page.locator('.rung-bar.has-problem').first().evaluate(element => getComputedStyle(element).boxShadow)).toBe('none');
+  const heading = await page.locator('.printed-tags thead th').evaluateAll(cells => cells.map(cell => cell.getClientRects()[0].height));
+  expect(heading[0]).toBeLessThan(35);
+  const rows = page.locator('.printed-tags tbody tr');
+  await expect(rows.nth(0)).toHaveText('StartInputDigital input, port AGreen button16');
+  await expect(rows.nth(1)).toContainText('Not set up');
+  await expect(rows.nth(2)).toContainText('Smart motor, port 3: run forward at 50%, brake when OFF');
+  await expect(rows.nth(3)).toContainText('None needed');
+});
