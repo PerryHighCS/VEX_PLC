@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "workspaces": ["web"],
-  "engines": { "node": ">=24 <25" },
+  "engines": { "node": ">=24.15 <25", "npm": ">=12.2.3 <13" },
+  "devEngines": { "packageManager": { "name": "npm", "version": ">=12.2.3 <13", "onFail": "error" } },
   "scripts": {
     "dev": "npm run dev --workspace web",
     "build": "npm run build --workspace web",

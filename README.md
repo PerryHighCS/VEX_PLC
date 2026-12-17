@@ -30,7 +30,7 @@ Unsupported blocks and invalid/ambiguous graphs are rejected before mapping. Gra
 
 ## Development
 
-To use a ready-made Linux environment, see [the development container](.devcontainer/README.md). To work directly on your computer, install Node 24 LTS, CMake 3.20 or newer, and a C++17-capable compiler. Then run from the repository root:
+To use a ready-made Linux environment, see [the development container](.devcontainer/README.md). To work directly on your computer, install Node 24 LTS (24.15 or newer) with npm 12 (`npm install -g npm@12`), CMake 3.20 or newer, and a C++17-capable compiler. Then run from the repository root:
 
 ```sh
 npm ci
