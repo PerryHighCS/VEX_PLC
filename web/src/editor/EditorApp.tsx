@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { bindHardware } from '../compiler/compile';
 import { compileProject } from '../compiler/ladder';
 import { validateAssignments } from '../hardware/assignments';
@@ -108,6 +109,18 @@ export default function EditorApp() {
       setSavedText(text);
     } catch { setError('The project could not be saved. Try again.'); }
   }
+  const latestSave = useRef(saveFile);
+  useLayoutEffect(() => { latestSave.current = saveFile; });
+  /** Save from the keyboard. Name fields apply when left, so leave the focused one first, as choosing Save from the menu does. */
+  function saveFromKeyboard() {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+      flushSync(() => field.blur());
+      field.focus();
+    }
+    // Applying the field rendered again, so this render's program may be out of date.
+    latestSave.current();
+  }
   async function exportBinary() {
     if (!ready) return;
     setError('');
@@ -152,7 +165,7 @@ export default function EditorApp() {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return;
       const letter = event.key.toLowerCase();
       const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
-      if (letter === 's') { event.preventDefault(); saveFile(); }
+      if (letter === 's') { event.preventDefault(); saveFromKeyboard(); }
       else if (!typing && (letter === 'y' || (letter === 'z' && event.shiftKey))) { event.preventDefault(); dispatch({ type: 'redo' }); }
       else if (!typing && letter === 'z') { event.preventDefault(); dispatch({ type: 'undo' }); }
     }
