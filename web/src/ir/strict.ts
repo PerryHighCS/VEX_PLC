@@ -2,6 +2,12 @@
 export const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Half of a surrogate pair cannot be written as UTF-8. TextEncoder would quietly replace it,
+ * while the C++ loader refuses the file, so names must not contain one.
+ */
+export const wellFormed = (text: string) => !/[\uD800-\uDFFF]/u.test(text);
+
 export function requireValid(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }

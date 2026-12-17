@@ -11,6 +11,10 @@ const problems = (rungs: Element[][], names: string[]) => {
 };
 
 describe('compileProject', () => {
+  it('asks for a new program name when it has half of a surrogate pair', () => {
+    const result = compileProject({ ...latchProject(), name: 'Latch\uD800' });
+    expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: 'Give the program a name of 1–128 UTF-8 bytes.' });
+  });
   it('emits ordered IR with element IDs as sources', () => {
     const result = compileProject(latchProject());
     expect(result).toMatchObject({ ok: true, program: {

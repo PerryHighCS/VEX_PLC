@@ -12,6 +12,11 @@ function synthetic(nodes: Node[], edges: [number, number][]) {
   } };
 }
 describe('Boolean ladder compiler', () => {
+  it('refuses names with half of a surrogate pair, which the Brain cannot read', () => {
+    expect(compile({ ...latch(), programName: 'Latch\uD800' })).toMatchObject({ ok: false, message: expect.stringContaining('valid text') });
+    const broken = synthetic([{ id: 0, kind: 'rail' }, { id: 1, kind: 'COIL', tag: '\uDC00Q' }], [[0, 1]]);
+    expect(compile(broken)).toMatchObject({ ok: false, message: 'Node 1: tag names may contain at most 128 UTF-8 bytes of valid text.' });
+  });
   it('compiles real exports and preserves node sources', () => {
     const result = compile(latch());
     expect(result.ok).toBe(true);

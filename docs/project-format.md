@@ -32,7 +32,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 
 ## Fields
 
-- `tags`: unique names with role `input`, `output`, or `internal`. Names follow the IR rules: at most 128 UTF-8 bytes, with no surrounding spaces.
+- `tags`: unique names with role `input`, `output`, or `internal`. Names follow the IR rules: at most 128 UTF-8 bytes of valid Unicode text, with no surrounding spaces.
 - `rungs`: run top to bottom. `elements` is a series, left to right.
 - Elements: `no` (normally open contact), `nc` (normally closed contact), `coil`, or `branch` with two or more parallel `paths`. Each path is another series.
 - `id`: a positive integer, unique across all rungs and elements. It stays with the element through edits and appears in diagnostics and in the IR. Branches have no ID; problems with a branch are reported on its rung.
@@ -46,7 +46,7 @@ The editor checks every change against the same rules before accepting it, so a 
 
 Open refuses a file it does not fully understand, including unknown or repeated fields, element types, and versions. This prevents an older page from dropping part of a student's program.
 
-Limits: 1 MiB per file, 256 rungs, 256 tags, 2,048 elements, 64 paths per branch, 16 levels of nested branches, and 2,048 bytes per comment. The compiled program has the [IR limits](ir-v1.md#scan-and-failure-contracts) as well.
+Limits: 1 MiB per file, measured both as opened and as Save would write it, 256 rungs, 256 tags, 2,048 elements, 64 paths per branch, 16 levels of nested branches, and 2,048 bytes per comment. The compiled program has the [IR limits](ir-v1.md#scan-and-failure-contracts) as well.
 
 ## Compiler rules
 
