@@ -12,8 +12,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          # The project requires npm 12, so npm 11 cannot run inside it to look up a cache.
+          package-manager-cache: false
       - run: npm install -g npm@12.2.3
+        working-directory: ${{ runner.temp }}
       - run: npm ci
       - run: npm test
       - run: npx playwright install --with-deps chromium
