@@ -22,7 +22,8 @@ endif
 
 INC_F = include ../runtime/include ../runtime/third_party
 INC += $(addprefix -I,$(INC_F))
-SRC_C = $(wildcard src/*.cpp)
+# Sort so link order, and the binary, do not depend on the filesystem.
+SRC_C = $(sort $(wildcard src/*.cpp))
 OBJ = $(patsubst src/%.cpp,$(BUILD)/app/%.o,$(SRC_C))
 OBJ += $(BUILD)/runtime/interpreter.o $(BUILD)/runtime/loader.o
 ifdef EMBEDDED_PROGRAM

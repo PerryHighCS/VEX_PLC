@@ -1,6 +1,6 @@
 # Ladder editor plan
 
-Status: proposed 2026-12-17. Nothing here is implemented. Until phase 1 updates them, [DESIGN.md](../DESIGN.md) and [ir-v1.md](ir-v1.md) describe current behavior.
+Status: approved 2026-12-17. Phase 0 is in progress; no editor work has started. Until phase 1 updates them, [DESIGN.md](../DESIGN.md) and [ir-v1.md](ir-v1.md) describe current behavior.
 
 ## Goal
 
@@ -85,14 +85,14 @@ Web Serial runs in the browser, not in the server that delivers the page. With t
 | Task | Where it runs |
 | --- | --- |
 | Web server, web tests, native C++ tests | Container |
-| Brain binary build | Container, once the Linux toolchain is verified; otherwise the host |
+| Brain binary build | Container or host; both produce the same binary |
 | Upload and load from Brain | Chrome or Edge on the host |
 | VEX extension Build/Download and `vexcom` | Host on macOS and Windows |
 | Physical acceptance | Host browser and a Brain |
 
 Direct serial access from inside the container depends on the host. Linux can pass a serial device through. Docker Desktop 4.35 and later offers [USB/IP](https://docs.docker.com/desktop/features/usbip/), which needs extra setup and does not cover Colima. The project should not depend on either.
 
-The VEX extension, version 0.8.2026020401, names Linux x64 and arm64 toolchains. Neither has been downloaded or tested with this project. The container is optional; host setup stays supported.
+VEX's official Linux x64 toolchain builds the Brain application in the container, using emulation on Apple silicon. The arm64 toolchain named by the VEX extension was not available for download on 2026-12-17. The container is optional; host setup stays supported. See the [container guide](../.devcontainer/README.md).
 
 ## Phases
 
@@ -100,11 +100,13 @@ Phase 0 sets up the tools. Each later phase ends with something that can be trie
 
 ### 0. Development container
 
-- [ ] Add `.devcontainer/` with Node 24, CMake, a C++17 compiler, and Playwright's Chromium and system packages.
-- [ ] Keep Linux `node_modules` and native build output separate from the host's copies.
-- [ ] Confirm `npm test` and `npm run test:e2e` pass inside it, and that the host browser can open the forwarded development page.
-- [ ] Try `npm run build:vex` with the official Linux toolchain. Document how to install the SDK and toolchain; do not commit them or bake them into a published image.
+- [x] Add `.devcontainer/` with Node 24, CMake, a C++17 compiler, and Playwright's Chromium and system packages.
+- [x] Keep Linux `node_modules` and native build output separate from the host's copies.
+- [x] Confirm `npm test` and `npm run test:e2e` pass inside it.
+- [ ] Confirm the host browser can open the forwarded development page.
+- [x] Try `npm run build:vex` with the official Linux toolchain. Document how to install the SDK and toolchain; do not commit them or bake them into a published image.
 - [ ] Upload to a Brain from the host browser with the page served by the container.
+- [x] Confirm the container and macOS builds produce the same Brain binary.
 
 See [Development container and USB](#development-container-and-usb).
 
