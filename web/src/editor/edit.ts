@@ -138,7 +138,12 @@ export function moveTo(project: Project, from: LadderSel, slot: DropSlot): Edit 
   const series = seriesAt(project.rungs, slot.rung, slot.home);
   if (!element || !series) return { project, sel: from };
   const index = hasCoil(element) ? slot.index : Math.min(slot.index, beforeCoil(series));
-  return commit(project, moveElement(project.rungs, from, { ...slot, index }));
+  const moved = moveElement(project.rungs, from, { ...slot, index });
+  // Leaving a series shifts what follows, which may be the branch the element went into.
+  const home = from.trail.slice(0, -1), depth = home.length;
+  if (moved.sel && from.rung === slot.rung && slot.home.length > depth && home.every((n, i) => n === slot.home[i]) &&
+    slot.home[depth] > from.trail[depth]) --moved.sel.trail[depth];
+  return commit(project, moved);
 }
 /** Deleting a branch keeps its first path: the elements it was drawn around. */
 export function remove(project: Project, sel: Selection): Edit {

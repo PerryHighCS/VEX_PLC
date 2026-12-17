@@ -44,7 +44,7 @@ Save and Open accept unfinished work: blank tags, empty branches, empty rungs, a
 
 The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again.
 
-Open refuses a file it does not fully understand, including unknown fields, element types, and versions. This prevents an older page from dropping part of a student's program.
+Open refuses a file it does not fully understand, including unknown or repeated fields, element types, and versions. This prevents an older page from dropping part of a student's program.
 
 Limits: 1 MiB per file, 256 rungs, 256 tags, 2,048 elements, 64 paths per branch, 16 levels of nested branches, and 2,048 bytes per comment. The compiled program has the [IR limits](ir-v1.md#scan-and-failure-contracts) as well.
 

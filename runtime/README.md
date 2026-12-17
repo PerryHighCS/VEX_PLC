@@ -14,8 +14,8 @@ Direct CMake usage:
 
 ```sh
 cmake -S runtime -B build/runtime -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/runtime --parallel
-ctest --test-dir build/runtime --output-on-failure
+cmake --build build/runtime --config Debug --parallel
+ctest --test-dir build/runtime -C Debug --output-on-failure
 ```
 
 `load` validates and copies a bounded program. `scan` receives one fixed-capacity value array plus the declared tag count and a monotonic millisecond timestamp. It reads only input slots from the supplied array, and commits all network writes together. Version 1 programs read a snapshot of the previous scan; version 2 programs run networks in order and see earlier writes. See [IR v2](../docs/ir-v2.md). State starts false. Scans perform no dynamic allocation.

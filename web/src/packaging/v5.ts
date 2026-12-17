@@ -54,12 +54,16 @@ export function extractV5Program(bytes: Uint8Array): string {
   return extractV5Payload(bytes).program;
 }
 
+const size = (text: string) => new TextEncoder().encode(text).length;
+/** Whether a slot can hold the program and its project together. */
+export const fitsSlot = (json: string, project = '') => size(json) + size(project) <= capacity;
+
 export function packageV5(template: ArrayBuffer, json: string, project = ''): ArrayBuffer {
   const slot = findPayloadSlot(new Uint8Array(template));
   if (slot.version !== 2) throw new Error('The VEX application template is out of date.');
   const payload = new TextEncoder().encode(json);
   const source = new TextEncoder().encode(project);
-  if (payload.length === 0 || payload.length + source.length > capacity) {
+  if (payload.length === 0 || !fitsSlot(json, project)) {
     throw new Error(source.length ? 'The compiled program and its project must fit within 1 MiB together.' :
       'The compiled program must fit within 1 MiB.');
   }

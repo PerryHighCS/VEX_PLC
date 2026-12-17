@@ -3,7 +3,7 @@ import { bindHardware } from '../compiler/compile';
 import { compileProject } from '../compiler/ladder';
 import { validateAssignments } from '../hardware/assignments';
 import { fileName, save } from '../packaging/save';
-import { isV5Binary, programJson, readV5File } from '../packaging/v5';
+import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary } from '../transfer/v5';
 import { hardwareTags, openProject, saveProject } from '../project/file';
 import { projectLimits, type Project } from '../project/types';
@@ -48,6 +48,8 @@ export default function EditorApp() {
   const showBrain = (task: BrainTask) => { setBrainTask(task); setBrainOpen(true); };
   const fileInput = useRef<HTMLInputElement>(null);
   const binaryInput = useRef<HTMLInputElement>(null);
+  /** Counts programs opened or started, so a slow file read cannot replace a newer choice. */
+  const opening = useRef(0);
   const editField = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 
   // The side panel sticks just below the block at the top, whose height changes with the tab and with errors.
@@ -74,12 +76,15 @@ export default function EditorApp() {
   const validation = validateAssignments(mapped, project.hardware);
   const unready = mapped.filter(({ name }) => Object.keys(validation.errors[name]).length).map(({ name }) => name);
   const bound = compiled.ok && validation.ok ? bindHardware(compiled.program, validation.hardware) : null;
+  // The diagram is stored beside the program, so both have to fit.
+  const ready = bound?.ok && fitsSlot(programJson(bound.program), text) ? bound.program : null;
 
   const change = (edit: (project: Project, sel: Selection) => Edit | Project, merge?: string) => {
     setError('');
     dispatch({ type: 'edit', change: edit, merge });
   };
   function replace(next: Project, what: string) {
+    ++opening.current;
     change(() => ({ project: next, sel: next.rungs.length ? { rung: 0, trail: [] } : null }));
     setTab('ladder');
     setNotice({ text: what });
@@ -103,11 +108,11 @@ export default function EditorApp() {
     } catch { setError('The project could not be saved. Try again.'); }
   }
   async function exportBinary() {
-    if (!bound?.ok) return;
+    if (!ready) return;
     setError('');
     const name = `${fileName(project.name)}.bin`;
     try {
-      save(new Blob([await buildV5Binary(programJson(bound.program), text)], { type: 'application/octet-stream' }), name);
+      save(new Blob([await buildV5Binary(programJson(ready), text)], { type: 'application/octet-stream' }), name);
       setSavedText(text); // The file holds the diagram too.
       setNotice({ text: `Exported ${name}. Upload it to a Brain yourself, or import it here later.` });
     } catch (cause) { setError(`Could not export the VEX binary. ${cause instanceof Error ? cause.message : ''}`); }
@@ -119,25 +124,26 @@ export default function EditorApp() {
   }
   async function openFile(file: File) {
     setError('');
+    const request = ++opening.current;
     const binary = isV5Binary(file);
     if (!binary && file.size > projectLimits.bytes) { setError('The project exceeds the 1 MiB file limit.'); return; }
+    let text: string | null;
     try {
-      let text: string | null;
-      if (binary) {
-        try { text = (await readV5File(file)).project; }
-        catch (cause) { setError(`Could not open ${file.name}. ${cause instanceof Error ? cause.message : ''}`); return; }
-        if (text === null) {
-          setError(`${file.name} has no ladder diagram. Open it on the MakersDeck converter page instead.`);
-          return;
-        }
-      } else text = await file.text();
-      const opened = openProject(text);
-      if (opened.ok) {
-        replace(opened.project, `Opened ${file.name}.`);
-        setSavedText(saveProject(opened.project));
-      }
-      else setError(`Could not open ${file.name}. ${opened.message}`);
-    } catch { setError(`Could not read ${file.name}. Try again.`); }
+      text = binary ? (await readV5File(file)).project : await file.text();
+    } catch (cause) {
+      if (request !== opening.current) return;
+      setError(binary ? `Could not open ${file.name}. ${cause instanceof Error ? cause.message : ''}` : `Could not read ${file.name}. Try again.`);
+      return;
+    }
+    if (request !== opening.current) return;
+    if (text === null) {
+      setError(`${file.name} has no ladder diagram. Open it on the MakersDeck converter page instead.`);
+      return;
+    }
+    const opened = openProject(text);
+    if (!opened.ok) { setError(`Could not open ${file.name}. ${opened.message}`); return; }
+    replace(opened.project, `Opened ${file.name}.`);
+    setSavedText(saveProject(opened.project));
   }
 
   useEffect(() => {
@@ -182,10 +188,10 @@ export default function EditorApp() {
   });
   const tagProblems = unready.map(name => ({ text: `Set up ${name}`, onGo: () => goToTag(name) }));
   const uploadBlocked = problemCount ? 'Fix the ladder problems first' : unready.length ? 'Set up the tags first' :
-    bound?.ok ? undefined : 'The program is too large';
+    ready ? undefined : 'The program is too large';
   const status = problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` :
     unready.length ? `No errors. Next, set up ${unready.join(', ')} in Tags.` :
-    bound?.ok ? 'No errors. Ready to upload.' : 'No errors, but the program is too large to upload.';
+    ready ? 'No errors. Ready to upload.' : 'No errors, but the program and its comments are too large to upload.';
   return <main className="editor">
     <header>
       <div className="brand">
@@ -273,7 +279,7 @@ export default function EditorApp() {
       </div>
     </div>
 
-    <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={bound?.ok ? bound.program : null} project={text}
+    <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
       onRead={({ project: stored }, slot) => {
         if (!stored) throw new Error('This slot has no ladder diagram. Use Download from Brain on the MakersDeck converter page instead.');
         const opened = openProject(stored);

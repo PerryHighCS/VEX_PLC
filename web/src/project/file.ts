@@ -1,5 +1,6 @@
 import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
+import { onlyFields, record, rejectDuplicateKeys, requireValid } from '../ir/strict';
 import { limits } from '../ir/types';
 import { projectLimits, type Element, type Project, type ProjectTag, type Rung } from './types';
 
@@ -7,16 +8,10 @@ export type OpenedProject = { ok: true; project: Project } | { ok: false; messag
 
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).length;
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-function requireValid(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
 function object(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
   requireValid(record(value), `${label}: expected an object.`);
   for (const key of keys) requireValid(Object.hasOwn(value, key), `${label}: missing ${key}.`);
-  for (const key of Object.keys(value)) requireValid(keys.includes(key), `${label}: unknown field ${key}.`);
+  onlyFields(value, keys, label);
   return value;
 }
 function comment(value: unknown, label: string): string {
@@ -59,6 +54,7 @@ export function openProject(text: string): OpenedProject {
     requireValid(bytes(text) <= projectLimits.bytes, 'The project exceeds the 1 MiB file limit.');
     let data: unknown;
     try { data = JSON.parse(text); } catch { throw new Error('This file is not valid JSON.'); }
+    rejectDuplicateKeys(text);
     return { ok: true, project: readProject(data) };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : 'The project could not be opened.' };

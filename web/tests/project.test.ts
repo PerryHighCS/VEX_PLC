@@ -41,6 +41,7 @@ describe('project files', () => {
   it.each([
     ['syntax', '{', 'not valid JSON'],
     ['a MakersDeck export', { format: 'plc.v1' }, 'Expected a VEX PLC ladder project'],
+    ['a repeated field', '{"format":"vex-plc-project","version":1,"version":1}', 'Duplicate field: version'],
     ['a newer version', changed(d => { d.version = 2; }), 'newer version'],
     ['an unknown field', changed(d => { d.rungs[0].label = 'x'; }), 'unknown field label'],
     ['a missing field', changed(d => { delete d.tags; }), 'missing tags'],

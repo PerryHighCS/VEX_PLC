@@ -878,3 +878,54 @@ test('opens the examples beside the menu by pointer and keyboard, and in it on a
   await expect(order).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: test.info().outputPath('submenu-mobile.png') });
 });
+
+test('keeps the newest program when an earlier file finishes reading late', async ({ page }) => {
+  await page.addInitScript(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      if (this.name === 'slow.json') await new Promise<void>(done => { (window as unknown as { finish: () => void }).finish = done; });
+      return read.call(this);
+    };
+  });
+  await page.goto('./');
+  const file = (fileName: string, name: string) => ({ name: fileName, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(
+    { format: 'vex-plc-project', version: 1, name, tags: [], rungs: [{ id: 1, comment: '', elements: [] }], hardware: {} })) });
+  const input = page.getByLabel('Open a ladder project');
+  const finish = () => page.evaluate(async () => {
+    (window as unknown as { finish: () => void }).finish();
+    await new Promise(done => setTimeout(done, 50));
+  });
+  await input.setInputFiles(file('slow.json', 'Slow'));
+  await input.setInputFiles(file('quick.json', 'Quick'));
+  await expect(page.getByLabel('Program name')).toHaveValue('Quick');
+  await finish();
+  await expect(page.getByLabel('Program name')).toHaveValue('Quick');
+  await input.setInputFiles(file('slow.json', 'Slow'));
+  await menu(page, 'Load example', 'Motor latch');
+  await finish();
+  await expect(page.getByLabel('Program name')).toHaveValue('Motor latch');
+});
+
+test('blocks uploads when the program and diagram do not fit together', async ({ page }) => {
+  const build = (comment: string) => {
+    const names = Array.from({ length: 250 }, (_, i) => `M${i}`);
+    return JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'Large',
+      tags: [{ name: 'In', role: 'input', comment: '' }, ...names.map(name => ({ name, role: 'internal', comment }))],
+      rungs: names.map((tag, i) => ({ id: 3 * i + 1, comment, elements: [{ type: 'no', id: 3 * i + 2, tag: 'In' }, { type: 'coil', id: 3 * i + 3, tag }] })),
+      hardware: { In: { device: 'digitalInput', port: 'A', velocityPct: '', mode: 'run', direction: 'forward', stopMode: 'coast',
+        targetPositionDeg: '', onPositionPct: '', offPositionPct: '' } } }, null, 2);
+  };
+  // Just under the limit for a project file, so only the compiled program beside it goes over.
+  const full = build('x'.repeat(Math.floor((1_040_000 - build('').length) / 500)));
+  await page.goto('./');
+  const input = page.getByLabel('Open a ladder project');
+  const upload = page.getByRole('button', { name: 'Upload to Brain', exact: true });
+  await input.setInputFiles({ name: 'large.json', mimeType: 'application/json', buffer: Buffer.from(full) });
+  await expect(page.getByText('too large to upload')).toBeVisible();
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  await expect(upload).toBeDisabled();
+  await expect(upload).toContainText('The program is too large');
+  await page.keyboard.press('Escape');
+  await input.setInputFiles({ name: 'small.json', mimeType: 'application/json', buffer: Buffer.from(build('')) });
+  await expect(page.getByText('No errors. Ready to upload.')).toBeVisible();
+});

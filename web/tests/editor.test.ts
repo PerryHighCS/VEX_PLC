@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
-  moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, updateLeaf, updateTag, type Edit } from '../src/editor/edit';
+  moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
 import { latchExample, rungOrderExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
@@ -84,6 +84,22 @@ describe('branches', () => {
     expect(text(remove(rung, at(1)))).toEqual(['A (Q0)']);
     expect(remove(rung, at()).project.rungs).toEqual([]);
     expect(text(shiftRung(project([[A()], [Q()]], names), 1, -1))).toEqual(['(Q0)', 'A']);
+  });
+  it('keeps a moved element selected wherever it goes', () => {
+    // From the review of PR 2: the branch moves left when A leaves the series before it.
+    const before = one(A(), branch([B()], [C()]), Q());
+    const into = moveTo(before, at(0), { rung: 0, home: [1, 1], index: 1 });
+    expect(text(into)).toEqual(['[B, C A] (Q0)']);
+    expect(into.sel).toEqual(at(0, 1, 1));
+
+    const nested = one(A(), branch([B(), branch([C()], [leaf('nc', 5, 'A')])], [leaf('nc', 6, 'B')]), Q());
+    const series = (elements: Element[], home: number[]): { home: number[]; length: number }[] => [{ home, length: elements.length },
+      ...elements.flatMap((element, i) => element.type === 'branch' ? element.paths.flatMap((path, j) => series(path, [...home, i, j])) : [])];
+    const homes = series(nested.rungs[0].elements, []);
+    for (const id of [1, 2, 3, 5, 6]) for (const { home, length } of homes) for (let index = 0; index <= length; ++index) {
+      const edit = moveTo(nested, locate(nested, id)!, { rung: 0, home, index });
+      expect(selectedLeaf(edit.project, edit.sel)?.id).toBe(id);
+    }
   });
   it('deletes a branch but keeps what it was drawn around', () => {
     const rung = one(branch([A(), B()], [C()], [leaf('no', 9, 'A')]), Q());

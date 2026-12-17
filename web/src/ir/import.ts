@@ -1,10 +1,9 @@
 import { bindHardware, compileLadder, type Compilation } from '../compiler/compile';
 import { createAssignments, validateAssignments } from '../hardware/assignments';
 import type { Assignments, HardwareTag } from '../hardware/types';
+import { onlyFields, record, rejectDuplicateKeys, requireValid } from './strict';
 import { limits, type Program } from './types';
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const encoder = new TextEncoder();
 const validName = (value: unknown): value is string =>
@@ -18,18 +17,26 @@ export function importProgram(text: string): { result: Compilation; assignments:
     return { result, assignments: result.ok ? createAssignments(result.summary.hardwareTags) : {}, compiled: false };
   }
   try {
+    rejectDuplicateKeys(text);
     return importCompiled(data);
   } catch (error) {
     return { result: { ok: false, message: error instanceof Error ? error.message : 'Invalid VEX PLC program.' }, assignments: {}, compiled: true };
   }
 }
 
-function requireValid(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+/** The fields each device takes. A motor's depend on its action. */
+function bindingFields(binding: Record<string, unknown>): string[] {
+  switch (binding.device) {
+    case 'threeWireMotor': return ['device', 'port', 'velocityPct', 'direction'];
+    case 'servo': return ['device', 'port', 'onPositionPct', 'offPositionPct'];
+    case 'motor': return ['device', 'port', 'mode', 'velocityPct', 'stopMode', binding.mode === 'position' ? 'targetPositionDeg' : 'direction'];
+    default: return ['device', 'port'];
+  }
 }
 
 function importCompiled(data: Record<string, unknown>): { result: Compilation; assignments: Assignments; compiled: true } {
   requireValid(data.version === 1, 'Only VEX PLC program version 1 is supported.');
+  onlyFields(data, ['format', 'version', 'name', 'scanIntervalMs', 'tags', 'networks', 'hardware'], 'Program');
   requireValid(validName(data.name), 'The VEX PLC program name is invalid.');
   const interval = data.scanIntervalMs;
   requireValid(typeof interval === 'number' && Number.isInteger(interval) && interval >= 20 && interval <= 1000,
@@ -41,6 +48,7 @@ function importCompiled(data: Record<string, unknown>): { result: Compilation; a
     requireValid(record(tag) && validName(tag.name) && tag.name.trim() === tag.name && tag.type === 'bool' &&
       (tag.role === 'input' || tag.role === 'output' || tag.role === 'internal') &&
       (!Object.hasOwn(tag, 'initial') || tag.initial === false), 'Invalid Boolean tag in the VEX PLC program.');
+    onlyFields(tag, ['name', 'type', 'role', 'initial'], `Tag ${tag.name}`);
     requireValid(!roles.has(tag.name), `Duplicate tag: ${tag.name}.`);
     roles.set(tag.name, tag.role);
     if (tag.role !== 'internal') hardwareTags.push({ name: tag.name, role: tag.role });
@@ -52,6 +60,7 @@ function importCompiled(data: Record<string, unknown>): { result: Compilation; a
     requireValid(record(network) && sourceId(network.sourceNodeId) && typeof network.write === 'string' &&
       roles.has(network.write) && roles.get(network.write) !== 'input' && !writers.has(network.write),
     'Invalid network source or write tag.');
+    onlyFields(network, ['sourceNodeId', 'evaluate', 'instructionSourceNodeIds', 'write'], `Network for ${network.write}`);
     requireValid(Array.isArray(network.evaluate) && Array.isArray(network.instructionSourceNodeIds) &&
       network.instructionSourceNodeIds.length === network.evaluate.length && network.instructionSourceNodeIds.every(sourceId),
     `Invalid instruction sources for ${network.write}.`);
@@ -89,6 +98,7 @@ function importCompiled(data: Record<string, unknown>): { result: Compilation; a
     const device = binding.device;
     requireValid(device === 'digitalInput' || device === 'digitalOutput' || device === 'led' || device === 'threeWireMotor' ||
       device === 'servo' || device === 'motor', `Unsupported device for ${tag.name}.`);
+    onlyFields(binding, bindingFields(binding), `Hardware mapping for ${tag.name}`);
     draft.device = device;
     draft.port = (device === 'motor' ? typeof binding.port === 'number' : typeof binding.port === 'string') ? String(binding.port) : '';
     if (device === 'motor' || device === 'threeWireMotor') {

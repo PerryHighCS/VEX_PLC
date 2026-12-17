@@ -20,5 +20,6 @@ if (!['build', 'test'].includes(mode)) {
 }
 const build = path.join(root, 'build/runtime');
 run(cmake, ['-S', path.join(root, 'runtime'), '-B', build, '-DCMAKE_BUILD_TYPE=Debug']);
-run(cmake, ['--build', build, '--parallel']);
-if (mode === 'test') run(ctest, ['--test-dir', build, '--output-on-failure']);
+// Visual Studio and Xcode choose the configuration here instead of above.
+run(cmake, ['--build', build, '--config', 'Debug', '--parallel']);
+if (mode === 'test') run(ctest, ['--test-dir', build, '-C', 'Debug', '--output-on-failure']);
