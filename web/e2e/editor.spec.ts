@@ -611,6 +611,41 @@ test('shows the name prompt inside the box until the program is named', async ({
   expect(await downloaded(page, 'Save')).toMatch(/Untitled_program\.vex-ladder\.json$/);
 });
 
+test('saves the name still being typed when Save is pressed on the keyboard', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  async function saved() {
+    const event = page.waitForEvent('download');
+    await page.keyboard.press('Control+s');
+    const file = await event;
+    const path = test.info().outputPath(file.suggestedFilename());
+    await file.saveAs(path);
+    return { file: file.suggestedFilename(), project: JSON.parse(readFileSync(path, 'utf8')) as Project };
+  }
+  const name = page.getByRole('textbox', { name: 'Program name' });
+  await name.fill('Sorter');
+  const first = await saved();
+  expect(first.file).toBe('Sorter.vex-ladder.json');
+  expect(first.project.name).toBe('Sorter');
+  // Typing can carry on where it was.
+  await expect(name).toBeFocused();
+  await page.keyboard.type(' 2');
+  expect((await saved()).project.name).toBe('Sorter 2');
+
+  await tab(page, 'Tags').click();
+  await page.getByRole('textbox', { name: 'Name of Motor' }).fill('Belt');
+  const tags = (project: Project) => project.tags.map(tag => tag.name);
+  expect(tags((await saved()).project)).toContain('Belt');
+  const belt = page.getByRole('textbox', { name: 'Name of Belt' });
+  await expect(belt).toBeFocused();
+
+  // A name that cannot be used stays on screen with the reason, and the file keeps the last good one.
+  await belt.fill('Start');
+  expect(tags((await saved()).project)).toContain('Belt');
+  await expect(belt).toHaveValue('Start');
+  await expect(belt).toHaveAttribute('aria-invalid', 'true');
+});
+
 test('deletes only the branch line whose trash can is pressed', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
