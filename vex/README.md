@@ -77,7 +77,7 @@ Record device/firmware versions, actual wiring, date, operator, and results in [
 
 ## Download a packaged application from the converter
 
-After assigning all hardware, click **Download VEX binary**. The file contains the V5 runtime plus your compiled logic and mappings. The same card offers **Download JSON** for the SD workflow.
+After assigning all hardware, click **Download VEX binary**. The file contains the V5 runtime plus your compiled logic and mappings. The same card offers **Download JSON** for the SD workflow. The converter can import either file again, with its hardware settings.
 
 On a Mac with the official extension installed, connect the Brain directly by USB or connect a V5 Controller over USB with its VEXnet link to the powered Brain active. Use the bundled utility with `--json` to check the connection and with `--programs` to verify that it can reach the Brain and list slots. If the Controller appears without Brain information, check the Controller's link to the Brain. Close the VEX VS Code windows and stop any earlier Terminal upload before using the utility. Choose an unused slot. This example uses slot 2:
 
@@ -102,7 +102,7 @@ The wrapper copies the linked binary into `web/public/vex/plc-template.bin`. Vit
 
 The ladder editor and the MakersDeck converter upload the same way. Open either page over HTTPS or localhost and finish mapping its inputs and outputs. Select the Brain slot you want to write, then click **Upload to VEX**. Select the Brain's system serial port for a direct USB connection, or select the USB-connected V5 Controller while it is linked to the powered Brain over VEXnet. Close other VEX tools that have the serial port open.
 
-The page packages the same binary offered by **Download VEX binary**, then gzips it for the serial transfer when that reduces its size. The downloaded file remains a raw binary. It uses the pinned MIT-licensed [@v5x/serial](https://docs.v5x.dev/serial/overview) library to write the slot metadata and binary, and to switch the linked Controller to its download channel. Wait for the upload to finish, then start the selected slot on the Brain. The selected slot's existing program is replaced. Start and stop remain on the Brain.
+The page packages the same binary offered by **Download VEX binary** on the converter and **Export VEX binary** in the editor, then gzips it for the serial transfer when that reduces its size. The downloaded file remains a raw binary. It uses the pinned MIT-licensed [@v5x/serial](https://docs.v5x.dev/serial/overview) library to write the slot metadata and binary, and to switch the linked Controller to its download channel. Wait for the upload to finish, then start the selected slot on the Brain. The selected slot's existing program is replaced. Start and stop remain on the Brain.
 
 The browser picker and packaging workflows are covered by desktop tests. Complete the direct USB and Controller upload checks in [physical acceptance](../docs/hardware-acceptance.md) before relying on browser transfer in class. Downloaded files can still be transferred with the official utility.
 

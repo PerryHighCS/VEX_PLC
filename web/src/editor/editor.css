@@ -17,12 +17,19 @@
 .program-menu { position: relative; }
 .menu-button svg, .branch-ends svg, .rung-tool svg, .rung-handle svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .editor .menu-button { padding: 7px 10px; }
-.program-menu ul { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; min-width: 190px; margin: 0; padding: 6px; list-style: none; background: white; border: 1px solid #c3cdc4; border-radius: 8px; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
-.editor .program-menu li button { width: 100%; border: 0; background: none; color: inherit; text-align: left; font-weight: 500; }
-.editor .program-menu li button:hover { background: #edf5ee; }
-.program-menu li button:focus-visible { outline-offset: -2px; }
+.menu-panel { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: max-content; min-width: 250px; background: white; border: 1px solid #c3cdc4; border-radius: 10px; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
+.menu-panel ul { margin: 0; padding: 6px; list-style: none; }
+.menu-panel ul + ul { border-top: 1px solid #d9dfd7; }
+.editor .menu-panel button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; font-weight: 500; }
+.editor .menu-panel button:hover { background: #edf5ee; }
+.menu-panel button:focus-visible { outline-offset: -2px; }
+.editor .menu-panel button:disabled { background: none; color: #6b786f; }
+.menu-panel button:disabled svg { opacity: .5; }
+.menu-panel small { display: block; font-size: .8rem; font-weight: 400; }
+.menu-panel svg { flex: none; fill: none; stroke: #35584a; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.menu-panel kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: .85rem; color: #536258; }
 
-.tab-bar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid #d9dfd7; }
+.tab-bar { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid #d9dfd7; }
 .tab-bar > .button-row { padding-bottom: 8px; }
 .tabs { display: flex; gap: 4px; }
 .editor .tabs button { display: flex; align-items: center; gap: 7px; margin-bottom: -1px; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #536258; font-size: 1.1rem; }
@@ -67,20 +74,22 @@
 .ladder { list-style: none; margin: 0; padding: 0; }
 .rung { display: flex; }
 .rung.is-current { background: #f7faf6; }
-.editor .rung-number { flex: 0 0 36px; padding: 0; border: 0; border-radius: 0; background: #edf0ec; color: #3f5147; font-variant-numeric: tabular-nums; }
-.editor .rung-number[aria-pressed="true"] { background: var(--sel); color: white; }
-.editor .rung-number.has-problem { box-shadow: inset 4px 0 #b3402a; }
+.rung-bar { flex: 0 0 40px; display: flex; flex-direction: column; background: #edf0ec; color: #3f5147; }
+.rung + .rung .rung-bar { border-top: 2px solid white; }
+.rung-bar.is-selected { background: var(--sel); color: white; }
+.rung-bar.has-problem { box-shadow: inset 4px 0 #b3402a; }
+.editor .rung-number { height: 22px; margin-top: auto; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; line-height: 1; font-variant-numeric: tabular-nums; }
+/* With the number's top margin, this shares a tall rung's spare height equally around the number and trash can. */
+.editor .rung-number + .rung-tool { margin-block: auto; }
+.rung-handle { flex: none; display: grid; place-items: center; height: 12px; cursor: grab; touch-action: none; }
+.rung-handle:active { cursor: grabbing; }
+.rung-handle svg { stroke-width: 2.5; opacity: .75; }
 .rung-number:focus-visible, .leaf:focus-visible, .empty-path:focus-visible { outline-offset: -2px; }
 .rung.drop-above { box-shadow: 0 -4px var(--sel); }
 .rung.drop-below { box-shadow: 0 4px var(--sel); }
-.rung-handle { flex: none; display: flex; align-items: center; padding: 0 5px; color: #6d7f74; cursor: grab; touch-action: none; }
-.rung-handle svg { stroke-width: 3; }
-.rung-handle:hover { background: #edf0ec; }
-.rung-handle:active { cursor: grabbing; }
-.rung-tools { flex: none; display: grid; grid-template-columns: 28px; gap: 2px; align-content: center; padding: 4px 6px 4px 0; }
-.editor .rung-tool { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: none; color: #35584a; }
-.editor .rung-tool:hover:not(:disabled) { background: #dfeae1; }
-.editor .rung-tool:disabled { color: #b5c0b8; }
+.editor .rung-tool { display: grid; place-items: center; height: 22px; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; }
+.rung-handle:hover, .editor .rung-number:hover, .editor .rung-tool:hover:not(:disabled) { background: rgb(23 36 30 / .12); }
+.editor .rung-tool:disabled { opacity: .35; }
 .rung-tool:focus-visible { outline-offset: -2px; }
 /* Rungs touch, so the rails run unbroken down the ladder. The divider is drawn between them. */
 .rung-body { flex: 1; min-width: 0; margin-left: 14px; border-inline: 4px solid var(--wire); }
@@ -168,3 +177,11 @@
 .editor [hidden] { display: none; }
 .file-status { margin: 12px 0 0; }
 .file-status:empty { margin: 0; }
+.toast-region { position: fixed; z-index: 10; bottom: 20px; left: 16px; right: 16px; display: flex; justify-content: center; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 8px; max-width: 560px; padding: 6px 6px 6px 16px; border-radius: 8px; background: #193025; color: white; box-shadow: 0 8px 24px rgb(23 36 30 / .3); pointer-events: auto; animation: toast-in .18s ease-out; }
+.toast span { min-width: 0; overflow-wrap: anywhere; }
+.editor .toast button { flex: none; display: grid; place-items: center; padding: 6px; border: 0; border-radius: 5px; background: none; color: inherit; }
+.editor .toast button:hover { background: rgb(255 255 255 / .15); }
+.toast svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

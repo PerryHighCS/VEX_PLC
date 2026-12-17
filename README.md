@@ -9,9 +9,9 @@ An educational PLC for the VEX V5 Brain. Students draw ladder logic in the brows
 3. Fix anything listed under the ladder. On the **Tags** tab, open **Set up** on each input and output and choose its device and port. A checkmark shows it is ready. A warning icon on the **Ladder** or **Tags** tab means something there still needs fixing.
 4. Select **Upload to Brain** in the program menu (☰), pick a slot, and select **Upload to VEX**. This needs Chrome or Edge.
 
-Rungs run top to bottom, and later rungs see new values in the same scan. Drag elements to move them, drag the dots on a branch to resize it, and drag the handle at the left of a rung to reorder it. Buttons do the same for rungs and branches. From the keyboard, arrow keys move through the ladder, Enter edits, Delete removes (asking first for a rung with anything on it), and Ctrl+Z undoes.
+Rungs run top to bottom, and later rungs see new values in the same scan. Drag elements to move them, drag the dots on a branch to resize it, and drag the dots at the top or bottom of the bar beside a rung to reorder it. Buttons do the same for rungs and branches. From the keyboard, arrow keys move through the ladder, Enter edits, Delete removes (asking first for a rung with anything on it), and Ctrl+Z undoes.
 
-The browser keeps one draft automatically, and asks before you leave with changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. The [plan](docs/ladder-editor-plan.md) lists what comes next: set/reset, edges, timers, counters, and sensors.
+The browser keeps one draft automatically, and asks before you leave with changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. **Export VEX binary** saves a file to upload to a Brain yourself, and **Import VEX binary** restores the diagram from it. The [plan](docs/ladder-editor-plan.md) lists what comes next: set/reset, edges, timers, counters, and sensors.
 
 ## Current status
 

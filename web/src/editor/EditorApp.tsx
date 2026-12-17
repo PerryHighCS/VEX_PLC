@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react';
 import { bindHardware } from '../compiler/compile';
 import { compileProject } from '../compiler/ladder';
 import { validateAssignments } from '../hardware/assignments';
-import { save } from '../packaging/save';
+import { fileName, save } from '../packaging/save';
+import { isV5Binary, programJson, readV5File } from '../packaging/v5';
+import { buildV5Binary } from '../transfer/v5';
 import { hardwareTags, openProject, saveProject } from '../project/file';
 import { projectLimits, type Project } from '../project/types';
 import BrainPanel, { type BrainTask } from './BrainPanel';
@@ -16,12 +18,14 @@ import Inspector from './Inspector';
 import ProgramMenu from './ProgramMenu';
 import LadderCanvas, { LeafSymbol } from './LadderCanvas';
 import TabBar from './TabBar';
+import Toast, { type Notice } from './Toast';
 import { TagTable } from './Tags';
 import './editor.css';
 
 const key = draftKey(import.meta.env.BASE_URL);
 // Programs that hold no work of the student's own.
 const untouched = [blankProject(), latchExample()].map(saveProject);
+const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 function firstDraft(): Draft {
   try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
 }
@@ -32,7 +36,8 @@ export default function EditorApp() {
   const { project, text, sel } = state;
   const [savedText, setSavedText] = useState(draft.unsaved ? null : text);
   const unsaved = text !== savedText && !untouched.includes(text);
-  const [message, setMessage] = useState(draft.project ? 'Restored the draft saved in this browser.' : '');
+  const [notice, setNotice] = useState<Notice | null>(draft.project ? { text: 'Restored the draft saved in this browser.' } : null);
+  const dismiss = useCallback(() => setNotice(null), []);
   const [error, setError] = useState('');
   const [autosave, setAutosave] = useState<'saved' | 'failed'>('saved');
   const [tab, setTab] = useState<'ladder' | 'tags'>('ladder');
@@ -40,6 +45,7 @@ export default function EditorApp() {
   const [brainTask, setBrainTask] = useState<BrainTask>('upload');
   const showBrain = (task: BrainTask) => { setBrainTask(task); setBrainOpen(true); };
   const fileInput = useRef<HTMLInputElement>(null);
+  const binaryInput = useRef<HTMLInputElement>(null);
   const editField = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 
   const compiled = useMemo(() => compileProject(project), [project]);
@@ -58,14 +64,13 @@ export default function EditorApp() {
   const bound = compiled.ok && validation.ok ? bindHardware(compiled.program, validation.hardware) : null;
 
   const change = (edit: (project: Project, sel: Selection) => Edit | Project, merge?: string) => {
-    setMessage('');
     setError('');
     dispatch({ type: 'edit', change: edit, merge });
   };
   function replace(next: Project, what: string) {
     change(() => ({ project: next, sel: next.rungs.length ? { rung: 0, trail: [] } : null }));
     setTab('ladder');
-    setMessage(what);
+    setNotice({ text: what });
   }
 
   useEffect(() => {
@@ -80,17 +85,41 @@ export default function EditorApp() {
 
   function saveFile() {
     setError('');
-    const name = project.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'program';
     try {
-      save(new Blob([text], { type: 'application/json' }), `${name}.vex-ladder.json`);
+      save(new Blob([text], { type: 'application/json' }), `${fileName(project.name)}.vex-ladder.json`);
       setSavedText(text);
     } catch { setError('The project could not be saved. Try again.'); }
   }
+  async function exportBinary() {
+    if (!bound?.ok) return;
+    setError('');
+    const name = `${fileName(project.name)}.bin`;
+    try {
+      save(new Blob([await buildV5Binary(programJson(bound.program), text)], { type: 'application/octet-stream' }), name);
+      setSavedText(text); // The file holds the diagram too.
+      setNotice({ text: `Exported ${name}. Upload it to a Brain yourself, or import it here later.` });
+    } catch (cause) { setError(`Could not export the VEX binary. ${cause instanceof Error ? cause.message : ''}`); }
+  }
+  function chooseFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (file) void openFile(file);
+    event.target.value = '';
+  }
   async function openFile(file: File) {
     setError('');
-    if (file.size > projectLimits.bytes) { setError('The project exceeds the 1 MiB file limit.'); return; }
+    const binary = isV5Binary(file);
+    if (!binary && file.size > projectLimits.bytes) { setError('The project exceeds the 1 MiB file limit.'); return; }
     try {
-      const opened = openProject(await file.text());
+      let text: string | null;
+      if (binary) {
+        try { text = (await readV5File(file)).project; }
+        catch (cause) { setError(`Could not open ${file.name}. ${cause instanceof Error ? cause.message : ''}`); return; }
+        if (text === null) {
+          setError(`${file.name} has no ladder diagram. Open it on the MakersDeck converter page instead.`);
+          return;
+        }
+      } else text = await file.text();
+      const opened = openProject(text);
       if (opened.ok) {
         replace(opened.project, `Opened ${file.name}.`);
         setSavedText(saveProject(opened.project));
@@ -113,6 +142,8 @@ export default function EditorApp() {
   });
 
   const problemCount = compiled.ok ? 0 : compiled.diagnostics.length;
+  const exportBlocked = problemCount ? 'Fix the ladder problems first' : unready.length ? 'Set up the tags first' :
+    bound?.ok ? undefined : 'The program is too large';
   const status = problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` :
     unready.length ? `No errors. Next, set up ${unready.join(', ')} in Tags.` :
     bound?.ok ? 'No errors. Ready to upload.' : 'No errors, but the program is too large to upload.';
@@ -125,36 +156,42 @@ export default function EditorApp() {
       </div>
     </header>
 
-    <section className="panel" aria-labelledby="program-title">
-      <h2 id="program-title" className="visually-hidden">Program</h2>
-      <div className="file-bar">
-        <ProgramMenu items={[
-          { label: 'New', onSelect: () => replace(blankProject(), 'Started a new program.') },
-          { label: 'Open', onSelect: () => fileInput.current!.click() },
-          { label: 'Save', onSelect: saveFile },
-          { label: 'Upload to Brain', onSelect: () => showBrain('upload') },
-          { label: 'Download from Brain', onSelect: () => showBrain('download') },
-          { label: 'Load example', onSelect: () => replace(latchExample(), 'Loaded the motor-latch example.') },
-        ]} />
-        <input ref={fileInput} type="file" hidden accept=".json,application/json" aria-label="Open a ladder project" onChange={event => {
-          const file = event.target.files?.[0];
-          if (file) void openFile(file);
-          event.target.value = '';
-        }} />
-        <CommitField label="Program name" hideLabel placeholder="Program name" value={project.name === untitled ? '' : project.name} onCommit={entered => {
-          const name = entered || untitled;
-          const problem = tagNameProblem({ ...project, tags: [] }, name) && 'Use a program name of at most 128 bytes.';
-          if (!problem) change(current => ({ ...current, name }));
-          return problem || null;
-        }} />
-      </div>
-      <p className="note file-status" role="status">{message || (autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.')}</p>
-      {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
-      {draft.unreadable && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
-        <button type="button" className="secondary" onClick={() => save(new Blob([draft.unreadable!], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button></p>}
-    </section>
-
     <div className="panel">
+      <section aria-labelledby="program-title">
+        <h2 id="program-title" className="visually-hidden">Program</h2>
+        <div className="file-bar">
+          <ProgramMenu groups={[
+            { label: 'File', items: [
+              { label: 'New', icon: 'new', onSelect: () => replace(blankProject(), 'Started a new program.') },
+              { label: 'Open', icon: 'open', onSelect: () => fileInput.current!.click() },
+              { label: 'Save', icon: 'save', shortcut: saveShortcut, onSelect: saveFile },
+            ] },
+            { label: 'Brain', items: [
+              { label: 'Upload to Brain', icon: 'upload', onSelect: () => showBrain('upload') },
+              { label: 'Download from Brain', icon: 'download', onSelect: () => showBrain('download') },
+            ] },
+            { label: 'VEX binary', items: [
+              { label: 'Import VEX binary', icon: 'import', onSelect: () => binaryInput.current!.click() },
+              { label: 'Export VEX binary', icon: 'export', blocked: exportBlocked, onSelect: () => void exportBinary() },
+            ] },
+            { label: 'Example', items: [
+              { label: 'Load example', icon: 'example', onSelect: () => replace(latchExample(), 'Loaded the motor-latch example.') },
+            ] },
+          ]} />
+          <input ref={fileInput} type="file" hidden accept=".json,application/json" aria-label="Open a ladder project" onChange={chooseFile} />
+          <input ref={binaryInput} type="file" hidden accept=".bin" aria-label="Import a VEX binary" onChange={chooseFile} />
+          <CommitField label="Program name" hideLabel placeholder="Program name" value={project.name === untitled ? '' : project.name} onCommit={entered => {
+            const name = entered || untitled;
+            const problem = tagNameProblem({ ...project, tags: [] }, name) && 'Use a program name of at most 128 bytes.';
+            if (!problem) change(current => ({ ...current, name }));
+            return problem || null;
+          }} />
+        </div>
+        <p className="note file-status" role="status">{autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
+        {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
+        {draft.unreadable && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
+          <button type="button" className="secondary" onClick={() => save(new Blob([draft.unreadable!], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button></p>}
+      </section>
       <TabBar label="Program parts" current={tab} onSelect={setTab} tabs={[
         { id: 'ladder', label: 'Ladder', warning: problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` : '' },
         { id: 'tags', label: 'Tags', warning: unready.length ? `${unready.length} to set up` : '' },
@@ -210,6 +247,7 @@ export default function EditorApp() {
         setBrainOpen(false);
         return '';
       }} />
+    <Toast notice={notice} onDone={dismiss} />
     <footer>Perry High CS · VEX PLC · <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a></footer>
   </main>;
 }

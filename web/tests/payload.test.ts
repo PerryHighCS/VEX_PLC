@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { extractV5Payload, packageV5 } from '../src/packaging/v5';
+import { extractV5Payload, packageV5, readV5File } from '../src/packaging/v5';
 import { saveProject } from '../src/project/file';
 import { latchProject } from '../test-support/project';
 
@@ -53,4 +53,11 @@ test('refuses unknown programs, absent slots, and duplicate slots', () => {
   expect(() => extractV5Payload(legacyBinary(program(3)))).toThrow('supported VEX PLC program');
   expect(() => extractV5Payload(new Uint8Array(64))).toThrow('no VEX PLC program slot');
   expect(() => extractV5Payload(Buffer.concat([legacyBinary(program(1)), file]))).toThrow('multiple program slots');
+});
+
+test('reads a downloaded binary file, and refuses an oversized one', async () => {
+  const project = saveProject(latchProject());
+  const binary = packageV5(template, program(2), project);
+  await expect(readV5File(new File([binary], 'latch.bin'))).resolves.toEqual({ program: program(2), project });
+  await expect(readV5File(new File([new Uint8Array(2 * capacity + 1)], 'big.bin'))).rejects.toThrow('too large');
 });

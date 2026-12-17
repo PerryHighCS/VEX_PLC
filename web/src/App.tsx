@@ -7,6 +7,7 @@ import HardwareAssignments from './components/HardwareAssignments';
 import BrainReadback from './components/BrainReadback';
 import ProgramDownload from './components/ProgramDownload';
 import { save } from './packaging/save';
+import { isV5Binary, readV5File } from './packaging/v5';
 import { validateAssignments } from './hardware/assignments';
 import type { Assignments } from './hardware/types';
 
@@ -43,16 +44,23 @@ export default function App() {
     setResult(null);
     setAssignments({});
     setFilename(file.name);
-    if (file.size > limits.importBytes) {
+    const binary = isV5Binary(file);
+    if (!binary && file.size > limits.importBytes) {
       setResult({ ok: false, message: 'The file exceeds the 1 MiB import limit.' });
       return;
     }
     setReading(true);
     try {
-      const text = await file.text();
+      let text: string;
+      if (binary) {
+        const { program, project } = await readV5File(file);
+        if (project) throw new Error('This binary holds a ladder editor program. Use Import VEX binary on the Ladder editor page.');
+        text = program;
+      } else text = await file.text();
       if (current === request.current) inspect(text);
-    } catch {
-      if (current === request.current) setResult({ ok: false, message: 'The file could not be read. Try importing it again.' });
+    } catch (cause) {
+      const message = binary && cause instanceof Error ? cause.message : 'The file could not be read. Try importing it again.';
+      if (current === request.current) setResult({ ok: false, message });
     } finally {
       if (current === request.current) setReading(false);
     }
@@ -83,9 +91,9 @@ export default function App() {
         </button>
       </>}
       <div id="import-controls" hidden={!importExpanded}>
-      <p>Choose a MakersDeck Ladder export or a compiled VEX PLC JSON file.</p>
-      <label htmlFor="program-file">Program JSON file</label>
-      <input id="program-file" type="file" accept=".json,application/json" disabled={reading}
+      <p>Choose a MakersDeck Ladder export, a compiled VEX PLC JSON file, or a downloaded VEX binary.</p>
+      <label htmlFor="program-file">Program file</label>
+      <input id="program-file" type="file" accept=".json,application/json,.bin" disabled={reading}
         onChange={event => {
           const file = event.target.files?.[0];
           if (file) void importFile(file);

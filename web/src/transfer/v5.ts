@@ -131,12 +131,13 @@ export async function uploadV5(
 export async function readV5(
   serial: Serial,
   slot: ZerobaseSlotNumber,
-  progress: (message: string) => void,
+  progress: (message: string, percent?: number) => void,
 ): Promise<SlotPayload | null> {
   return withV5(serial, progress, async (connection, route) => {
     progress(`Reading slot ${slot + 1} ${route}…`);
     let binary = await readSlotBinary(connection, slot + 1, (current, total) => {
-      progress(`Reading slot ${slot + 1} ${route}: ${Math.floor(100 * current / total)}%`);
+      const percent = Math.min(100, Math.floor(100 * current / total));
+      progress(`Reading slot ${slot + 1} ${route}: ${percent}%`, percent);
     });
     // vexcom can store a gzip-compressed application in the same slot.
     if (binary[0] === 0x1f && binary[1] === 0x8b) {

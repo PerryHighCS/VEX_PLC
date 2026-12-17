@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ZerobaseSlotNumber } from '@v5x/serial';
 import { readV5 } from '../transfer/v5';
 import type { SlotPayload } from '../packaging/v5';
+import TransferProgress from './TransferProgress';
 
 export default function BrainReadback({ title, button, onRead, collapsible = true }: {
   title: string;
@@ -13,24 +14,25 @@ export default function BrainReadback({ title, button, onRead, collapsible = tru
 }) {
   const [slot, setSlot] = useState('');
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<{ message: string; percent?: number } | null>(null);
   const [error, setError] = useState('');
   if (!window.isSecureContext || !('serial' in navigator)) return null;
 
   async function read() {
     if (busy || slot === '') return;
     setError('');
-    setStatus('');
+    setStatus({ message: 'Choose a VEX device…' });
     setBusy(true);
     try {
-      const payload = await readV5(navigator.serial, Number(slot) as ZerobaseSlotNumber, setStatus);
+      const payload = await readV5(navigator.serial, Number(slot) as ZerobaseSlotNumber, (message, percent) => setStatus({ message, percent }));
       if (payload === null) {
-        setStatus('');
+        setStatus(null);
         return;
       }
-      setStatus(onRead(payload, Number(slot) + 1));
+      const message = onRead(payload, Number(slot) + 1);
+      setStatus(message ? { message, percent: 100 } : null);
     } catch (cause) {
-      setStatus('');
+      setStatus(null);
       setError(`Could not read the PLC program. ${cause instanceof Error ? cause.message : ''}`);
     } finally {
       setBusy(false);
@@ -44,7 +46,7 @@ export default function BrainReadback({ title, button, onRead, collapsible = tru
       {Array.from({ length: 8 }, (_, index) => <option key={index} value={index}>Slot {index + 1}</option>)}
     </select>
     <button onClick={read} disabled={busy || slot === ''}>{button}</button>
-    {status && <p role="status">{status}</p>}
+    {status && <TransferProgress label="VEX download" message={status.message} percent={status.percent} />}
     {error && <p role="alert" className="error">{error}</p>}
   </>;
   return collapsible ? <details className="brain-readback"><summary>{title}</summary>{controls}</details> :

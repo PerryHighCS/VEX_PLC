@@ -63,7 +63,7 @@ footer { margin-top: 32px; }
 .brain-readback summary { cursor: pointer; }
 .brain-readback label, .brain-readback select { margin-right: 8px; }
 
-.upload-progress {
+.transfer-progress {
   display: grid;
   position: relative;
   isolation: isolate;
@@ -75,7 +75,7 @@ footer { margin-top: 32px; }
   background: #edf2ed;
   color: #193025;
 }
-.upload-progress progress {
+.transfer-progress progress {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -86,7 +86,7 @@ footer { margin-top: 32px; }
   accent-color: #a4d4b3;
   background: #edf2ed;
 }
-.upload-progress progress::-webkit-progress-bar { background: #edf2ed; }
-.upload-progress progress::-webkit-progress-value { background: #a4d4b3; }
-.upload-progress progress::-moz-progress-bar { background: #a4d4b3; }
-.upload-progress span { padding: 6px 10px; text-align: center; font-size: 0.9rem; }
+.transfer-progress progress::-webkit-progress-bar { background: #edf2ed; }
+.transfer-progress progress::-webkit-progress-value { background: #a4d4b3; }
+.transfer-progress progress::-moz-progress-bar { background: #a4d4b3; }
+.transfer-progress span { padding: 6px 10px; text-align: center; font-size: 0.9rem; }

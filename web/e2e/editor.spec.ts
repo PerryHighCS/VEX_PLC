@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { extractV5Payload } from '../src/packaging/v5';
 import type { Project } from '../src/project/types';
 import { runNative, latchOutputs } from '../test-support/native';
@@ -21,8 +22,9 @@ async function useTag(page: Page, name: string, newType?: string) {
   await expect(page.getByRole('listbox')).toBeHidden();
 }
 async function downloaded(page: Page, button: string) {
+  const inMenu = ['Save', 'Export VEX binary'].includes(button);
   const event = page.waitForEvent('download');
-  if (button === 'Save') await menu(page, button);
+  if (inMenu) await menu(page, button);
   else await page.getByRole('button', { name: button, exact: true }).click();
   const file = await event;
   const path = test.info().outputPath(file.suggestedFilename());
@@ -49,10 +51,7 @@ async function mapLatch(page: Page) {
 }
 const brain = (page: Page) => page.getByRole('dialog', { name: 'Upload to Brain' });
 async function downloadBinary(page: Page) {
-  await menu(page, 'Upload to Brain');
-  const path = await downloaded(page, 'Download VEX binary');
-  await page.keyboard.press('Escape');
-  await expect(brain(page)).toBeHidden();
+  const path = await downloaded(page, 'Export VEX binary');
   return extractV5Payload(readFileSync(path));
 }
 
@@ -79,9 +78,14 @@ test('draws, maps, and packages a latch that runs in the C++ runtime', async ({ 
 
   await menu(page, 'Upload to Brain');
   await expect(brain(page)).toContainText('Choose a device and port in Tags for: Start, Motor, Stop.');
-  await expect(page.getByRole('button', { name: 'Download VEX binary' })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('brain-panel.png') });
   await brain(page).getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  const exporting = page.getByRole('button', { name: 'Export VEX binary', exact: true });
+  await expect(exporting).toBeDisabled();
+  await expect(exporting).toContainText('Set up the tags first');
+  await page.screenshot({ path: test.info().outputPath('menu-blocked.png') });
+  await page.keyboard.press('Escape');
   await mapLatch(page);
   await tab(page, 'Ladder').click();
   await expect(page.getByText('No errors. Ready to upload.')).toBeVisible();
@@ -265,9 +269,7 @@ test('clears an upload result when the program changes', async ({ page }) => {
   await mapLatch(page);
   await menu(page, 'Upload to Brain');
   await page.getByLabel('Brain slot (replaces its program)').selectOption({ label: 'Slot 3' });
-  // Uploading is the main path, so the file download comes after it.
-  await expect(brain(page).locator('.program-download button')).toHaveText(['Upload to VEX', 'Download VEX binary']);
-  await expect(page.getByRole('button', { name: 'Download VEX binary' })).toHaveAccessibleDescription('For manual upload to a VEX Brain');
+  await expect(brain(page).locator('.program-download button')).toHaveText(['Upload to VEX']);
   await page.screenshot({ path: test.info().outputPath('upload-panel.png') });
   await page.getByRole('button', { name: 'Upload to VEX' }).click();
   const result = brain(page).getByRole('alert');
@@ -299,15 +301,24 @@ test('moves, adds, and deletes rungs from the buttons and the drag handle', asyn
   await page.getByRole('button', { name: 'Move rung 3 up' }).click();
   await expect(order()).toHaveText(['one', 'three', 'two']);
 
-  async function dragRung(from: number, to: number, place: number) {
-    const handle = (await page.locator('.rung-handle').nth(from).boundingBox())!;
+  async function dragRung(from: number, to: number, place: number, end: 'first' | 'last') {
+    const handle = (await page.locator('.rung').nth(from).locator('.rung-handle')[end]().boundingBox())!;
     const target = (await page.locator('.rung').nth(to).boundingBox())!;
     await page.mouse.move(handle.x + 5, handle.y + handle.height / 2); await page.mouse.down();
     await page.mouse.move(handle.x + 5, target.y + target.height * place, { steps: 5 }); await page.mouse.up();
   }
-  await dragRung(0, 2, 0.9);
+  // One bar: a grip at each end, with the number and trash can in the middle.
+  const parts = await page.locator('.rung-bar').first().evaluate(bar => {
+    const { top, bottom } = bar.getBoundingClientRect();
+    const boxes = [...bar.children].map(part => part.getBoundingClientRect());
+    return { names: [...bar.children].map(part => part.className), ends: [boxes[0].top - top, bottom - boxes[5].bottom],
+    };
+  });
+  expect(parts.names).toEqual(['rung-handle', 'rung-tool', 'rung-number', 'rung-tool', 'rung-tool', 'rung-handle']);
+  expect(parts.ends).toEqual([0, 0]);
+  await dragRung(0, 2, 0.9, 'first');
   await expect(order()).toHaveText(['three', 'two', 'one']);
-  await dragRung(2, 0, 0.1);
+  await dragRung(2, 0, 0.1, 'last');
   await expect(order()).toHaveText(['one', 'three', 'two']);
 
   // From the keyboard: focus stays with the work after a button removes itself.
@@ -385,6 +396,14 @@ test('draws the side rails unbroken from rung to rung', async ({ page }) => {
     expect(box.top).toBeCloseTo(boxes[index].bottom, 1);
     expect([box.left, box.right]).toEqual([boxes[index].left, boxes[index].right]);
   }
+  // A tall rung spreads its tools out evenly.
+  const gaps = await page.locator('.rung-bar').first().evaluate(bar => {
+    const parts = [...bar.querySelectorAll('button')].map(part => part.getBoundingClientRect());
+    return parts.slice(1).map((part, index) => part.top - parts[index].bottom);
+  });
+  expect(gaps).toHaveLength(3);
+  expect(gaps[0]).toBeGreaterThan(10);
+  for (const gap of gaps) expect(gap).toBeCloseTo(gaps[0], 1);
   await page.screenshot({ path: test.info().outputPath('rails.png'), fullPage: true });
 });
 
@@ -609,4 +628,79 @@ test('deletes only the branch line whose trash can is pressed', async ({ page })
   await page.getByRole('button', { name: 'Delete branch path 2', exact: true }).click();
   await expect(motor).toHaveCount(0);
   await expect(empty).toHaveCount(1);
+});
+
+test('shows reading a slot in the same progress bar as uploading', async ({ page }) => {
+  // A port that never finishes opening holds the transfer at its first step.
+  await page.addInitScript(() => {
+    const port = Object.assign(new EventTarget(), { readable: null, writable: null, getInfo: () => ({ usbVendorId: 10376, usbProductId: 1281 }), open: () => new Promise(() => {}) });
+    Object.defineProperty(navigator, 'serial', { configurable: true,
+      value: Object.assign(new EventTarget(), { requestPort: async () => port, getPorts: async () => [port] }) });
+  });
+  await page.goto('./');
+  await menu(page, 'Download from Brain');
+  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
+  await page.getByRole('button', { name: 'Download program' }).click();
+  const bar = page.getByRole('progressbar', { name: 'VEX download' });
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute('aria-valuetext', 'Connecting to VEX…');
+  await expect(page.locator('.transfer-progress')).toHaveText('Connecting to VEX…');
+  // Show it part way, as it looks while reading.
+  await bar.evaluate(element => { (element as HTMLProgressElement).value = 40; });
+  await page.screenshot({ path: test.info().outputPath('read-progress.png') });
+});
+
+test('imports the diagram from a downloaded VEX binary', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example');
+  await mapLatch(page);
+  const saved = readFileSync(await downloaded(page, 'Save'), 'utf8');
+  const binary = await downloaded(page, 'Export VEX binary');
+  await expect(page.locator('.toast')).toContainText('Exported Motor_latch.bin.');
+  await menu(page, 'New');
+  await expect(elements(page)).toHaveCount(0);
+
+  const choosing = page.waitForEvent('filechooser');
+  await menu(page, 'Import VEX binary');
+  await (await choosing).setFiles(binary);
+  await expect(page.getByText(/^Opened .*\.bin\.$/)).toBeVisible();
+  await expect(elements(page)).toHaveCount(4);
+  expect(readFileSync(await downloaded(page, 'Save'), 'utf8')).toBe(saved);
+
+  // Files without a diagram leave the program alone.
+  const input = page.getByLabel('Import a VEX binary');
+  await input.setInputFiles(fileURLToPath(new URL('../public/vex/plc-template.bin', import.meta.url)));
+  await expect(page.getByRole('alert')).toContainText('has no ladder diagram');
+  await input.setInputFiles({ name: 'other.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64) });
+  await expect(page.getByRole('alert')).toContainText('no VEX PLC program slot');
+  await expect(elements(page)).toHaveCount(4);
+
+  // The converter points to this page for the same file.
+  await page.goto('./makersdeck/');
+  await page.getByLabel('Program file').setInputFiles(binary);
+  await expect(page.getByRole('alert')).toContainText('Ladder editor page');
+});
+
+test('reports file events in a toast that leaves by itself', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('./');
+  const toast = page.locator('.toast');
+  await expect(toast).toHaveCount(0);
+  await menu(page, 'Load example');
+  await expect(toast).toHaveText('Loaded the motor-latch example.');
+  await page.screenshot({ path: test.info().outputPath('toast.png') });
+  // It waits while the pointer is on it.
+  await toast.hover();
+  await page.clock.runFor(20_000);
+  await expect(toast).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(6_000);
+  await expect(toast).toHaveCount(0);
+  // The same event shows it again, and it can be closed.
+  await menu(page, 'Load example');
+  await expect(toast).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss message' }).click();
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  await expect(toast).toHaveText('Restored the draft saved in this browser.');
 });

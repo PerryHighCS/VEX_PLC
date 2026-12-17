@@ -15,9 +15,9 @@ test('loads the production page under the Pages subpath and imports an export', 
   await page.goto('./makersdeck/');
   await expect(page).toHaveTitle('VEX PLC · MakersDeck converter');
   await expect(page.locator('.workflow-cards section.panel')).toHaveCount(1);
-  await expect(page.getByLabel('Program JSON file')).toBeVisible();
+  await expect(page.getByLabel('Program file')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('import-only.png'), fullPage: true });
-  await page.getByLabel('Program JSON file').setInputFiles(sample('motorLatch.json'));
+  await page.getByLabel('Program file').setInputFiles(sample('motorLatch.json'));
   await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
   await expect(page.getByRole('status').filter({ hasText: 'Imported' })).toHaveText('Imported motorLatch.json');
   await expect(page.getByRole('heading', { name: 'Ladder logic on VEX hardware.' })).toBeVisible();
@@ -29,9 +29,9 @@ test('loads the production page under the Pages subpath and imports an export', 
   expect(bounds[0]!.y).toBe(bounds[1]!.y);
   await expect(cards[0].getByRole('heading', { name: 'Program overview' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Change program' })).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByLabel('Program JSON file')).toBeHidden();
+  await expect(page.getByLabel('Program file')).toBeHidden();
   await page.getByRole('button', { name: 'Change program' }).click();
-  await expect(page.getByLabel('Program JSON file')).toBeVisible();
+  await expect(page.getByLabel('Program file')).toBeVisible();
   await page.getByRole('button', { name: 'Close import' }).click();
   await expect(page.getByRole('button', { name: 'Change program' })).toBeFocused();
   const assignments = await page.locator('.assignment-grid fieldset').all();
@@ -44,7 +44,7 @@ test('loads the production page under the Pages subpath and imports an export', 
 
 test('shows errors and recovers with a valid program', async ({ page }) => {
   await page.goto('./makersdeck/');
-  const input = page.getByLabel('Program JSON file');
+  const input = page.getByLabel('Program file');
   await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
   await expect(page.getByRole('list', { name: 'Program tags' })).toHaveCount(0);
@@ -67,7 +67,7 @@ test('example is keyboard accessible on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./makersdeck/');
   await page.keyboard.press('Tab');
-  await expect(page.getByLabel('Program JSON file')).toBeFocused();
+  await expect(page.getByLabel('Program file')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Load motor-latch example' })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -174,6 +174,7 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
     device: 'motor', port: 1, mode: 'position', velocityPct: 65, targetPositionDeg: -360, stopMode: 'hold',
   });
   expect(runNative(readFileSync(positionPath, 'utf8'), latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+  await expect(page.getByRole('button', { name: 'Download VEX binary' })).toHaveAccessibleDescription('For manual upload to a VEX Brain');
   const binaryEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download VEX binary' }).click();
   const binary = await binaryEvent;
@@ -205,10 +206,10 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   await expect(hardware.getByRole('status')).toHaveText('0 of 3 tags assigned');
   await expect(downloadButton).toHaveCount(0);
   await page.getByRole('button', { name: 'Change program' }).click();
-  await page.getByLabel('Program JSON file').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await page.getByLabel('Program file').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
   await expect(page.locator('.workflow-cards section.panel')).toHaveCount(1);
-  await expect(page.getByLabel('Program JSON file')).toBeVisible();
+  await expect(page.getByLabel('Program file')).toBeVisible();
 });
 
 test('requires a slot and handles a dismissed VEX port picker', async ({ page }) => {
@@ -247,7 +248,7 @@ test('requires a slot and handles a dismissed VEX port picker', async ({ page })
 test('reopens recovered PLC JSON with its saved hardware settings', async ({ page }) => {
   const fixture = fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url));
   await page.goto('./makersdeck/');
-  await page.getByLabel('Program JSON file').setInputFiles(fixture);
+  await page.getByLabel('Program file').setInputFiles(fixture);
   await expect(page.getByRole('heading', { name: 'synthetic-controller-latch' })).toBeVisible();
   await expect(page.getByLabel('I0 port', { exact: true })).toHaveValue('A');
   await expect(page.getByLabel('Q0 port', { exact: true })).toHaveValue('1');
@@ -282,7 +283,29 @@ test('offers VEX LEDs separately from digital outputs', async ({ page }) => {
     expect(runNative(json, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
     // The downloaded program opens again with the same device.
     await page.getByRole('button', { name: 'Change program' }).click();
-    await page.getByLabel('Program JSON file').setInputFiles(path);
+    await page.getByLabel('Program file').setInputFiles(path);
     await expect(page.getByLabel('Q0 device', { exact: true })).toHaveValue(device);
   }
+});
+
+test('imports a downloaded VEX binary with its hardware settings', async ({ page }) => {
+  await page.goto('./makersdeck/');
+  const input = page.getByLabel('Program file');
+  // The application template carries the bench latch, with no ladder editor diagram.
+  await input.setInputFiles(fileURLToPath(new URL('../public/vex/plc-template.bin', import.meta.url)));
+  await expect(page.getByText('Imported plc-template.bin')).toBeVisible();
+  await expect(page.getByText('3 of 3 tags assigned')).toBeVisible();
+  const event = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download VEX binary' }).click();
+  const path = test.info().outputPath('again.bin');
+  await (await event).saveAs(path);
+  const program = extractV5Program(readFileSync(path));
+  expect(runNative(program, [{}]).length).toBe(1);
+  await page.getByRole('button', { name: 'Change program' }).click();
+  await input.setInputFiles(path);
+  await expect(page.getByText('Imported again.bin')).toBeVisible();
+  await expect(page.getByText('3 of 3 tags assigned')).toBeVisible();
+  await page.getByRole('button', { name: 'Change program' }).click();
+  await input.setInputFiles({ name: 'other.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64) });
+  await expect(page.getByRole('alert')).toContainText('no VEX PLC program slot');
 });

@@ -58,6 +58,6 @@ Limits: 1 MiB per file, 256 rungs, 256 tags, 2,048 elements, 64 paths per branch
 
 ## Storage in a Brain slot
 
-The packaged binary holds the marker `VEXPLC_PAYLOAD_V2`, then three little-endian 32-bit sizes (capacity, program, project), then a 1 MiB data area with the program followed by the project. The two must fit in the area together. The Brain reads only the program. A program uploaded from the MakersDeck page has a project size of zero.
+The packaged binary holds the marker `VEXPLC_PAYLOAD_V2`, then three little-endian 32-bit sizes (capacity, program, project), then a 1 MiB data area with the program followed by the project. The two must fit in the area together. The Brain reads only the program. A program uploaded from the MakersDeck page has a project size of zero. The editor's **Import VEX binary** reads the project back from a file saved with **Export VEX binary**; the converter imports files without one.
 
 The page also reads the earlier `VEXPLC_PAYLOAD_V1` layout, which has no project size or project. New binaries always use V2.

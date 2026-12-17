@@ -229,18 +229,21 @@ export default function LadderCanvas({ project, sel, problems, onSelect, onMove,
       const tool = { focusable: (sel?.rung ?? 0) === index };
       // A tool that disables or removes itself hands focus to the rung it acted on.
       const act = (change: (project: Project) => Edit, leaves = false) => { refocus.current = leaves; onChange(change); };
+      const grip = <span className="rung-handle" aria-hidden="true" title="Drag to move this rung"
+        onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'rung', from: index, x: event.clientX, y: event.clientY, moved: false }); }} {...dragging}>
+        <svg viewBox="0 0 18 8" width="18" height="8"><path d="M3 2h.01M9 2h.01M15 2h.01M3 6h.01M9 6h.01M15 6h.01" /></svg></span>;
       return <li key={rung.id} className={`rung${sel?.rung === index ? ' is-current' : ''}${rungDrop === index ? ' drop-above' : ''}${index === last && rungDrop === last + 1 ? ' drop-below' : ''}`}>
-        <span className="rung-handle" aria-hidden="true" title="Drag to move this rung"
-          onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'rung', from: index, x: event.clientX, y: event.clientY, moved: false }); }} {...dragging}>
-          <svg viewBox="0 0 12 24" width="12" height="24"><path d="M3 5h.01M9 5h.01M3 12h.01M9 12h.01M3 19h.01M9 19h.01" /></svg></span>
-        <div className="rung-tools" role="group" aria-label={`Rung ${index + 1} actions`}>
+        <div className={`rung-bar${keyOf(at) === selected ? ' is-selected' : ''}${trouble ? ' has-problem' : ''}`} role="group" aria-label={`Rung ${index + 1} actions`}
+          onClick={event => { if (!(event.target as HTMLElement).closest('button')) choose(at); }}>
+          {grip}
           <RungTool {...tool} icon="up" label={`Move rung ${index + 1} up`} disabled={index === 0} onClick={() => act(current => shiftRung(current, index, -1), index === 1)} />
+          <button type="button" className="rung-number" data-stop={keyOf(at)} aria-pressed={keyOf(at) === selected}
+            aria-label={`Rung ${index + 1}${rung.comment ? `, ${rung.comment}` : ''}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}`}
+            title={trouble?.join('\n')} onClick={() => choose(at)}>{index + 1}</button>
           <RungTool {...tool} icon="remove" label={`Delete rung ${index + 1}`} onClick={() => removeRung(index)} />
           <RungTool {...tool} icon="down" label={`Move rung ${index + 1} down`} disabled={index === last} onClick={() => act(current => shiftRung(current, index, 1), index === last - 1)} />
+          {grip}
         </div>
-        <button type="button" className={`rung-number${trouble ? ' has-problem' : ''}`} data-stop={keyOf(at)} aria-pressed={keyOf(at) === selected}
-          aria-label={`Rung ${index + 1}${rung.comment ? `, ${rung.comment}` : ''}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}`}
-          title={trouble?.join('\n')} onClick={() => choose(at)}>{index + 1}</button>
         <div className="rung-body">
           {rung.comment && <p className="rung-comment">{rung.comment}</p>}
           <div className="rung-line" onClick={() => choose(at)}>{drawSeries(rung.elements, at)}</div>

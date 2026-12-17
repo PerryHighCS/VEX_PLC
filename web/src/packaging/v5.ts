@@ -1,3 +1,5 @@
+import type { AnyProgram } from '../ir/types';
+
 // Packaged slot layout, all integers little-endian. Keep in step with vex/src/embedded_program.S.
 // V1: marker, capacity, program size, program.
 // V2: marker, capacity, program size, project size, program, project.
@@ -38,6 +40,14 @@ export function extractV5Payload(bytes: Uint8Array): SlotPayload {
     throw new Error('The slot does not contain a supported VEX PLC program.');
   }
   return { program: json, project: projectSize ? decode(data + programSize, projectSize) : null };
+}
+
+export const programJson = (program: AnyProgram) => `${JSON.stringify(program, null, 2)}\n`;
+export const isV5Binary = (file: File) => /\.bin$/i.test(file.name);
+/** Unpack a file exported from the editor or downloaded from the converter. */
+export async function readV5File(file: File): Promise<SlotPayload> {
+  if (file.size > 2 * capacity) throw new Error('The file is too large to be a VEX PLC binary.');
+  return extractV5Payload(new Uint8Array(await file.arrayBuffer()));
 }
 
 export function extractV5Program(bytes: Uint8Array): string {
