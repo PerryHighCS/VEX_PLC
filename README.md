@@ -11,6 +11,8 @@ An educational PLC for the VEX V5 Brain. Students draw ladder logic in the brows
 
 Rungs run top to bottom, and later rungs see new values in the same scan. **Load example › Rung order test** in the program menu shows this on a Brain with a button and two lights. Drag elements to move them, drag the dots on a branch to resize it, and drag the dots at the top or bottom of the bar beside a rung to reorder it. Buttons do the same for rungs and branches. From the keyboard, arrow keys move through the ladder, Enter edits, Delete removes (asking first for a rung with anything on it), and Ctrl+Z undoes.
 
+Use the browser's Print command for a paper copy with the logo and program name, the whole ladder, and a list of the tags. Rungs wider than the page are shrunk to fit.
+
 The browser keeps one draft automatically, and asks before you leave with changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. **Export VEX binary** saves a file to upload to a Brain yourself, and **Import VEX binary** restores the diagram from it. The [plan](docs/ladder-editor-plan.md) lists what comes next: set/reset, edges, timers, counters, and sensors.
 
 ## Current status

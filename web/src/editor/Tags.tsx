@@ -43,10 +43,19 @@ function NewTag({ project, onAdd }: {
   </form>;
 }
 
-const deviceNames: Record<AssignmentDraft['device'], string> = {
+export const deviceNames: Record<AssignmentDraft['device'], string> = {
   '': '', digitalInput: 'Digital input', digitalOutput: 'Digital output', led: 'VEX LED',
   motor: 'Smart motor', threeWireMotor: '3-wire motor', servo: '3-wire servo',
 };
+
+/** Tags on the ladder are checked together. A tag that is not on it yet is checked against them. */
+export function hardwareErrors(project: Project) {
+  const uses = tagUses(project);
+  const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
+  const onLadder = validateAssignments(used, project.hardware);
+  return (tag: HardwareTag) =>
+    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware)).errors[tag.name];
+}
 
 export function TagTable({ project, onChange }: {
   project: Project;
@@ -56,11 +65,7 @@ export function TagTable({ project, onChange }: {
   const [deleting, setDeleting] = useState<string | null>(null);
   const deletingUses = uses.get(deleting ?? '') ?? 0;
   const removeTag = (name: string) => onChange(current => deleteTag(current, name));
-  const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
-  // Tags on the ladder are checked together. A tag that is not on it yet is checked against them.
-  const onLadder = validateAssignments(used, project.hardware);
-  const problemsFor = (tag: HardwareTag) =>
-    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware)).errors[tag.name];
+  const problemsFor = hardwareErrors(project);
   return <>
     {project.tags.length > 0 && <div className="table-scroll" tabIndex={0} role="region" aria-label="Tag list">
       <table className="tag-table">
