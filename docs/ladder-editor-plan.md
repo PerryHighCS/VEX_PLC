@@ -13,14 +13,14 @@ The delivery path stays the same: the page bundles the program with the precompi
 | Area | Decision |
 | --- | --- |
 | Editor base | Our own rung model, with editing and drawing code adapted from Open Industry Project |
-| Instructions | NO/NC contacts, coils, internal bits, set/reset coils, rising/falling edge contacts, TON, TOF, TP, CTU, CTD, and compares |
+| Instructions | NO/NC contacts, coils, internal bits, set/reset coils, rising/falling edge contacts, TON, TOF, TP, CTU, CTD, compares, MOVE, and integer math (ADD, SUB, MUL, DIV, MOD) |
 | Style | IEC 61131-3 behavior with friendly names, such as "On-delay timer" |
 | Scan order | Top to bottom; later rungs see new values in the same scan |
-| Numbers | Compares on timers, counters, and analog sensors. No integer tags or math in the first release |
+| Numbers | Integer tags from phase 3, decided 2026-12-17: compares on integer tags, timers, counters, and analog sensors, MOVE to set an integer tag, and whole-number ADD, SUB, MUL, DIV, and MOD. Decimal numbers are future work |
 | Sensors | 3-wire analog, Distance, Smart Motor position/speed, Optical, and Rotation |
 | LEDs | VEX 3-wire LEDs are their own output type, available from phase 1 |
-| Motors | One motor can be driven by separate forward and reverse tags |
-| Load from Brain | Restores the exact diagram. Older slots open with hardware settings only, as today |
+| Motors | Direction is Forward, Reverse, or from a tag, and a motor can be driven by separate forward and reverse tags. Speed and positions can come from integer tags after phase 3 |
+| Load from Brain | Restores the exact diagram. Slots without a diagram cannot be opened |
 | Saving | One autosaved draft in the browser, plus explicit Save and Open for project files |
 | MakersDeck | Removed 2026-12-17, with IR v1. The editor covers its functions |
 | Testing programs | On the Brain only at first. Live view is future work |
@@ -133,12 +133,27 @@ Decided 2026-12-17:
 - [ ] Add forward/reverse motor mapping for Smart Motors and MC29 motors.
 - [ ] Check the forward/reverse interlock on hardware.
 
-### 3. Timers and counters
+### 3. Integer tags, timers, and counters
 
-- [ ] Add numeric state, TON, TOF, TP, CTU, and CTD to IR v2 and the runtime.
-- [ ] Add compares on elapsed time and count.
+Decided 2026-12-17: integer tags come in this phase, because timers and counters produce numbers that students should be able to store, compare, and later send to devices.
+
+- **Integer tags:** a tag is Boolean or Integer. Integers are whole numbers stored in 32 bits, start at 0 unless the tag sets a start value, and reset when the program starts. Internal integer tags come first; integer inputs arrive with the sensors in phase 4.
+- **Timers:** TON, TOF, and TP take a preset in milliseconds, either a fixed number or an integer tag. Elapsed time can be read as an integer.
+- **Counters:** CTU and CTD take a preset, fixed or from an integer tag, and have a reset. The count can be read as an integer.
+- **Compares:** contacts for `=`, `≠`, `>`, `≥`, `<`, and `≤`. Each side is an integer tag, a timer's elapsed time, a counter's count, or a fixed number.
+- **MOVE:** a coil that copies a fixed number, an integer tag, elapsed time, or a count into an integer tag while its rung is on.
+- **Math:** ADD, SUB, MUL, DIV, and MOD (decided 2026-12-17) work like MOVE: they take two values of the same kinds and write the result to an integer tag while the rung is on. DIV rounds toward zero, so 7 DIV 2 = 3, and MOD keeps the sign of the number being divided, so -7 MOD 3 = -1. Together, (a DIV b) × b + (a MOD b) = a, as in IEC 61131-3 and C++. Help text explains both.
+- **Format:** IR v2 gains integer tags, numeric instructions, and timer and counter state, with the C++ loader checking types. The project format gains a tag type; files saved before then open with every tag Boolean.
+
+Tasks:
+
+- [ ] Add integer tags to the project format, the editor's Tags tab and tag picker, printing, and IR v2. Diagnostics name a tag used with the wrong type.
+- [ ] Add integer state, typed instructions, compares, and MOVE to the C++ loader and interpreter, with native tests for limits, overflow, reset, and startup.
+- [ ] Add TON, TOF, TP, CTU, and CTD, using the timestamp passed to each scan.
+- [ ] Add ADD, SUB, MUL, DIV, and MOD, with native tests for rounding, signs, overflow, and dividing by zero.
 - [ ] Add an example: a latched motor that an on-delay timer stops, with a counter of starts (from the retired MakersDeck samples).
-- [ ] Check timing and counting on hardware.
+- [ ] Check timing and counting on hardware, including scan timing with many timers.
+- [ ] Then let motor speed, servo positions, and Smart Motor targets come from integer tags, as "fixed or from tag" settings. A negative speed reverses the motor's chosen direction. Check this on hardware.
 
 ### 4. Sensors
 
@@ -165,7 +180,10 @@ These were not discussed individually and can be changed during review.
 - When the Distance Sensor sees no object, every compare on it is false.
 - An unplugged Smart Port sensor stops the program, matching the current Smart Motor behavior.
 - Analog readings support `>`, `>=`, `<`, and `<=`, but not "equals", because readings fluctuate.
-- Timers, counters, and latches reset when the program starts.
+- Timers, counters, latches, and integer tags reset when the program starts.
+- Integer results that go past the 32-bit range stop at the largest or smallest value instead of wrapping around.
+- DIV or MOD by zero stops the program like other faults: outputs go to their safe state, and the rung is named in the diagnostics.
+- A speed or position from a tag that is out of range for the device is limited to the nearest allowed value, such as 100% speed.
 
 ## Testing
 
@@ -187,4 +205,4 @@ These were not discussed individually and can be changed during review.
 
 1. **Live view:** highlight powered rungs and show timer, counter, and sensor values while the program runs on the Brain. This needs a serial protocol in the Brain application and testing over direct USB and a linked Controller. Stable element IDs and the interpreter's read-only state inspection are the groundwork.
 2. **Browser simulation:** compile the same C++ interpreter to WebAssembly so students can toggle inputs without a Brain.
-3. **Further instructions:** integer tags, MOVE, and math.
+3. **Further instructions:** decimal numbers, and functions such as limit, scale, and absolute value.
