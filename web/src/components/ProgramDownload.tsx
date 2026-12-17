@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AnyProgram } from '../ir/types';
+import type { Program } from '../ir/types';
 import { buildV5Binary, uploadV5 } from '../transfer/v5';
 import type { ZerobaseSlotNumber } from '@v5x/serial';
 
@@ -11,7 +11,7 @@ const DownloadIcon = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-
 
 export default function ProgramDownload({ program, project }: {
   /** Null keeps the controls visible but disabled. */
-  program: AnyProgram | null;
+  program: Program | null;
   /** The ladder editor's project, to store beside the program. */
   project?: string;
 }) {

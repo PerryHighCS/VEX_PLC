@@ -1,4 +1,4 @@
-import { limits, type OrderedInstruction, type OrderedNetwork, type ProgramV2 } from '../ir/types';
+import { limits, type Instruction, type Network, type Program } from '../ir/types';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
 import type { Branch, Element, Project } from '../project/types';
@@ -6,7 +6,7 @@ import type { Branch, Element, Project } from '../project/types';
 /** A problem to show beside a rung or element. No sourceId means the whole project. */
 export interface Diagnostic { message: string; sourceId?: number }
 export type ProjectCompilation =
-  | { ok: true; program: Omit<ProgramV2, 'hardware'>; hardwareTags: HardwareTag[] }
+  | { ok: true; program: Omit<Program, 'hardware'>; hardwareTags: HardwareTag[] }
   | { ok: false; diagnostics: Diagnostic[] };
 
 const isBranch = (element: Element): element is Branch => element.type === 'branch';
@@ -24,7 +24,7 @@ export function compileProject(project: Project): ProjectCompilation {
   const used = new Set<string>();
   const readers = new Map<string, number>();
   const writers = new Map<string, number>();
-  const networks: OrderedNetwork[] = [];
+  const networks: Network[] = [];
   let total = 0;
 
   if (!validName(project.name)) report('Give the program a name of 1–128 UTF-8 bytes.');
@@ -32,11 +32,11 @@ export function compileProject(project: Project): ProjectCompilation {
   if (project.rungs.length > limits.networks) report(`A program can have at most ${limits.networks} rungs.`);
 
   for (const rung of project.rungs) {
-    const evaluate: OrderedInstruction[] = [];
+    const evaluate: Instruction[] = [];
     const sources: number[] = [];
     let depth = 0;
     let tooDeep = false;
-    function emit(instruction: OrderedInstruction, id: number) {
+    function emit(instruction: Instruction, id: number) {
       evaluate.push(instruction);
       sources.push(id);
       const op = instruction[0];
@@ -122,7 +122,7 @@ export function compileProject(project: Project): ProjectCompilation {
 
   // Declared but undrawn tags stay in the project and need no port.
   const tags = project.tags.filter(tag => used.has(tag.name));
-  const program: Omit<ProgramV2, 'hardware'> = {
+  const program: Omit<Program, 'hardware'> = {
     format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,
     tags: tags.map(({ name, role }) => ({ name, type: 'bool', role })),
     networks,

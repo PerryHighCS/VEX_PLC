@@ -16,6 +16,26 @@ export function latchExample(): Project {
 }
 
 /**
+ * A conveyor latch with a planted fault for students to find: the contact that should keep the belt
+ * running reads Start instead of Belt, so the belt stops as soon as Start is released.
+ */
+export function faultExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Find the fault' };
+  for (const [name, role, comment] of [
+    ['Start', 'input', 'Start button'],
+    ['Stop', 'input', 'Stop button'],
+    ['Belt', 'output', 'Conveyor motor'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Start');
+  edit = branchSelected(edit.project, edit.sel);
+  edit = insertContact(edit.project, edit.sel, 'no', 'Start');
+  edit = insertContact(edit.project, { rung: 0, trail: [] }, 'nc', 'Stop');
+  edit = insertCoil(edit.project, edit.sel, 'Belt');
+  return setRungComment(edit.project, 0,
+    'The belt should keep running after Start is released, until Stop is pressed. It stops as soon as Start is let go. Find and fix the fault.');
+}
+
+/**
  * Shows on two lights whether rungs run top to bottom and pass values down within a scan.
  * Pressed changes on rung 2, so for the first scan of a press rung 1 sees its old value and rung 3 its new one.
  * The lights hold those one-scan results until the button is released.

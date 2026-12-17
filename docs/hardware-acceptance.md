@@ -39,8 +39,8 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 
 Do not describe this software stop path as a safety-rated emergency stop. Publishing the student hardware workflow requires these results and resolution of any failures.
 
-- [ ] Upload from the converter using Chrome or Edge with the USB cable attached directly to the Brain. Verify the selected slot, embedded program name, and latch behavior.
+- [ ] Upload from the editor using Chrome or Edge with the USB cable attached directly to the Brain. Verify the selected slot, embedded program name, and latch behavior.
 - [ ] Repeat browser upload through a USB-connected Controller linked over VEXnet. Verify the selected slot and that the Controller reconnects to the Brain after transfer.
 
-- [ ] Recover the JSON from a browser-uploaded slot over direct USB and over a linked Controller. Compare it to the JSON exported before upload.
+- [ ] Download the diagram from a browser-uploaded slot over direct USB. Compare it to the project saved before upload.
 - [ ] Verify each selected built-in program icon on the Brain.

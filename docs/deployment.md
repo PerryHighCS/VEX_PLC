@@ -1,6 +1,6 @@
 # GitHub Pages deployment
 
-The site is static, with two pages: the ladder editor at the base path and the MakersDeck converter at `makersdeck/`. Vite builds `web/dist`; no server, credentials, or runtime storage are needed. The default base path is `/VEX_PLC/` for `PerryHighCS/VEX_PLC`. For a custom domain or another repository name, set `VITE_BASE_PATH` consistently for the build and Playwright run.
+The site is a single static page: the ladder editor at the base path. Vite builds `web/dist`; no server, credentials, or runtime storage are needed. The default base path is `/VEX_PLC/` for `PerryHighCS/VEX_PLC`. For a custom domain or another repository name, set `VITE_BASE_PATH` consistently for the build and Playwright run.
 
 The repository is currently private, but the published site is public. GitHub Pages availability for a private organization repository depends on the organization's plan. Check that Pages is available before deployment; do not change repository visibility automatically. See [GitHub Pages availability](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages).
 

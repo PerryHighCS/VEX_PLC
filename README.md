@@ -1,6 +1,6 @@
 # VEX PLC
 
-An educational PLC for the VEX V5 Brain. Students draw ladder logic in the browser, choose ports, and upload over USB without recompiling the Brain application. A second page converts MakersDeck ladder exports.
+An educational PLC for the VEX V5 Brain. Students draw ladder logic in the browser, choose ports, and upload over USB without recompiling the Brain application.
 
 ## Ladder editor
 
@@ -9,7 +9,7 @@ An educational PLC for the VEX V5 Brain. Students draw ladder logic in the brows
 3. The status beside the program name says whether anything needs fixing. Point at it, or at a warning icon on a tab, to list the problems, and choose one to go to it. Pressing the status also opens its list. On the **Tags** tab, open **Set up** on each input and output and choose its device and port. A checkmark shows it is ready. A warning icon on the **Ladder** or **Tags** tab means something there still needs fixing.
 4. Once nothing needs fixing, select **Upload to Brain** in the program menu (☰), pick a slot, and select **Upload to VEX**. This needs Chrome or Edge.
 
-Rungs run top to bottom, and later rungs see new values in the same scan. **Load example › Rung order test** in the program menu shows this on a Brain with a button and two lights. Drag elements to move them, drag the dots on a branch to resize it, and drag the dots at the top or bottom of the bar beside a rung to reorder it. Buttons do the same for rungs and branches. From the keyboard, arrow keys move through the ladder, Enter edits, Delete removes (asking first for a rung with anything on it), and Ctrl+Z undoes.
+Rungs run top to bottom, and later rungs see new values in the same scan. **Load example › Rung order test** in the program menu shows this on a Brain with a button and two lights. **Load example › Find the fault** is a conveyor latch with a planted fault for students to find. Drag elements to move them, drag the dots on a branch to resize it, and drag the dots at the top or bottom of the bar beside a rung to reorder it. Buttons do the same for rungs and branches. From the keyboard, arrow keys move through the ladder, Enter edits, Delete removes (asking first for a rung with anything on it), and Ctrl+Z undoes.
 
 Use the browser's Print command for a paper copy with the logo and program name, the whole ladder, and a list of the tags. Rungs wider than the page are shrunk to fit.
 
@@ -17,18 +17,14 @@ The browser keeps one draft automatically, and asks before you leave with change
 
 ## Current status
 
-The converter and Brain application are implemented; physical VEX acceptance remains pending:
+The editor and Brain application are implemented and tested on desktop. Hardware checks done so far are recorded in [physical acceptance](docs/hardware-acceptance.md).
 
-- React/TypeScript/Vite converter for rail, NO, NC, COIL, series contacts, and parallel branches, with a real motor-latch example.
-- Portable C++ Boolean interpreter, bounded JSON loader, and controller with native latch, snapshot, reload, scheduling, and fault tests.
-- V5 device adapter and embedded motor-latch bench build. An optional SD build reads a program from the card. See [VEX setup](vex/README.md).
-- Vitest, Playwright, CI, and GitHub Pages deployment on every merge to `main`.
-- Versioned intermediate representation (IR) v1 export with validated hardware bindings and source node references.
-- Ladder editor with contacts, coils, branches, and internal bits, a versioned [project format](docs/project-format.md), and [IR v2](docs/ir-v2.md), which runs rungs in order.
-
-The portable C++ JSON loader is implemented and tested. The VEX application compiles and links; The standalone Controller transfer was verified on a Brain. Direct USB and browser transfers still need hardware acceptance. On the MakersDeck page at `makersdeck/`, only Import shows at first. Loading a valid ladder graph collapses the import controls and combines the file summary and program overview in one card on the left, with hardware assignments in the middle workspace. Use Change program to reopen Import; existing assignments remain until a new import starts. Small screens stack the sections. Completing valid hardware assignments reveals Download below the program overview within the left-hand card, offering Web Serial upload in Chrome or Edge, a packaged `<program-name>.bin`, and optional `<program-name>.vex-plc.json`; invalid edits or reimporting hide it again. Assign digital inputs to A–H. Outputs can be VEX LEDs, digital outputs, MC29 motors, or servos on A–H, or Smart Motors on ports 1–21. Configure motor velocity/direction, Smart Motor run/position and stop settings, or servo ON/OFF positions. Assignments show missing values, port conflicts, and invalid motion settings, and reset when a program is imported. Original MakersDeck exports live in `samples/`.
-
-Unsupported blocks and invalid/ambiguous graphs are rejected before mapping. Graphs compile from wires and terminals, independent of layout or array order. The embedded bench build ran on the Brain. A browser-packaged binary was transferred with the official utility through a V5 Controller and ran on the Brain.
+- Ladder editor with contacts, coils, branches, internal bits, tags, comments, undo, printing, and examples, saved in a versioned [project format](docs/project-format.md).
+- Device setup for digital inputs, digital outputs, VEX LEDs, MC29 motors, and servos on A–H, and Smart Motors on ports 1–21, with port conflicts and invalid settings shown next to each tag.
+- [IR v2](docs/ir-v2.md), which runs rungs in order, compiled in TypeScript and run by a portable C++ interpreter, bounded JSON loader, and controller with native tests.
+- V5 device adapter. The Brain application runs the program packaged into it; an optional SD build reads a program from the card. See [VEX setup](vex/README.md).
+- Upload to a Brain slot and download from it over Web Serial in Chrome or Edge, and export and import of V5 binary files.
+- Vitest, Playwright, CI, CodeQL, and GitHub Pages deployment on every merge to `main`.
 
 ## Development
 
@@ -45,8 +41,8 @@ Open the printed URL with `/VEX_PLC/` (normally `http://127.0.0.1:5173/VEX_PLC/`
 | --- | --- |
 | `npm run dev` | Start the web development server |
 | `npm run typecheck` | Check the web source, configuration, and tests |
-| `npm run test:web` | Run Vitest compiler, intake, and hardware assignment tests |
-| `npm run test:contract` | Build the native harness and load compiled JSON and execute latch scans in C++ |
+| `npm run test:web` | Run Vitest compiler, project, editor, and hardware tests |
+| `npm run test:contract` | Build the native harness and run editor-compiled programs in the C++ loader and interpreter |
 | `npm run build:runtime` | Configure and build the portable C++ core and loader |
 | `npm run test:runtime` | Build and run native C++ checks |
 | `npm test` | Type checking, web unit tests, native tests, and compiler/runtime contract checks |
@@ -70,13 +66,12 @@ For CMake executable overrides, set `CMAKE_BIN` and `CTEST_BIN`; see [runtime se
 
 ## Project layout
 
-- `web/`: UI, Boolean ladder compiler, hardware assignments, unit/contract/browser tests.
+- `web/`: ladder editor, compiler, hardware setup, Brain transfer, and unit, contract, and browser tests.
 - `runtime/`: hardware-independent interpreter, JSON loader, vendored parser, and native tests.
 - `vex/`: Brain entry point, bounded SD reader, controller, adapter/SDK driver, and native controller tests.
 - `scripts/`: cross-platform development command wrappers.
 - `docs/`: IR and project formats, ladder editor plan, hardware checklist, and Pages instructions.
-- `samples/`: original reference exports; some intentionally contain future/unsupported blocks.
 
-Read [DESIGN.md](DESIGN.md) for scan semantics and implementation order, and [AGENTS.md](AGENTS.md) for contribution norms. Browser emulation is future work and will reuse the C++ core.
+Read [DESIGN.md](DESIGN.md) for the architecture and scan semantics, and [AGENTS.md](AGENTS.md) for contribution norms. Browser emulation is future work and will reuse the C++ core.
 
 GitHub Actions runs checks on pushes and pull requests. Merging to `main` also publishes the site; see [deployment instructions](docs/deployment.md). Passing desktop checks does not establish physical VEX acceptance.
