@@ -74,7 +74,7 @@ VEX 3-wire LEDs light when the port is driven low. In SDK `V5_20240802_15_00_00`
 Add a separate `led` device on ports A–H:
 
 - Tag ON lights the LED. Tag OFF, stop, and fault turn it off, which means driving the port high.
-- Initialize it to off. The LED may flash briefly while the port is configured; check this on hardware.
+- Start dark. Do not make the port an output until the tag first turns ON, so the LED does not flash. The user confirmed this on a Brain (2026-12-17).
 - Rename the existing option to "Digital output". It keeps its meaning: ON is high; OFF and fault are low.
 - Support `led` in both IR versions and on both pages. Programs already mapped as "LED / digital output" keep their behavior until the student selects LED.
 
@@ -120,7 +120,7 @@ See [Development container and USB](#development-container-and-usb).
 - [x] Upload the program with its project, and load it back from a slot. Tested on the desktop through the packaged binary, not over USB.
 - [x] Move MakersDeck to its own page with its tests intact.
 - [x] Rebuild the Brain binary.
-- [ ] On hardware, check the latch sequence, rung order, LED fault behavior, and an upload/load round trip. LED on/off works, with a brief flash on at program start (2026-12-17).
+- [ ] On hardware, check the latch sequence, rung order, LED fault behavior, and an upload/load round trip. LED on/off works. The flash at program start is fixed (2026-12-17).
 
 ### 2. Latches, edges, and reversible motors
 
@@ -176,7 +176,6 @@ These were not discussed individually and can be changed during review.
 
 ## Future work
 
-- **LED startup flash:** try setting the port value before configuring it as an output, then check on a Brain.
 - **Slot management:** extend the editor's Brain panel beyond uploading to and opening from a slot.
 
 1. **Live view:** highlight powered rungs and show timer, counter, and sensor values while the program runs on the Brain. This needs a serial protocol in the Brain application and testing over direct USB and a linked Controller. Stable element IDs and the interpreter's read-only state inspection are the groundwork.

@@ -18,14 +18,16 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 - [ ] Verify ordinary Smart Motor coast/brake/hold behavior and fault coast behavior separately.
 - [ ] Verify position mode starts once on a rising ON, stays complete while held ON, cancels on OFF, and retriggers on another rising edge. Confirm negative targets, encoder reference, completion stop behavior, and responsive scans.
 - [x] A VEX 3-wire LED mapped as **VEX LED** works on the Brain (reported by the user, 2026-12-17; wiring and versions not recorded).
-- [x] LED startup: it flashes on, then goes off when the program starts (reported by the user, 2026-12-17). Likely cause: the port is low, which lights the LED, between being configured as an output and the first OFF command. Not yet fixed.
-- [ ] Verify that the LED is dark on stop and on fault. Note any flash while the port is configured.
+- [x] LED startup: it flashes on, then goes off when the program starts (reported by the user, 2026-12-17). Likely cause: the port is low, which lights the LED, between being configured as an output and the first OFF command. Setting the port high before making it an output did not help (reported by the user, 2026-12-17). The driver now leaves the port alone until the tag first turns ON.
+- [x] The LED no longer flashes at program start with the rebuilt Brain binary (reported by the user, 2026-12-17; whether it was after power-on or another program was not recorded).
+- [ ] Verify that the LED is dark on stop and on fault.
 - [ ] Ladder editor: upload a latch, run the full latch sequence, then use **Download from Brain** and confirm the diagram, tags, comments, and ports match. Record the read time over direct USB and through a Controller.
 - [ ] Ladder editor: two rungs passing a bit downward respond together; repeat with one rung driving two outputs.
 - [ ] Verify **Digital output** with a meter or active-high device: high when ON; low when OFF and on fault.
 - [ ] Verify MC29 forward/reverse/zero speed, ordinary OFF, and fault stop.
 - [ ] Verify servo rounding, first-command centering transient, configured ON/OFF positions, startup without commanded movement, and PWM cessation on fault. Determine whether the physical mechanism remains acceptable without holding torque.
 - [ ] Verify partial initialization and reload failures stop all previously initialized outputs; no old program resumes.
+- [ ] Stop the program from the Brain with a Smart Motor, MC29 motor, servo, LED, and digital output ON. VEXos ends the program without running the controller's shutdown, so record what each device does.
 - [ ] Verify allocation-failure shutdown and abrupt application stop behavior. Record cases the software cannot control.
 - [ ] Measure load peak memory and worst-case scan time at documented file/program limits, including 20 ms scheduling; establish supported operating bounds.
 

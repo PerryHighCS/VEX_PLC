@@ -33,13 +33,15 @@ private:
     plc::HardwareBinding binding;
     std::unique_ptr<vex::bumper> input;
     std::unique_ptr<vex::digital_out> output;
-    std::unique_ptr<vex::led> led;
     std::unique_ptr<vex::motor29> legacy_motor;
     std::unique_ptr<vex::motor> motor;
     // Construct the servo only when the first valid scan commands a position:
     // its SDK constructor can center it. Placement storage avoids scan allocation.
     typename std::aligned_storage<sizeof(vex::servo), alignof(vex::servo)>::type servo_storage;
     vex::servo* servo = nullptr;
+    // Likewise constructed when first lit: a new output starts low, which lights it.
+    typename std::aligned_storage<sizeof(vex::led), alignof(vex::led)>::type led_storage;
+    vex::led* led = nullptr;
   };
   vex::triport::port& port(std::uint8_t);
   vex::brain& brain_;
