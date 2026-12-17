@@ -168,7 +168,7 @@ Foundation checklist:
 
 - [x] Establish npm workspace, locked dependencies, web shell, and intake tests.
 - [x] Add portable in-memory Boolean core and native latch/validation tests.
-- [x] Configure Playwright, CI, and manual GitHub Pages deployment.
+- [x] Configure Playwright, CI, and GitHub Pages deployment.
 - [x] Add tag hardware assignments, LED/MC29/servo/Smart Motor settings, and port/motion-setting validation in the browser.
 - [x] Implement IR JSON loader and full compiler/runtime contract tests.
 - [x] Integrate and build the official VEX project, adapter, and controller.

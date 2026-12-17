@@ -20,7 +20,7 @@ The converter and Brain application are implemented; physical VEX acceptance rem
 - React/TypeScript/Vite converter for rail, NO, NC, COIL, series contacts, and parallel branches, with a real motor-latch example.
 - Portable C++ Boolean interpreter, bounded JSON loader, and controller with native latch, snapshot, reload, scheduling, and fault tests.
 - V5 device adapter and embedded motor-latch bench build. An optional SD build reads a program from the card. See [VEX setup](vex/README.md).
-- Vitest, Playwright, CI, and a manually triggered GitHub Pages deployment workflow.
+- Vitest, Playwright, CI, and GitHub Pages deployment on every merge to `main`.
 - Versioned intermediate representation (IR) v1 export with validated hardware bindings and source node references.
 - Ladder editor with contacts, coils, branches, and internal bits, a versioned [project format](docs/project-format.md), and [IR v2](docs/ir-v2.md), which runs rungs in order.
 
@@ -77,4 +77,4 @@ For CMake executable overrides, set `CMAKE_BIN` and `CTEST_BIN`; see [runtime se
 
 Read [DESIGN.md](DESIGN.md) for scan semantics and implementation order, and [AGENTS.md](AGENTS.md) for contribution norms. Browser emulation is future work and will reuse the C++ core.
 
-GitHub Actions runs checks on pushes and pull requests. Pages deployment is manual until the MVP is ready; see [deployment instructions](docs/deployment.md). Passing desktop checks does not establish physical VEX acceptance.
+GitHub Actions runs checks on pushes and pull requests. Merging to `main` also publishes the site; see [deployment instructions](docs/deployment.md). Passing desktop checks does not establish physical VEX acceptance.
