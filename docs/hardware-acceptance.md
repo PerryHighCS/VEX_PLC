@@ -22,7 +22,10 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 - [x] The LED no longer flashes at program start with the rebuilt Brain binary (reported by the user, 2026-12-17; whether it was after power-on or another program was not recorded).
 - [ ] Verify that the LED is dark on stop and on fault.
 - [ ] Ladder editor: upload a latch, run the full latch sequence, then use **Download from Brain** and confirm the diagram, tags, comments, and ports match. Record the read time over direct USB and through a Controller.
-- [ ] Ladder editor: two rungs passing a bit downward respond together; repeat with one rung driving two outputs.
+- [x] Ladder editor rung order: with **Load example › Rung order test** from the program menu on the Brain, holding the button lit `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder`, wiring, and versions were not recorded).
+- [x] The redrawn PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
+- [ ] Rung order, failing case: move rung 3 of that test above rung 2 and upload again. `OutOfOrder` must light too, which shows the test can fail.
+- [ ] Ladder editor: one rung driving two outputs changes both together.
 - [ ] Verify **Digital output** with a meter or active-high device: high when ON; low when OFF and on fault.
 - [ ] Verify MC29 forward/reverse/zero speed, ordinary OFF, and fault stop.
 - [ ] Verify servo rounding, first-command centering transient, configured ON/OFF positions, startup without commanded movement, and PWM cessation on fault. Determine whether the physical mechanism remains acceptable without holding torque.

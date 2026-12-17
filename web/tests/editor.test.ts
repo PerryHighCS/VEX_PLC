@@ -3,7 +3,7 @@ import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, updateLeaf, updateTag, type Edit } from '../src/editor/edit';
-import { latchExample } from '../src/editor/example';
+import { latchExample, rungOrderExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
@@ -22,6 +22,13 @@ describe('inserting', () => {
     expect(text(latchExample())).toEqual(['[Start, Motor] /Stop (Motor)']);
     expect(compileProject(latchExample()).ok).toBe(true);
     expect(openProject(saveProject(latchExample())).ok).toBe(true);
+  });
+  it('builds the rung order test, and it compiles', () => {
+    const order = rungOrderExample();
+    expect(text(order)).toEqual(['Button /Pressed (Before)', 'Button (Pressed)', 'Button /Pressed (After)',
+      'Button [Before, InOrder] (InOrder)', 'Button [After, OutOfOrder] (OutOfOrder)']);
+    expect(compileProject(order).ok).toBe(true);
+    expect(openProject(saveProject(order)).ok).toBe(true);
   });
   it('keeps contacts left of the coil wherever the selection is', () => {
     const rung = one(A(), Q());

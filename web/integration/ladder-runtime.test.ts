@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/compile';
+import { dropRung } from '../src/editor/edit';
+import { rungOrderExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -39,6 +41,17 @@ it('passes a value down the rungs in one scan, and up the rungs on the next', ()
   expect(run(down, scans).map(scan => scan.Q0)).toEqual([true, true, true]);
   const up = project([copy(1, 'M1', 'Q0'), copy(3, 'M0', 'M1'), copy(5, 'I0', 'M0')], ['I0', 'M0', 'M1', 'Q0']);
   expect(run(up, scans).map(scan => scan.Q0)).toEqual([false, false, true]);
+});
+
+it('lights only InOrder in the rung order test, until its rungs are moved', () => {
+  const scans = [false, true, true, true, false, true, false].map(Button => ({ Button }));
+  const lights = (source: Project) => run(source, scans).map(scan => [scan.InOrder, scan.OutOfOrder]);
+  const on = [true, false], off = [false, false], both = [true, true], wrong = [false, true];
+  expect(lights(rungOrderExample())).toEqual([off, on, on, on, off, on, off]);
+  // Rung 3 above rung 2 reads Pressed too early. All of the rungs upside down read it the wrong way around.
+  expect(lights(dropRung(rungOrderExample(), 2, 1).project)).toEqual([off, both, both, both, off, both, off]);
+  const order = rungOrderExample();
+  expect(lights({ ...order, rungs: [...order.rungs].reverse() })).toEqual([off, off, wrong, wrong, off, off, off]);
 });
 
 it('evaluates series, parallel, and nested branches', () => {

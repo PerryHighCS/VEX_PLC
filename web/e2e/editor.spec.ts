@@ -8,9 +8,9 @@ import { runNative, latchOutputs } from '../test-support/native';
 const add = (page: Page, name: string) => page.getByRole('group', { name: 'Add to ladder' }).getByRole('button', { name, exact: true }).click();
 const rungs = (page: Page) => page.getByRole('list', { name: 'Ladder rungs' }).getByRole('listitem');
 const elements = (page: Page) => rungs(page).getByRole('button', { name: /^Normally|^Coil/ });
-async function menu(page: Page, item: string) {
+async function menu(page: Page, ...items: string[]) {
   await page.getByRole('button', { name: 'Program menu' }).click();
-  await page.getByRole('button', { name: item, exact: true }).click();
+  for (const name of items) await page.getByRole('button', { name, exact: true }).click();
 }
 const tagField = (page: Page) => page.getByRole('combobox', { name: 'Tag', exact: true });
 /** Enter takes the first choice: a matching tag, or else a new one of the element's usual type. */
@@ -130,7 +130,7 @@ test('runs rungs in order and drives two coils from one rung', async ({ page }) 
 
 test('undoes, restores the draft after a reload, and explains problems', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await expect(elements(page)).toHaveCount(4);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(elements(page)).toHaveCount(0);
@@ -158,7 +158,7 @@ test('undoes, restores the draft after a reload, and explains problems', async (
 
 test('keeps the program when a file cannot be opened, and sets aside a broken draft', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   const open = (value: unknown) => page.getByLabel('Open a ladder project')
     .setInputFiles({ name: 'file.json', mimeType: 'application/json', buffer: Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)) });
   await open('{');
@@ -174,7 +174,7 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
 
 test('edits from the keyboard', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await rungs(page).getByRole('button', { name: /^Rung 1/ }).focus();
   const focused = page.locator(':focus');
   for (const name of [/open contact, Start/, /open contact, Motor/, /closed contact, Stop/, /^Coil, Motor/]) {
@@ -197,7 +197,7 @@ test('edits from the keyboard', async ({ page }) => {
 
 test('drags an element and a branch end', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   const middle = async (name: RegExp) => {
     const box = (await rungs(page).getByRole('button', { name }).boundingBox())!;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -225,7 +225,7 @@ test('drags an element and a branch end', async ({ page }) => {
 test('fits a narrow screen and links both pages', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await mapLatch(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('tags-mobile.png'), fullPage: true });
@@ -241,7 +241,7 @@ test('fits a narrow screen and links both pages', async ({ page }) => {
 
 test('shows setup conflicts on the tags and needs no port for unused ones', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await mapLatch(page);
   const start = page.getByRole('button', { name: /^Start: / });
   const stop = page.getByRole('button', { name: /^Stop: / });
@@ -269,7 +269,7 @@ test('clears an upload result when the program changes', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true,
     value: { async requestPort() { throw new Error('Cable unplugged.'); } } }));
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await mapLatch(page);
   await menu(page, 'Upload to Brain');
   await page.getByLabel('Brain slot (replaces its program)').selectOption({ label: 'Slot 3' });
@@ -372,7 +372,7 @@ test('opens and closes the program menu from the keyboard', async ({ page }) => 
 
 test('deletes the selected element or branch path with its trash can', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await expect(page.locator('.delete-here')).toHaveCount(0);
   await rungs(page).getByRole('button', { name: /contact, Motor/ }).click();
   await page.screenshot({ path: test.info().outputPath('trash.png'), fullPage: true });
@@ -387,7 +387,7 @@ test('deletes the selected element or branch path with its trash can', async ({ 
 
 test('draws the side rails unbroken from rung to rung', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   for (let i = 0; i < 2; ++i) await page.getByRole('button', { name: 'Add rung', exact: true }).click();
   const boxes = await page.locator('.rung-body').evaluateAll(bodies => bodies.map(body => {
     const { left, right, top, bottom } = body.getBoundingClientRect();
@@ -421,7 +421,7 @@ test('asks before leaving with changes that are not in a file', async ({ page })
   const back = async () => { await expect(page).toHaveTitle(/MakersDeck/); await page.goto('./'); };
   await page.goto('./');
   // The untouched example is nobody's work.
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await link.click(); await back();
   expect(asked).toBe(0);
 
@@ -447,7 +447,7 @@ test('asks before leaving with changes that are not in a file', async ({ page })
 
 test('finds or creates a tag in one field', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   const tagNames = page.getByRole('textbox', { name: /^Name of/, includeHidden: true });
   const options = page.getByRole('listbox', { name: 'Tags' }).getByRole('option');
   await rungs(page).getByRole('button', { name: /^Coil, Motor/ }).click();
@@ -483,7 +483,7 @@ test('finds or creates a tag in one field', async ({ page }) => {
 
 test('switches between Ladder and Tags and marks the tab that needs fixing', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   const ladder = page.getByRole('tabpanel', { name: /^Ladder/ });
   const tags = page.getByRole('tabpanel', { name: /^Tags/ });
   await expect(ladder).toBeVisible();
@@ -517,7 +517,7 @@ test('switches between Ladder and Tags and marks the tab that needs fixing', asy
 
 test('sets up a tag in a pop-up attached to its button', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await tab(page, 'Tags').click();
   const start = page.getByRole('button', { name: /^Start: / });
   const motor = page.getByRole('button', { name: /^Motor: / });
@@ -564,7 +564,7 @@ test('sets up a tag in a pop-up attached to its button', async ({ page }) => {
 
 test('moves either end of a branch from the side panel', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await rungs(page).getByRole('button', { name: /open contact, Motor/ }).click();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const branch = page.locator('.branch');
@@ -612,7 +612,7 @@ test('shows the name prompt inside the box until the program is named', async ({
 
 test('deletes only the branch line whose trash can is pressed', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await rungs(page).getByRole('button', { name: /open contact, Motor/ }).click();
   await page.getByRole('button', { name: 'Add path', exact: true }).click();
   const empty = page.getByRole('button', { name: 'Empty branch', exact: true });
@@ -655,7 +655,7 @@ test('shows reading a slot in the same progress bar as uploading', async ({ page
 
 test('imports the diagram from a downloaded VEX binary', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await mapLatch(page);
   const saved = readFileSync(await downloaded(page, 'Save'), 'utf8');
   const binary = await downloaded(page, 'Export VEX binary');
@@ -689,7 +689,7 @@ test('reports file events in a toast that leaves by itself', async ({ page }) =>
   await page.goto('./');
   const toast = page.locator('.toast');
   await expect(toast).toHaveCount(0);
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await expect(toast).toHaveText('Loaded the motor-latch example.');
   await page.screenshot({ path: test.info().outputPath('toast.png') });
   // It waits while the pointer is on it.
@@ -700,7 +700,7 @@ test('reports file events in a toast that leaves by itself', async ({ page }) =>
   await page.clock.runFor(6_000);
   await expect(toast).toHaveCount(0);
   // The same event shows it again, and it can be closed.
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await expect(toast).toBeVisible();
   await page.getByRole('button', { name: 'Dismiss message' }).click();
   await expect(toast).toHaveCount(0);
@@ -711,7 +711,7 @@ test('reports file events in a toast that leaves by itself', async ({ page }) =>
 test('keeps the program name and status on screen, with the problems in a pop-up', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   for (let i = 0; i < 12; ++i) await page.getByRole('button', { name: 'Add rung', exact: true }).click();
   const status = page.getByRole('button', { name: '12 problems to fix' });
   const list = page.getByRole('list', { name: 'Ladder problems' });
@@ -783,7 +783,7 @@ test('lists what needs fixing when pointing at a tab warning', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(ladderList).toBeHidden();
 
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await icon('Tags').hover();
   const tagList = page.getByRole('list', { name: /^Tags: \d+ to set up$/ });
   await page.screenshot({ path: test.info().outputPath('tab-problems.png') });
@@ -798,7 +798,7 @@ test('lists what needs fixing when pointing at a tab warning', async ({ page }) 
 test('adds a rung below the selected one, and shows it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   const addRung = page.getByRole('button', { name: 'Add rung', exact: true });
   for (let i = 0; i < 8; ++i) {
     await addRung.click();
@@ -813,7 +813,7 @@ test('adds a rung below the selected one, and shows it', async ({ page }) => {
 
 test('asks before deleting a tag only when the ladder uses it', async ({ page }) => {
   await page.goto('./');
-  await menu(page, 'Load example');
+  await menu(page, 'Load example', 'Motor latch');
   await tab(page, 'Tags').click();
   const remove = page.getByRole('button', { name: 'Delete tag Motor', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Delete tag Motor?' });
@@ -836,4 +836,45 @@ test('asks before deleting a tag only when the ladder uses it', async ({ page })
   await remove.click();
   await expect(remove).toHaveCount(0);
   await expect(dialog).toBeHidden();
+});
+
+test('loads the rung order test', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Rung order test');
+  await expect(rungs(page)).toHaveCount(5);
+  await expect(page.getByText('No errors. Next, set up Button, InOrder, OutOfOrder in Tags.')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('rung-order.png'), fullPage: true });
+});
+
+test('opens the examples beside the menu by pointer and keyboard, and in it on a phone', async ({ page }) => {
+  await page.goto('./');
+  const button = page.getByRole('button', { name: 'Program menu' });
+  const examples = page.getByRole('button', { name: 'Load example', exact: true });
+  const order = page.getByRole('button', { name: 'Rung order test', exact: true });
+  await button.click();
+  await expect(order).toBeHidden();
+  await examples.hover();
+  await order.hover();
+  await expect(order).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('submenu.png') });
+  await page.getByRole('button', { name: 'Save', exact: true }).hover();
+  await expect(order).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.mouse.move(900, 650);
+
+  await button.press('Enter');
+  await expect(order).toBeHidden();
+  await examples.press('Enter');
+  await expect(examples).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Motor latch', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(elements(page)).toHaveCount(4);
+  await expect(button).toBeFocused();
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button.press('Enter');
+  await examples.press('Enter');
+  await expect(order).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('submenu-mobile.png') });
 });

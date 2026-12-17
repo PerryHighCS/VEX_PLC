@@ -12,7 +12,7 @@ import CommitField from './CommitField';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
-import { latchExample } from './example';
+import { latchExample, rungOrderExample } from './example';
 import { editorReducer, startEditor } from './history';
 import Inspector from './Inspector';
 import ProgramMenu from './ProgramMenu';
@@ -26,7 +26,7 @@ import './editor.css';
 
 const key = draftKey(import.meta.env.BASE_URL);
 // Programs that hold no work of the student's own.
-const untouched = [blankProject(), latchExample()].map(saveProject);
+const untouched = [blankProject(), latchExample(), rungOrderExample()].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 function firstDraft(): Draft {
   try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
@@ -215,7 +215,10 @@ export default function EditorApp() {
                 { label: 'Export VEX binary', icon: 'export', blocked: uploadBlocked, onSelect: () => void exportBinary() },
               ] },
               { label: 'Example', items: [
-                { label: 'Load example', icon: 'example', onSelect: () => replace(latchExample(), 'Loaded the motor-latch example.') },
+                { label: 'Load example', icon: 'example', items: [
+                  { label: 'Motor latch', onSelect: () => replace(latchExample(), 'Loaded the motor-latch example.') },
+                  { label: 'Rung order test', onSelect: () => replace(rungOrderExample(), 'Loaded the rung order test.') },
+                ] },
               ] },
             ]} />
             <input ref={fileInput} type="file" hidden accept=".json,application/json" aria-label="Open a ladder project" onChange={chooseFile} />
