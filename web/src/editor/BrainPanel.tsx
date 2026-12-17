@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import BrainReadback from '../components/BrainReadback';
 import ProgramDownload from '../components/ProgramDownload';
-import type { AnyProgram } from '../ir/types';
+import type { Program } from '../ir/types';
 import type { SlotPayload } from '../packaging/v5';
 
 export type BrainTask = 'upload' | 'download';
@@ -10,7 +10,7 @@ export default function BrainPanel({ open, task, onClose, program, project, onRe
   open: boolean;
   task: BrainTask;
   onClose: () => void;
-  program: AnyProgram | null;
+  program: Program | null;
   project: string;
   onReadStart: () => void;
   onRead: (payload: SlotPayload, slot: number) => string;

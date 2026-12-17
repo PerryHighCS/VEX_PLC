@@ -2,22 +2,22 @@
 
 ## Scope and sources of truth
 
-- Read `DESIGN.md` before changing architecture or scope. Read relevant README files, the intermediate representation (IR) specifications, `docs/ir-v1.md` and `docs/ir-v2.md`, and `docs/ladder-editor-plan.md` for editor work.
-- Prioritize the browser ladder editor, following `docs/ladder-editor-plan.md`, on top of the portable C++ interpreter, VEX adapter/controller, and static GitHub Pages site. Keep the MakersDeck converter working. Browser emulation, WebAssembly, and plant simulation are future work.
+- Read `DESIGN.md` before changing architecture or scope. Read relevant README files, the intermediate representation (IR) specification, `docs/ir-v2.md`, and `docs/ladder-editor-plan.md` for editor work.
+- Prioritize the browser ladder editor, following `docs/ladder-editor-plan.md`, on top of the portable C++ interpreter, VEX adapter/controller, and static GitHub Pages site. The MakersDeck converter and IR v1 were removed in favor of the editor. Browser emulation, WebAssembly, and plant simulation are future work.
 - Use TypeScript for the web application/compiler and C++ for the interpreter and VEX integration. Do not introduce a second PLC execution engine in TypeScript.
 - Keep changes focused, incremental, and reviewable. Preserve documented behavior unless the task calls for a change.
 
 ## Architecture and execution contracts
 
-- Keep MakersDeck parsing, graph traversal, and compilation, and the ladder project format and its compiler, in TypeScript, independent of React and browser APIs.
-- Keep the C++ interpreter independent of MakersDeck and VEX. Separate program loading/validation from scan execution.
+- Keep the ladder project format and its compiler in TypeScript, independent of React and browser APIs.
+- Keep the C++ interpreter independent of VEX. Separate program loading/validation from scan execution.
 - The controller owns SD access, physical I/O, and scan scheduling. The core accepts input snapshots and explicit monotonic timestamps; it must not sleep, access hardware, or read files during scans.
 - Preserve a hardware adapter boundary, predictable reset behavior, and read-only state/diagnostic inspection so a future emulator can reuse the core.
-- Use a versioned IR shared by the compiler and runtime. Document scan visibility, initialization, execution order, and failure behavior. IR v1 (MakersDeck) reads previous-scan snapshots. IR v2 (ladder editor) runs rungs in order, and later rungs see earlier writes. Both commit outputs together after successful evaluation.
-- Resolve connectivity from wires and terminals, never graphical coordinates. Preserve source node IDs in diagnostics.
+- Use a versioned IR shared by the compiler and runtime. Document scan visibility, initialization, execution order, and failure behavior. IR v2 runs rungs in order, later rungs see earlier writes, and outputs commit together after successful evaluation.
+- Resolve connectivity from the rung structure, never graphical coordinates. Preserve element IDs in diagnostics.
 - Reject unsupported blocks, malformed or ambiguous graphs, invalid mappings, unknown IR versions/opcodes, and resource-limit violations explicitly. Never silently ignore or truncate logic.
 - Keep execution and storage bounded. Loading or execution failures must place actuators in the defined safe state. Do not describe software stop logic as a safety-rated emergency stop.
-- Verify MakersDeck timer, counter, and FBD semantics against real examples before claiming compatibility. Keep synthetic fixtures clearly labeled and preserve original exports in `samples/`.
+- Define timer, counter, edge, and compare semantics in `docs/ir-v2.md` and the plan, and test them in the shared C++ core, before the compiler emits them. Keep synthetic fixtures clearly labeled.
 
 ## Web and hardware tooling
 

@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
   check(!hardware.configure(program), "unknown typed device rejected");
   program.hardware[2] = {Device::digital_output,8};
   program.program.tags.push_back(Role::output);
-  program.program.networks.push_back({3,{{Opcode::constant,0,7}},7});
+  program.program.networks.push_back({{{Opcode::constant,0,7},{Opcode::write,3,7}},7});
   program.hardware.push_back({Device::servo,7});
   check(bool(hardware.configure(program)), "multiple outputs configure");
   driver.events.clear(); driver.fail_write=2;

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { bindHardware } from '../src/compiler/compile';
+import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { rungOrderExample } from '../src/editor/example';
+import { faultExample, rungOrderExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -52,6 +52,18 @@ it('lights only InOrder in the rung order test, until its rungs are moved', () =
   expect(lights(dropRung(rungOrderExample(), 2, 1).project)).toEqual([off, both, both, both, off, both, off]);
   const order = rungOrderExample();
   expect(lights({ ...order, rungs: [...order.rungs].reverse() })).toEqual([off, off, wrong, wrong, off, off, off]);
+});
+
+it('drops the belt on release in Find the fault, and latches once the fault is fixed', () => {
+  const scans: Record<string, boolean>[] = [{ Start: true }, {}, { Stop: true }, {}];
+  const belt = (source: Project) => run(source, scans).map(scan => scan.Belt);
+  expect(belt(faultExample())).toEqual([true, false, false, false]);
+  // The fix: the parallel contact reads Belt, the motor's own output.
+  const fixed = faultExample();
+  const branch = fixed.rungs[0].elements[0];
+  if (branch.type !== 'branch' || branch.paths[1][0].type === 'branch') throw new Error('Unexpected example layout.');
+  branch.paths[1][0].tag = 'Belt';
+  expect(belt(fixed)).toEqual([true, true, false, false]);
 });
 
 it('evaluates series, parallel, and nested branches', () => {

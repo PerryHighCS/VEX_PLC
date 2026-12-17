@@ -230,7 +230,7 @@ test('drags an element and a branch end', async ({ page }) => {
   expect(first).toMatchObject({ type: 'nc', tag: 'Stop' });
 });
 
-test('fits a narrow screen and links both pages', async ({ page }) => {
+test('fits a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
@@ -240,11 +240,6 @@ test('fits a narrow screen and links both pages', async ({ page }) => {
   await tab(page, 'Ladder').click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('editor-mobile.png'), fullPage: true });
-  await page.getByRole('link', { name: 'MakersDeck converter' }).click();
-  await expect(page).toHaveTitle('VEX PLC · MakersDeck converter');
-  await page.getByRole('link', { name: 'Ladder editor' }).click();
-  await expect(page).toHaveTitle('VEX PLC · Ladder editor');
-  await expect(elements(page)).toHaveCount(4);
 });
 
 test('shows setup conflicts on the tags and needs no port for unused ones', async ({ page }) => {
@@ -425,8 +420,8 @@ test('asks before leaving with changes that are not in a file', async ({ page })
     ++asked;
     await (leave ? dialog.accept() : dialog.dismiss());
   });
-  const link = page.getByRole('link', { name: 'MakersDeck converter' });
-  const back = async () => { await expect(page).toHaveTitle(/MakersDeck/); await page.goto('./'); };
+  const link = page.getByRole('link', { name: 'Third-party notices' });
+  const back = async () => { await expect(page).toHaveURL(/third-party-notices\.txt$/); await page.goto('./'); };
   await page.goto('./');
   // The untouched example is nobody's work.
   await menu(page, 'Load example', 'Motor latch');
@@ -720,11 +715,6 @@ test('imports the diagram from a downloaded VEX binary', async ({ page }) => {
   await input.setInputFiles({ name: 'other.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64) });
   await expect(page.getByRole('alert')).toContainText('no VEX PLC program slot');
   await expect(elements(page)).toHaveCount(4);
-
-  // The converter points to this page for the same file.
-  await page.goto('./makersdeck/');
-  await page.getByLabel('Program file').setInputFiles(binary);
-  await expect(page.getByRole('alert')).toContainText('Ladder editor page');
 });
 
 test('reports file events in a toast that leaves by itself', async ({ page }) => {
@@ -881,12 +871,16 @@ test('asks before deleting a tag only when the ladder uses it', async ({ page })
   await expect(dialog).toBeHidden();
 });
 
-test('loads the rung order test', async ({ page }) => {
+test('loads the rung order test and Find the fault', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Rung order test');
   await expect(rungs(page)).toHaveCount(5);
   await expect(page.getByText('No errors. Next, set up Button, InOrder, OutOfOrder in Tags.')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('rung-order.png'), fullPage: true });
+  await menu(page, 'Load example', 'Find the fault');
+  await expect(page.getByLabel('Program name')).toHaveValue('Find the fault');
+  await expect(rungs(page).getByRole('button', { name: /contact, Start/ })).toHaveCount(2);
+  await expect(page.getByText('No errors. Next, set up Start, Stop, Belt in Tags.')).toBeVisible();
 });
 
 test('opens the examples beside the menu by pointer and keyboard, and in it on a phone', async ({ page }) => {

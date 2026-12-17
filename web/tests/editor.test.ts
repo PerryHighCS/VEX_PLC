@@ -3,7 +3,7 @@ import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { latchExample, rungOrderExample } from '../src/editor/example';
+import { faultExample, latchExample, rungOrderExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
@@ -29,6 +29,11 @@ describe('inserting', () => {
       'Button [Before, InOrder] (InOrder)', 'Button [After, OutOfOrder] (OutOfOrder)']);
     expect(compileProject(order).ok).toBe(true);
     expect(openProject(saveProject(order)).ok).toBe(true);
+  });
+  it('builds Find the fault with its planted fault, and it compiles', () => {
+    expect(text(faultExample())).toEqual(['[Start, Start] /Stop (Belt)']);
+    expect(compileProject(faultExample()).ok).toBe(true);
+    expect(openProject(saveProject(faultExample())).ok).toBe(true);
   });
   it('keeps contacts left of the coil wherever the selection is', () => {
     const rung = one(A(), Q());

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { bindHardware } from '../compiler/compile';
+import { bindHardware } from '../compiler/bind';
 import { compileProject } from '../compiler/ladder';
 import { validateAssignments } from '../hardware/assignments';
 import { fileName, save } from '../packaging/save';
@@ -14,7 +14,7 @@ import CommitField from './CommitField';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
-import { latchExample, rungOrderExample } from './example';
+import { faultExample, latchExample, rungOrderExample } from './example';
 import { editorReducer, startEditor } from './history';
 import Inspector from './Inspector';
 import { PrintedTags, useFitToPage } from './Print';
@@ -29,7 +29,7 @@ import './editor.css';
 
 const key = draftKey(import.meta.env.BASE_URL);
 // Programs that hold no work of the student's own.
-const untouched = [blankProject(), latchExample(), rungOrderExample()].map(saveProject);
+const untouched = [blankProject(), latchExample(), rungOrderExample(), faultExample()].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 function firstDraft(): Draft {
   try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
@@ -154,7 +154,7 @@ export default function EditorApp() {
     }
     if (request !== opening.current) return;
     if (text === null) {
-      setError(`${file.name} has no ladder diagram. Open it on the MakersDeck converter page instead.`);
+      setError(`${file.name} has no ladder diagram, so it cannot be opened here.`);
       return;
     }
     const opened = openProject(text);
@@ -214,7 +214,6 @@ export default function EditorApp() {
       <div className="brand">
         <img src={`${import.meta.env.BASE_URL}plc-brain.svg`} width="40" height="40" alt="" />
         <h1>VEX PLC Ladder Editor</h1>
-        <a href={`${import.meta.env.BASE_URL}makersdeck/`}>MakersDeck converter</a>
       </div>
     </header>
 
@@ -245,6 +244,7 @@ export default function EditorApp() {
                 { label: 'Load example', icon: 'example', items: [
                   { label: 'Motor latch', onSelect: () => replace(latchExample(), 'Loaded the motor-latch example.') },
                   { label: 'Rung order test', onSelect: () => replace(rungOrderExample(), 'Loaded the rung order test.') },
+                  { label: 'Find the fault', onSelect: () => replace(faultExample(), 'Loaded Find the fault.') },
                 ] },
               ] },
             ]} />
@@ -310,7 +310,7 @@ export default function EditorApp() {
           setNotice({ text: message });
           return message;
         }
-        if (!stored) throw new Error('This slot has no ladder diagram. Use Download from Brain on the MakersDeck converter page instead.');
+        if (!stored) throw new Error('This slot has no ladder diagram, so it cannot be opened here.');
         const opened = openProject(stored);
         if (!opened.ok) throw new Error(opened.message);
         replace(opened.project, `Downloaded the program from slot ${slot}.`);

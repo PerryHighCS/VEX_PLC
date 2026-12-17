@@ -4,7 +4,7 @@ Status: approved 2026-12-17. Phase 1 is built and passes desktop tests; its Brai
 
 ## Goal
 
-Students draw ladder rungs in the browser, map tags to ports, and upload to a VEX V5 Brain. They can later load the same diagram back from the Brain. The editor becomes the main page, and the current MakersDeck import moves to a secondary page with its behavior unchanged.
+Students draw ladder rungs in the browser, map tags to ports, and upload to a VEX V5 Brain. They can later load the same diagram back from the Brain. The editor is the site's only page; the MakersDeck converter was removed on 2026-12-17.
 
 The delivery path stays the same: the page bundles the program with the precompiled C++ interpreter and transfers it over Web Serial. The site remains static, with no server or accounts.
 
@@ -22,7 +22,7 @@ The delivery path stays the same: the page bundles the program with the precompi
 | Motors | One motor can be driven by separate forward and reverse tags |
 | Load from Brain | Restores the exact diagram. Older slots open with hardware settings only, as today |
 | Saving | One autosaved draft in the browser, plus explicit Save and Open for project files |
-| MakersDeck | Separate page; no conversion into the editor |
+| MakersDeck | Removed 2026-12-17, with IR v1. The editor covers its functions |
 | Testing programs | On the Brain only at first. Live view is future work |
 | Delivery | Thin end-to-end slice first, then one instruction group at a time |
 
@@ -57,7 +57,7 @@ Add a versioned project format holding rungs, comments, tags, and hardware setti
 2. Evaluate rungs top to bottom. Each write is visible to later rungs immediately.
 3. Update physical outputs together after every rung succeeds.
 
-IR v1 programs keep previous-scan behavior, so MakersDeck programs run as they do now. One Brain binary supports both versions. Timers use the timestamp supplied to each scan; the interpreter still does not read a clock or access hardware.
+IR v2 is the only version the Brain runs; IR v1, used by the retired MakersDeck converter, was removed. Timers use the timestamp supplied to each scan; the interpreter still does not read a clock or access hardware.
 
 ### Brain storage and loading
 
@@ -65,7 +65,7 @@ Store the project beside the compiled program within the existing 1 MiB slot are
 
 ### Pages
 
-The editor is the main page. MakersDeck import, mapping, and upload move to a second static page that works under the GitHub Pages project subpath. Hardware mapping, packaging, and serial transfer code is shared.
+The editor is the only page, served under the GitHub Pages project subpath. The MakersDeck page that once shared its hardware mapping, packaging, and serial transfer code was removed on 2026-12-17.
 
 ### VEX LED outputs
 
@@ -76,7 +76,7 @@ Add a separate `led` device on ports A–H:
 - Tag ON lights the LED. Tag OFF, stop, and fault turn it off, which means driving the port high.
 - Start dark. Do not make the port an output until the tag first turns ON, so the LED does not flash. The user confirmed this on a Brain (2026-12-17).
 - Rename the existing option to "Digital output". It keeps its meaning: ON is high; OFF and fault are low.
-- Support `led` in both IR versions and on both pages. Programs already mapped as "LED / digital output" keep their behavior until the student selects LED.
+- Support `led` in the IR and the editor. Programs already mapped as "LED / digital output" keep their behavior until the student selects LED.
 
 ### Development container and USB
 
@@ -118,11 +118,16 @@ See [Development container and USB](#development-container-and-usb).
 - [x] Add the `led` output to hardware mapping, the IR, the loader, and the VEX adapter. Correct the LED descriptions in the IR and hardware acceptance documents.
 - [x] Add autosave, Save, and Open.
 - [x] Upload the program with its project, and load it back from a slot. Tested on the desktop through the packaged binary, not over USB.
-- [x] Move MakersDeck to its own page with its tests intact.
+- [x] Move MakersDeck to its own page with its tests intact. It was later removed, with IR v1 (2026-12-17).
 - [x] Rebuild the Brain binary.
 - [ ] On hardware, check LED fault behavior. LED on/off, the latch sequence, rung order, and an upload/load round trip through a Controller work, the LED turns off when the program stops, and the flash at program start is fixed (2026-12-17).
 
 ### 2. Latches, edges, and reversible motors
+
+Decided 2026-12-17:
+
+- Edge contacts remember the value from the first scan, so a button already held at start-up does not fire them.
+- A motor's direction is Forward, Reverse, or From tag, where the chosen tag being ON means reverse and the motor's own tag runs it. Two motor tags may share a port only with fixed, opposite directions; both ON stops the motor. Later, when numbers exist, the same "fixed or from tag" choice extends to speed, servo positions, and targets, and a negative speed flips the direction.
 
 - [ ] Add set/reset coils and rising/falling edge contacts.
 - [ ] Add forward/reverse motor mapping for Smart Motors and MC29 motors.
@@ -132,6 +137,7 @@ See [Development container and USB](#development-container-and-usb).
 
 - [ ] Add numeric state, TON, TOF, TP, CTU, and CTD to IR v2 and the runtime.
 - [ ] Add compares on elapsed time and count.
+- [ ] Add an example: a latched motor that an on-delay timer stops, with a counter of starts (from the retired MakersDeck samples).
 - [ ] Check timing and counting on hardware.
 
 ### 4. Sensors
@@ -142,11 +148,12 @@ Add and bench-test one group at a time:
 - [ ] Smart Motor position (degrees) and speed (rpm).
 - [ ] Distance Sensor, in millimeters.
 - [ ] Optical Sensor (brightness and hue) and Rotation Sensor (angle).
+- [ ] Add an example: an analog reading above a threshold turns on an output, such as a heater or fan (from the retired MakersDeck samples).
 
 ### 5. Classroom readiness
 
 - [ ] Finish keyboard operation, accessible names, and narrow-screen layout.
-- [ ] Add instruction help, example programs, and student instructions.
+- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, and Find the fault exist.
 - [ ] Complete the [hardware acceptance checklist](hardware-acceptance.md), extended for the new features.
 
 ## Proposed defaults
@@ -162,9 +169,9 @@ These were not discussed individually and can be changed during review.
 
 ## Testing
 
-- **C++:** native tests for every instruction, including limits, reset, startup, and failure behavior. Keep the v1 tests.
+- **C++:** native tests for every instruction, including limits, reset, startup, and failure behavior.
 - **Compiler to runtime:** run editor-generated programs through the production C++ loader and interpreter.
-- **Browser:** Playwright tests for drawing, undo, diagnostics, saving, opening, packaging, and reloading a project, plus the existing MakersDeck workflow.
+- **Browser:** Playwright tests for drawing, undo, diagnostics, saving, opening, packaging, and reloading a project.
 - **Hardware:** record results separately. Passing desktop tests does not establish Brain behavior.
 
 ## Risks

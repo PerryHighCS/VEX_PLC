@@ -1,29 +1,26 @@
-import type { AnyProgram } from '../ir/types';
+import type { Program } from '../ir/types';
 import { decodeUtf8 } from '../ir/strict';
 
-// Packaged slot layout, all integers little-endian. Keep in step with vex/src/embedded_program.S.
-// V1: marker, capacity, program size, program.
-// V2: marker, capacity, program size, project size, program, project.
-const prefix = new TextEncoder().encode('VEXPLC_PAYLOAD_V');
+// Packaged slot layout, all integers little-endian. Keep in step with vex/src/embedded_program.S:
+// marker, capacity, program size, project size, program, project.
+const marker = new TextEncoder().encode('VEXPLC_PAYLOAD_V2');
 const capacity = 1048576;
 
-interface Slot { version: 1 | 2; header: number; data: number; programSize: number; projectSize: number }
+interface Slot { header: number; data: number; programSize: number; projectSize: number }
 
 function findPayloadSlot(bytes: Uint8Array): Slot {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let slot: Slot | null = null;
-  for (let i = 0; i + prefix.length < bytes.length; i++) {
-    if (!prefix.every((byte, index) => bytes[i + index] === byte)) continue;
-    const version = bytes[i + prefix.length] - 0x30;
-    if (version !== 1 && version !== 2) continue;
-    const header = i + prefix.length + 1;
-    const data = header + (version === 1 ? 8 : 12);
+  for (let i = 0; i + marker.length < bytes.length; i++) {
+    if (!marker.every((byte, index) => bytes[i + index] === byte)) continue;
+    const header = i + marker.length;
+    const data = header + 12;
     if (data + capacity > bytes.length || view.getUint32(header, true) !== capacity) continue;
     const programSize = view.getUint32(header + 4, true);
-    const projectSize = version === 1 ? 0 : view.getUint32(header + 8, true);
+    const projectSize = view.getUint32(header + 8, true);
     if (programSize + projectSize > capacity) continue;
     if (slot) throw new Error('The VEX PLC package has multiple program slots.');
-    slot = { version, header, data, programSize, projectSize };
+    slot = { header, data, programSize, projectSize };
   }
   if (!slot) throw new Error('This binary has no VEX PLC program slot.');
   return slot;
@@ -36,15 +33,15 @@ export function extractV5Payload(bytes: Uint8Array): SlotPayload {
   const decode = (start: number, size: number) => decodeUtf8(bytes.subarray(start, start + size), 'The slot');
   const json = decode(data, programSize);
   const program = JSON.parse(json);
-  if (program?.format !== 'vex-plc' || ![1, 2].includes(program.version) || typeof program.name !== 'string') {
+  if (program?.format !== 'vex-plc' || program.version !== 2 || typeof program.name !== 'string') {
     throw new Error('The slot does not contain a supported VEX PLC program.');
   }
   return { program: json, project: projectSize ? decode(data + programSize, projectSize) : null };
 }
 
-export const programJson = (program: AnyProgram) => `${JSON.stringify(program, null, 2)}\n`;
+export const programJson = (program: Program) => `${JSON.stringify(program, null, 2)}\n`;
 export const isV5Binary = (file: File) => /\.bin$/i.test(file.name);
-/** Unpack a file exported from the editor or downloaded from the converter. */
+/** Unpack a file exported from the editor. */
 export async function readV5File(file: File): Promise<SlotPayload> {
   if (file.size > 2 * capacity) throw new Error('The file is too large to be a VEX PLC binary.');
   return extractV5Payload(new Uint8Array(await file.arrayBuffer()));
@@ -60,7 +57,6 @@ export const fitsSlot = (json: string, project = '') => size(json) + size(projec
 
 export function packageV5(template: ArrayBuffer, json: string, project = ''): ArrayBuffer {
   const slot = findPayloadSlot(new Uint8Array(template));
-  if (slot.version !== 2) throw new Error('The VEX application template is out of date.');
   const payload = new TextEncoder().encode(json);
   const source = new TextEncoder().encode(project);
   if (payload.length === 0 || !fitsSlot(json, project)) {

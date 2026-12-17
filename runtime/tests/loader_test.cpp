@@ -12,11 +12,11 @@ void check(bool condition, const std::string& label) {
   if (!condition) { std::cerr << "FAIL: " << label << '\n'; std::exit(1); }
 }
 Json fixture() {
-  return Json::parse(R"({"format":"vex-plc","version":1,"name":"motorLatch","scanIntervalMs":20,
+  return Json::parse(R"({"format":"vex-plc","version":2,"name":"motorLatch","scanIntervalMs":20,
     "tags":[{"name":"I0","type":"bool","role":"input"},{"name":"I1","type":"bool","role":"input"},
       {"name":"Q0","type":"bool","role":"output","initial":false}],
-    "networks":[{"sourceNodeId":6,"evaluate":[["READ","I0"],["READ","Q0"],["OR"],["READ","I1"],["NOT"],["AND"]],
-      "instructionSourceNodeIds":[1,2,3,4,5,6],"write":"Q0"}],
+    "networks":[{"sourceNodeId":6,"evaluate":[["READ","I0"],["READ","Q0"],["OR"],["READ","I1"],["NOT"],["AND"],["WRITE","Q0"]],
+      "instructionSourceNodeIds":[1,2,3,4,5,6,6]}],
     "hardware":{"I0":{"device":"digitalInput","port":"A"},"I1":{"device":"digitalInput","port":"B"},
       "Q0":{"device":"motor","port":1,"velocityPct":50,"mode":"run","direction":"forward","stopMode":"coast"}}})");
 }
@@ -39,13 +39,15 @@ void reject_change(const std::string& label, const std::function<void(Json&)>& c
 }
 void add_output(Json& json, const std::string& name) {
   json["tags"].push_back({{"name", name}, {"type", "bool"}, {"role", "output"}});
-  json["networks"].push_back({{"sourceNodeId", 7}, {"evaluate", Json::array({Json::array({"CONST", false})})}, {"instructionSourceNodeIds", Json::array({7})}, {"write", name}});
+  json["networks"].push_back({{"sourceNodeId", 7}, {"evaluate", Json::array({Json::array({"CONST", false}), Json::array({"WRITE", name})})},
+    {"instructionSourceNodeIds", Json::array({7, 7})}});
 }
 void set_expression(Json& json, std::size_t pushes) {
   auto& network = json["networks"][0];
   network["evaluate"] = Json::array(); network["instructionSourceNodeIds"] = Json::array();
   for (std::size_t i = 0; i < pushes; ++i) { network["evaluate"].push_back(Json::array({"CONST", false})); network["instructionSourceNodeIds"].push_back(42); }
   for (std::size_t i = 1; i < pushes; ++i) { network["evaluate"].push_back(Json::array({"AND"})); network["instructionSourceNodeIds"].push_back(42); }
+  network["evaluate"].push_back(Json::array({"WRITE", "Q0"})); network["instructionSourceNodeIds"].push_back(42);
 }
 } // namespace
 
@@ -122,7 +124,7 @@ int main() {
   reject_change("unknown tag field", [](Json& d) { d["tags"][0]["typo"] = false; });
   json = fixture(); std::swap(json["tags"][0], json["tags"][2]);
   loaded = accept(json, "resolve reordered tags");
-  check(loaded.program.networks[0].write_tag == 0 && loaded.program.networks[0].evaluate[0].operand == 2, "resolved indices follow declarations");
+  check(loaded.program.networks[0].evaluate.back().operand == 0 && loaded.program.networks[0].evaluate[0].operand == 2, "resolved indices follow declarations");
   json = fixture(); json["tags"][0]["name"] = u8"départ"; json["networks"][0]["evaluate"][0][1] = u8"départ";
   json["hardware"][u8"départ"] = json["hardware"]["I0"]; json["hardware"].erase("I0"); accept(json, "escaped UTF-8 names resolve");
 
@@ -135,8 +137,14 @@ int main() {
     reject_change("invalid source reference", [&](Json& d) { d["networks"][0]["instructionSourceNodeIds"][0] = value; });
     reject_change("invalid network reference", [&](Json& d) { d["networks"][0]["sourceNodeId"] = value; });
   }
-  reject_change("unknown write tag", [](Json& d) { d["networks"][0]["write"] = "missing"; });
-  reject_change("write input", [](Json& d) { d["networks"][0]["write"] = "I0"; });
+  reject_change("network write field", [](Json& d) { d["networks"][0]["write"] = "Q0"; });
+  for (const Json tuple : {Json::array({"WRITE"}), Json::array({"WRITE", "missing"}), Json::array({"WRITE", 1}),
+      Json::array({"WRITE", "Q0", 1}), Json::array({"DUP", "Q0"})})
+    reject_change("invalid write tuple", [&](Json& d) { d["networks"][0]["evaluate"].back() = tuple; });
+  const auto input_write = [&] { auto d = fixture(); d["networks"][0]["evaluate"].back()[1] = "I0";
+    d["networks"][0]["instructionSourceNodeIds"].back() = 42; return reject_text(d.dump(), "write to an input tag"); }();
+  check(input_write.error == LoadError::invalid_program && input_write.source_node_id == 42, "bad write reports its element");
+  reject_change("missing write", [](Json& d) { d["networks"][0]["evaluate"].erase(6); d["networks"][0]["instructionSourceNodeIds"].erase(6); });
   reject_change("duplicate writers", [](Json& d) { d["networks"].push_back(d["networks"][0]); });
   json = fixture(); json["networks"][0]["evaluate"] = Json::array({Json::array({"AND"})}); json["networks"][0]["instructionSourceNodeIds"] = Json::array({42});
   auto underflow = reject_text(json.dump(), "stack underflow");
@@ -151,7 +159,8 @@ int main() {
   for (std::size_t i = 0; i < max_tags; ++i) {
     const std::string name = "M" + std::to_string(i);
     json["tags"].push_back({{"name", name}, {"type", "bool"}, {"role", "internal"}});
-    json["networks"].push_back({{"sourceNodeId", i}, {"write", name}, {"evaluate", Json::array({Json::array({"CONST", false})})}, {"instructionSourceNodeIds", Json::array({i})}});
+    json["networks"].push_back({{"sourceNodeId", i}, {"evaluate", Json::array({Json::array({"CONST", false}), Json::array({"WRITE", name})})},
+      {"instructionSourceNodeIds", Json::array({i, i})}});
   }
   loaded = accept(json, "maximum tags and networks with internal bindings omitted");
   check(loaded.hardware[0].device == Device::none, "internal tag has no binding");
@@ -161,10 +170,14 @@ int main() {
   extra = json; extra["networks"].erase(extra["networks"].begin()); reject_text(extra.dump(), "unwritten internal tag");
 
   json = fixture(); add_output(json, "Q1"); json["hardware"]["Q1"] = {{"device", "digitalOutput"}, {"port", "H"}};
-  auto& network = json["networks"][0]; network["evaluate"] = Json::array({Json::array({"CONST", false})}); network["instructionSourceNodeIds"] = Json::array({6});
-  for (std::size_t i = 1; i < max_instructions - 1; ++i) { network["evaluate"].push_back(Json::array({"NOT"})); network["instructionSourceNodeIds"].push_back(6); }
-  accept(json, "maximum total instruction count");
-  network["evaluate"].push_back(Json::array({"NOT"})); network["instructionSourceNodeIds"].push_back(6); reject_text(json.dump(), "too many total instructions");
+  // The second network has two instructions, so this one gets the rest: CONST, NOTs, and WRITE.
+  const auto fill = [&](std::size_t count) {
+    auto& network = json["networks"][0]; network["evaluate"] = Json::array({Json::array({"CONST", false})}); network["instructionSourceNodeIds"] = Json::array({6});
+    for (std::size_t i = 2; i < count; ++i) { network["evaluate"].push_back(Json::array({"NOT"})); network["instructionSourceNodeIds"].push_back(6); }
+    network["evaluate"].push_back(Json::array({"WRITE", "Q0"})); network["instructionSourceNodeIds"].push_back(6);
+  };
+  fill(max_instructions - 2); accept(json, "maximum total instruction count");
+  fill(max_instructions - 1); reject_text(json.dump(), "too many total instructions");
 
   for (Json port : {Json(0), Json(22), Json(1.5), Json("1"), Json(true), Json(nullptr)}) reject_change("invalid Smart Port", [&](Json& d) { d["hardware"]["Q0"]["port"] = port; });
   for (Json port : {Json("a"), Json("I"), Json("AA"), Json(1), Json(true)}) reject_change("invalid three-wire port", [&](Json& d) { d["hardware"]["I0"]["port"] = port; });
@@ -204,34 +217,8 @@ int main() {
     reject_text(json.dump(), "invalid servo position");
   }
 
-  // Version 2: ordered networks with WRITE and DUP instructions.
-  const auto ordered = [] {
-    auto d = fixture(); d["version"] = 2;
-    auto& n = d["networks"][0]; n.erase("write");
-    n["evaluate"].push_back(Json::array({"WRITE", "Q0"})); n["instructionSourceNodeIds"].push_back(6);
-    return d;
-  };
-  loaded = accept(ordered(), "version 2 latch");
-  check(loaded.program.version == 2 && loaded.program.networks[0].write_tag == no_tag &&
-    loaded.program.networks[0].evaluate.back().opcode == Opcode::write && loaded.program.networks[0].evaluate.back().operand == 2, "version 2 write resolved");
-  check(static_cast<bool>(load_program_into(interpreter, ordered().dump(), loaded)), "activate version 2");
-  for (std::size_t i = 0; i < 7; ++i) {
-    inputs[0] = starts[i]; inputs[1] = stops[i];
-    check(static_cast<bool>(interpreter.scan(inputs, 3, i * 20)) && interpreter.values()[2] == expected[i], "version 2 latch sequence");
-  }
-  const auto reject_v2 = [&](const std::string& label, const std::function<void(Json&)>& change) {
-    auto d = ordered(); change(d); return reject_text(d.dump(), label);
-  };
-  reject_v2("version 2 network write field", [](Json& d) { d["networks"][0]["write"] = "Q0"; });
-  for (const Json tuple : {Json::array({"WRITE"}), Json::array({"WRITE", "missing"}), Json::array({"WRITE", 1}),
-      Json::array({"WRITE", "Q0", 1}), Json::array({"DUP", "Q0"}), Json::array({"TON"})})
-    reject_v2("invalid version 2 tuple", [&](Json& d) { d["networks"][0]["evaluate"].back() = tuple; });
-  const auto input_write = reject_v2("write to an input tag", [](Json& d) {
-    d["networks"][0]["evaluate"].back()[1] = "I0"; d["networks"][0]["instructionSourceNodeIds"].back() = 42; });
-  check(input_write.error == LoadError::invalid_program && input_write.source_node_id == 42, "bad write reports its element");
-  reject_v2("missing version 2 write", [](Json& d) { d["networks"][0]["evaluate"].erase(6); d["networks"][0]["instructionSourceNodeIds"].erase(6); });
-  reject_v2("second version 2 writer", [](Json& d) { d["networks"].push_back(d["networks"][0]); });
-  reject_change("version 1 WRITE", [](Json& d) { d["networks"][0]["evaluate"][5] = Json::array({"WRITE", "Q0"}); });
-  reject_change("version 1 DUP", [](Json& d) { d["networks"][0]["evaluate"][5] = Json::array({"DUP"}); });
+  // Only the ladder editor's ordered format (version 2) is supported.
+  json = fixture(); json["version"] = 1;
+  check(reject_text(json.dump(), "version 1").error == LoadError::unsupported_version, "version 1 is no longer supported");
   std::cout << "Loader checks passed (" << cases << " accepted/rejected fixtures), including parsed latch and safe reload\n";
 }

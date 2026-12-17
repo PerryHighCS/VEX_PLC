@@ -2,15 +2,11 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { max-width: 1600px; margin: 0 auto; padding: 64px 28px 32px; }
-.eyebrow, .step { font-size: .75rem; font-weight: 700; letter-spacing: .12em; color: #456455; }
+.step { font-size: .75rem; font-weight: 700; letter-spacing: .12em; color: #456455; }
 h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.12; letter-spacing: -.035em; margin: 22px 0 14px; }
 header { margin-bottom: 40px; }
 .brand { display: flex; align-items: center; gap: 12px; }
 p { line-height: 1.6; }
-.workflow-cards { max-width: 600px; margin-inline: auto; }
-.workflow-cards.is-loaded { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; max-width: none; }
-.program-sidebar { display: grid; gap: 20px; min-width: 0; }
-.import-toggle { margin-top: 16px; }
 .program-download { border-top: 1px solid #d9dfd7; margin-top: 24px; padding-top: 20px; }
 .program-download button { width: 100%; }
 .program-download label { display: block; }
@@ -30,17 +26,8 @@ button { max-width: 100%; font: inherit; font-weight: 600; border: 1px solid #28
 button:disabled { background: #e5e9e3; color: #5c665e; border-color: #ccd4ca; cursor: default; }
 :focus-visible { outline: 3px solid #c17625; outline-offset: 4px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.badge { background: #edf5ee; color: #245f43; border-radius: 4px; padding: 6px 10px; font-size: .8rem; white-space: nowrap; }
-.badge.neutral { background: #edf0ec; color: #536258; }
-.import-status { color: #245f43; overflow-wrap: anywhere; margin-bottom: 0; }
 .summary h3 { font-size: 1.2rem; margin: 24px 0 18px; overflow-wrap: anywhere; }
-.program-details { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid #d9dfd7; padding: 18px 0; gap: 16px; }
-.program-details dt { color: #536258; font-size: .85rem; }
-.program-details dd { font-size: 1.5rem; font-weight: 600; margin: 4px 0 0; }
 .summary h4 { font-size: .85rem; margin-bottom: 12px; }
-.tag-list { display: flex; gap: 8px; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; }
-.tag-list li { background: #edf5ee; border: 1px solid #d9e5d9; border-radius: 4px; padding: 6px 10px; overflow-wrap: anywhere; max-width: 100%; }
-.empty-state { color: #536258; border-top: 1px solid #d9dfd7; padding-top: 20px; margin-bottom: 0; }
 .error { background: #fff0eb; color: #8d3020; padding: 16px; }
 .note, footer { color: #536258; font-size: .9rem; }
 footer { margin-top: 32px; }
@@ -54,10 +41,6 @@ footer { margin-top: 32px; }
 .assignment [aria-invalid="true"] { border-color: #b66b54; }
 .field-error { color: #8d3020; font-size: .8rem; line-height: 1.4; margin: 6px 0 0; }
 .assignment-count { color: #536258; font-size: .9rem; }
-@media (min-width: 761px) and (max-width: 1150px) {
-  .workflow-cards.is-loaded { grid-template-columns: 240px minmax(0, 1fr); gap: 20px; }
-}
-@media (max-width: 760px) { .workflow-cards.is-loaded { grid-template-columns: 1fr; gap: 20px; } }
 @media (max-width: 500px) { main { padding: 32px 16px; } .panel { padding: 20px; } }
 
 .brain-readback summary { cursor: pointer; }
