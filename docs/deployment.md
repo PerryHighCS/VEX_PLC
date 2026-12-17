@@ -14,3 +14,7 @@ See [GitHub's custom workflow guidance](https://docs.github.com/en/pages/getting
 Every merge to `main` publishes the site, so a published version has passed the automated checks but not necessarily hardware acceptance. CI also runs on pushes and pull requests. Physical Brain testing and the VEX toolchain build remain separate release checks.
 
 Playwright uses its [webServer configuration](https://playwright.dev/docs/test-webserver) to serve the production build. CI installs Chromium/system dependencies following [Playwright CI guidance](https://playwright.dev/docs/ci). Failure reports are retained for seven days.
+
+## Code scanning
+
+`.github/workflows/codeql.yml` runs CodeQL on the C++ and TypeScript sources for pushes to `main`, pull requests into `main`, and once a week. It replaces CodeQL default setup, which also scanned the workflow files but only on pull requests that changed one, so code scanning on other pull requests could not find that configuration and blocked them. Keep default setup off in **Settings → Code security**: GitHub refuses results from this workflow while default setup is on.
