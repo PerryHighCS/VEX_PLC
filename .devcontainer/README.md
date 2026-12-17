@@ -1,6 +1,6 @@
 # Development container
 
-An optional Linux environment with Node 24, CMake, a C++ compiler, and Playwright's Chromium. Working directly on the host remains supported; see the [project README](../README.md).
+An optional Linux environment with Node 24, npm 12, CMake, a C++ compiler, and Playwright's Chromium. Working directly on the host remains supported; see the [project README](../README.md).
 
 ## Start
 
