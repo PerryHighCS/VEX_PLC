@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Project } from '../project/types';
 import { exampleGroups, neededHardware } from './example';
 
@@ -24,6 +24,8 @@ export default function ExamplesDialog({ open, onClose, onLoad }: {
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  // Stays while the page is open, so a class working through one topic stays in it.
+  const [section, setSection] = useState('');
   useEffect(() => {
     if (open && !dialog.current!.open) dialog.current!.showModal();
     if (!open && dialog.current!.open) dialog.current!.close();
@@ -35,7 +37,14 @@ export default function ExamplesDialog({ open, onClose, onLoad }: {
       <h2 id={`${id}-title`}>Examples</h2>
       <button type="button" className="secondary" onClick={onClose}>Close</button>
     </div>
-    {exampleGroups.map((group, g) => <section key={group.title} aria-labelledby={`${id}-${g}`}>
+    <div className="examples-section">
+      <label htmlFor={`${id}-section`}>Section</label>
+      <select id={`${id}-section`} value={section} onChange={event => setSection(event.target.value)}>
+        <option value="">All sections</option>
+        {exampleGroups.map(group => <option key={group.title} value={group.title}>{group.title}</option>)}
+      </select>
+    </div>
+    {exampleGroups.map((group, g) => <section key={group.title} aria-labelledby={`${id}-${g}`} hidden={Boolean(section) && section !== group.title}>
       <h3 id={`${id}-${g}`}>{group.title}</h3>
       <ul>
         {group.examples.map((example, e) => <li key={example.name}>

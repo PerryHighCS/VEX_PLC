@@ -210,6 +210,18 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
   await expect(dialog.getByRole('button', { name: 'Motor latch' })).toHaveAccessibleDescription(/Needs 2 buttons and a motor\.$/);
   await page.screenshot({ path: test.info().outputPath('examples-dialog.png') });
+  const section = dialog.getByLabel('Section');
+  await expect(section).toHaveValue('');
+  await section.selectOption('Hardware checks');
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Hardware checks']);
+  await expect(dialog.getByRole('button', { name: 'Motor latch' })).toBeHidden();
+  await expect(dialog.getByRole('button', { name: 'Edge test' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('examples-section.png') });
+  await page.keyboard.press('Escape');
+  await menu(page, 'Load example');
+  await expect(section).toHaveValue('Hardware checks');
+  await section.selectOption('');
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(3);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
@@ -991,6 +1003,8 @@ test('opens the Examples dialog from the menu by keyboard, and returns focus to 
   await page.getByRole('button', { name: 'Load example', exact: true }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Section')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Motor latch', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');

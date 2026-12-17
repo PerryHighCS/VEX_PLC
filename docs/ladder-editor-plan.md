@@ -179,7 +179,7 @@ Add and bench-test one group at a time:
 ### 5. Classroom readiness
 
 - [ ] Finish keyboard operation, accessible names, and narrow-screen layout.
-- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, Find the fault, Set and reset latch, Push on, push off, and Edge test exist. Each phase adds examples for its new elements. **Load example** opens an Examples dialog that groups them and shows what each needs (buttons, LEDs, motors), counted from its tags.
+- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, Find the fault, Set and reset latch, Push on, push off, and Edge test exist. Each phase adds examples for its new elements. **Load example** opens an Examples dialog that groups them, with a Section picker to show one group, and shows what each needs (buttons, LEDs, motors), counted from its tags.
 - [ ] Complete the [hardware acceptance checklist](hardware-acceptance.md), extended for the new features.
 
 ## Proposed defaults
