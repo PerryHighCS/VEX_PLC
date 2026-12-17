@@ -20,10 +20,11 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 - [x] A VEX 3-wire LED mapped as **VEX LED** works on the Brain (reported by the user, 2026-12-17; wiring and versions not recorded).
 - [x] LED startup: it flashes on, then goes off when the program starts (reported by the user, 2026-12-17). Likely cause: the port is low, which lights the LED, between being configured as an output and the first OFF command. Setting the port high before making it an output did not help (reported by the user, 2026-12-17). The driver now leaves the port alone until the tag first turns ON.
 - [x] The LED no longer flashes at program start with the rebuilt Brain binary (reported by the user, 2026-12-17; whether it was after power-on or another program was not recorded).
-- [ ] Verify that the LED is dark on stop and on fault.
+- [x] The LED turns off when the program is stopped (reported by the user, 2026-12-17; how it was stopped was not recorded).
+- [ ] Verify that the LED is dark on fault.
 - [x] Ladder editor: uploading a program and getting it back with **Download from Brain** works through a USB-connected Controller, in about 3 seconds (reported by the user, 2026-12-17; firmware versions were not recorded).
 - [ ] Ladder editor: the same round trip over direct USB to the Brain. Record the read time.
-- [ ] Ladder editor: run the full latch sequence on the Brain. Start turns the output on, it stays on after release, and Stop turns it off.
+- [x] Ladder editor: the motor latch example works on the Brain (reported by the user, 2026-12-17). Start turns the output on, it stays on after release, and Stop turns it off.
 - [x] Ladder editor rung order: with **Load example › Rung order test** from the program menu on the Brain, holding the button lit `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder`, wiring, and versions were not recorded).
 - [x] The redrawn PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
 - [x] Rung order, failing case: with rung 3 of that test moved above rung 2, holding the button lit both LEDs, and both went off on release (reported by the user, 2026-12-17). This shows the test can catch a wrong order.

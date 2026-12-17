@@ -120,7 +120,7 @@ See [Development container and USB](#development-container-and-usb).
 - [x] Upload the program with its project, and load it back from a slot. Tested on the desktop through the packaged binary, not over USB.
 - [x] Move MakersDeck to its own page with its tests intact.
 - [x] Rebuild the Brain binary.
-- [ ] On hardware, check the latch sequence and LED fault behavior. LED on/off, rung order, and an upload/load round trip through a Controller work, and the flash at program start is fixed (2026-12-17).
+- [ ] On hardware, check LED fault behavior. LED on/off, the latch sequence, rung order, and an upload/load round trip through a Controller work, the LED turns off when the program stops, and the flash at program start is fixed (2026-12-17).
 
 ### 2. Latches, edges, and reversible motors
 
