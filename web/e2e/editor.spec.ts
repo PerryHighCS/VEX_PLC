@@ -239,6 +239,12 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await page.setViewportSize({ width: 375, height: 640 });
   await menu(page, 'Load example');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport();
+  // Only the list scrolls: after scrolling to the last example, Close and Section are still in view.
+  await dialog.getByRole('button', { name: 'Edge test' }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole('button', { name: 'Edge test' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByLabel('Section')).toBeInViewport({ ratio: 1 });
+  expect((await dialog.boundingBox())!.height).toBeLessThanOrEqual(640 - 32);
   await page.screenshot({ path: test.info().outputPath('examples-dialog-narrow.png') });
 });
 

@@ -44,6 +44,7 @@ export default function ExamplesDialog({ open, onClose, onLoad }: {
         {exampleGroups.map(group => <option key={group.title} value={group.title}>{group.title}</option>)}
       </select>
     </div>
+    <div className="examples-list">
     {exampleGroups.map((group, g) => <section key={group.title} aria-labelledby={`${id}-${g}`} hidden={Boolean(section) && section !== group.title}>
       <h3 id={`${id}-${g}`}>{group.title}</h3>
       <ul>
@@ -63,5 +64,6 @@ export default function ExamplesDialog({ open, onClose, onLoad }: {
         </li>)}
       </ul>
     </section>)}
+    </div>
   </dialog>;
 }
