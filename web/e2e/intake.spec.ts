@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { extractV5Program } from '../src/packaging/v5';
 import type { Program } from '../src/ir/types';
 import { runNative, latchScans, latchOutputs } from '../test-support/native';
 
@@ -14,9 +15,9 @@ test('loads the production page under the Pages subpath and imports an export', 
   await page.goto('./');
   await expect(page).toHaveTitle('VEX PLC · MakersDeck converter');
   await expect(page.locator('.workflow-cards section.panel')).toHaveCount(1);
-  await expect(page.getByLabel('MakersDeck JSON file')).toBeVisible();
+  await expect(page.getByLabel('Program JSON file')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('import-only.png'), fullPage: true });
-  await page.getByLabel('MakersDeck JSON file').setInputFiles(sample('motorLatch.json'));
+  await page.getByLabel('Program JSON file').setInputFiles(sample('motorLatch.json'));
   await expect(page.getByRole('list', { name: 'Program tags' }).getByRole('listitem')).toHaveText(['I0', 'I1', 'Q0']);
   await expect(page.getByRole('status').filter({ hasText: 'Imported' })).toHaveText('Imported motorLatch.json');
   await expect(page.getByRole('heading', { name: 'Ladder logic on VEX hardware.' })).toBeVisible();
@@ -28,9 +29,9 @@ test('loads the production page under the Pages subpath and imports an export', 
   expect(bounds[0]!.y).toBe(bounds[1]!.y);
   await expect(cards[0].getByRole('heading', { name: 'Program overview' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Change program' })).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByLabel('MakersDeck JSON file')).toBeHidden();
+  await expect(page.getByLabel('Program JSON file')).toBeHidden();
   await page.getByRole('button', { name: 'Change program' }).click();
-  await expect(page.getByLabel('MakersDeck JSON file')).toBeVisible();
+  await expect(page.getByLabel('Program JSON file')).toBeVisible();
   await page.getByRole('button', { name: 'Close import' }).click();
   await expect(page.getByRole('button', { name: 'Change program' })).toBeFocused();
   const assignments = await page.locator('.assignment-grid fieldset').all();
@@ -43,7 +44,7 @@ test('loads the production page under the Pages subpath and imports an export', 
 
 test('shows errors and recovers with a valid program', async ({ page }) => {
   await page.goto('./');
-  const input = page.getByLabel('MakersDeck JSON file');
+  const input = page.getByLabel('Program JSON file');
   await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
   await expect(page.getByRole('list', { name: 'Program tags' })).toHaveCount(0);
@@ -66,7 +67,7 @@ test('example is keyboard accessible on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
   await page.keyboard.press('Tab');
-  await expect(page.getByLabel('MakersDeck JSON file')).toBeFocused();
+  await expect(page.getByLabel('Program JSON file')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Load motor-latch example' })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -173,6 +174,21 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
     device: 'motor', port: 1, mode: 'position', velocityPct: 65, targetPositionDeg: -360, stopMode: 'hold',
   });
   expect(runNative(readFileSync(positionPath, 'utf8'), latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+  const binaryEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download VEX binary' }).click();
+  const binary = await binaryEvent;
+  expect(binary.suggestedFilename()).toBe('motorLatch.bin');
+  const binaryPath = test.info().outputPath(binary.suggestedFilename());
+  await binary.saveAs(binaryPath);
+  const bytes = readFileSync(binaryPath);
+  const marker = Buffer.from('VEXPLC_PAYLOAD_V1');
+  const slot = bytes.indexOf(marker);
+  expect(slot).toBeGreaterThan(0);
+  const header = slot + marker.length;
+  const payload = bytes.subarray(header + 8, header + 8 + bytes.readUInt32LE(header + 4));
+  expect(payload).toEqual(readFileSync(positionPath));
+  expect(extractV5Program(bytes)).toBe(readFileSync(positionPath, 'utf8'));
+  expect(runNative(payload.toString('utf8'), latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
   const sidebarAfter = await page.locator('.program-sidebar').boundingBox();
   expect(sidebarAfter!.height).toBe(sidebarBefore!.height);
   expect(sidebarAfter!.width).toBe(sidebarBefore!.width);
@@ -189,8 +205,60 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   await expect(hardware.getByRole('status')).toHaveText('0 of 3 tags assigned');
   await expect(downloadButton).toHaveCount(0);
   await page.getByRole('button', { name: 'Change program' }).click();
-  await page.getByLabel('MakersDeck JSON file').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await page.getByLabel('Program JSON file').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
   await expect(page.locator('.workflow-cards section.panel')).toHaveCount(1);
-  await expect(page.getByLabel('MakersDeck JSON file')).toBeVisible();
+  await expect(page.getByLabel('Program JSON file')).toBeVisible();
+});
+
+test('requires a slot and handles a dismissed VEX port picker', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'serial', {
+      configurable: true,
+      value: {
+        async requestPort(options: { filters: { usbProductId: number }[] }) {
+          document.documentElement.dataset.vexPorts = options.filters.map(filter => filter.usbProductId).join(',');
+          throw new DOMException('Picker dismissed', 'NotFoundError');
+        },
+      },
+    });
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Load motor-latch example' }).click();
+  await page.getByLabel('I0 port', { exact: true }).selectOption('A');
+  await page.getByLabel('I1 port', { exact: true }).selectOption('B');
+  await page.getByLabel('Q0 device', { exact: true }).selectOption('motor');
+  await page.getByLabel('Q0 port', { exact: true }).selectOption('1');
+  const upload = page.getByRole('button', { name: 'Upload to VEX' });
+  await expect(upload).toBeDisabled();
+  await page.getByLabel('Brain slot (replaces its program)').selectOption({ label: 'Slot 3' });
+  await upload.click();
+  await expect(page.locator('html')).toHaveAttribute('data-vex-ports', '1281,1283');
+  await expect(upload).toBeEnabled();
+  await page.getByText('Download from Brain', { exact: true }).click();
+  const readback = page.getByRole('button', { name: 'Download PLC JSON' });
+  await expect(readback).toBeDisabled();
+  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
+  await readback.click();
+  await expect(readback).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('reopens recovered PLC JSON with its saved hardware settings', async ({ page }) => {
+  const fixture = fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url));
+  await page.goto('./');
+  await page.getByLabel('Program JSON file').setInputFiles(fixture);
+  await expect(page.getByRole('heading', { name: 'synthetic-controller-latch' })).toBeVisible();
+  await expect(page.getByLabel('I0 port', { exact: true })).toHaveValue('A');
+  await expect(page.getByLabel('Q0 port', { exact: true })).toHaveValue('1');
+  await expect(page.getByLabel('Q0 stop mode', { exact: true })).toHaveValue('brake');
+  await page.getByLabel('Q0 velocity (%)', { exact: true }).fill('25');
+  const event = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download VEX PLC program' }).click();
+  const file = await event;
+  const path = test.info().outputPath(file.suggestedFilename());
+  await file.saveAs(path);
+  const json = readFileSync(path, 'utf8');
+  expect(JSON.parse(json).hardware.Q0.velocityPct).toBe(25);
+  expect(runNative(json, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
 });

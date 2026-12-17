@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import example from '../../samples/motorLatch.json?raw';
-import { bindHardware, compileLadder, type Compilation } from './compiler/compile';
+import { bindHardware, type Compilation } from './compiler/compile';
+import { importProgram } from './ir/import';
 import { limits } from './ir/types';
 import HardwareAssignments from './components/HardwareAssignments';
+import BrainReadback from './components/BrainReadback';
 import ProgramDownload from './components/ProgramDownload';
-import { createAssignments, validateAssignments } from './hardware/assignments';
+import { validateAssignments } from './hardware/assignments';
 import type { Assignments } from './hardware/types';
 
 export default function App() {
   const [result, setResult] = useState<Compilation | null>(null);
+  const [compiled, setCompiled] = useState(false);
   const [reading, setReading] = useState(false);
   const [filename, setFilename] = useState('');
   const [assignments, setAssignments] = useState<Assignments>({});
@@ -27,10 +30,11 @@ export default function App() {
   const download = artifact?.ok ? artifact.program : null;
 
   function inspect(text: string) {
-    const inspection = compileLadder(text);
-    setResult(inspection);
+    const imported = importProgram(text);
+    setCompiled(imported.compiled);
+    setResult(imported.result);
     setImportOpen(false);
-    setAssignments(inspection.ok ? createAssignments(inspection.summary.hardwareTags) : {});
+    setAssignments(imported.assignments);
   }
 
   async function importFile(file: File) {
@@ -55,7 +59,10 @@ export default function App() {
 
   return <main>
     <header>
-      <span className="eyebrow">PERRY HIGH CS / VEX V5</span>
+      <div className="brand">
+        <img src={`${import.meta.env.BASE_URL}plc-brain.svg`} width="48" height="48" alt="" />
+        <span className="eyebrow">PERRY HIGH CS / VEX V5</span>
+      </div>
       <h1>Ladder logic on VEX hardware.</h1>
       <p>Prepare a MakersDeck program for the VEX V5 Brain.</p>
     </header>
@@ -64,8 +71,8 @@ export default function App() {
     <section className="panel" aria-labelledby="import-title">
       <div className="step">{loaded ? '01 / PROGRAM' : '01 / IMPORT'}</div>
       <div className="section-heading">
-        <h2 id="import-title">{result?.ok ? result.summary.name : 'Start with your MakersDeck export'}</h2>
-        {loaded && <span className="badge">Ladder</span>}
+        <h2 id="import-title">{result?.ok ? result.summary.name : 'Import a program'}</h2>
+        {loaded && <span className="badge">{compiled ? 'VEX PLC' : 'Ladder'}</span>}
       </div>
       {loaded && <>
         <p role="status" className="import-status">Imported {filename}</p>
@@ -75,8 +82,8 @@ export default function App() {
         </button>
       </>}
       <div id="import-controls" hidden={!importExpanded}>
-      <p>Choose a Ladder JSON file exported from MakersDeck.</p>
-      <label htmlFor="program-file">MakersDeck JSON file</label>
+      <p>Choose a MakersDeck Ladder export or a compiled VEX PLC JSON file.</p>
+      <label htmlFor="program-file">Program JSON file</label>
       <input id="program-file" type="file" accept=".json,application/json" disabled={reading}
         onChange={event => {
           const file = event.target.files?.[0];
@@ -94,8 +101,10 @@ export default function App() {
       {result?.ok && <div className="summary">
         <h3>Program overview</h3>
         <dl className="program-details">
-          <div><dt>Nodes</dt><dd>{result.summary.nodes}</dd></div>
-          <div><dt>Wires</dt><dd>{result.summary.wires}</dd></div>
+          {compiled ? <div><dt>Networks</dt><dd>{result.program.networks.length}</dd></div> : <>
+            <div><dt>Nodes</dt><dd>{result.summary.nodes}</dd></div>
+            <div><dt>Wires</dt><dd>{result.summary.wires}</dd></div>
+          </>}
           <div><dt>Tags</dt><dd>{result.summary.tags.length}</dd></div>
         </dl>
         <h4>Program tags</h4>
@@ -118,5 +127,7 @@ export default function App() {
     </>}
     </div>
     <footer>Perry High CS · VEX PLC</footer>
+    <BrainReadback />
+
   </main>;
 }

@@ -1,10 +1,14 @@
 # Physical VEX acceptance record
 
-Status: **not performed**. Compilation and desktop tests are recorded separately in [VEX setup](../vex/README.md). Leave unchecked items pending until observed on hardware.
+Status: the user confirmed the embedded bench build worked on the Brain. Detailed latch and fault results remain pending. Compilation and desktop tests are recorded separately in [VEX setup](../vex/README.md). Leave unchecked items pending until observed on hardware.
 
 Record Brain firmware, official SDK/compiler versions, application commit, device/cartridge models, SD format, wiring, operator, and test date with each result. Include observed stop/movement behavior, not just Boolean values.
 
-- [ ] Download and launch the built application using official VEX tools; verify screen diagnostics.
+- [x] Download and launch the embedded bench application using official VEX tools.
+- [x] Transfer a browser-packaged binary through a USB-connected V5 Controller over VEXnet. The utility reported 100% and listed `motorLatch` in slot 3.
+- [ ] Run the browser-packaged binary and verify its embedded logic and hardware settings on the Brain.
+- [ ] Verify direct USB transfer of a browser-packaged binary.
+- [ ] Run the embedded latch build with the SD card removed and verify the screen shows `Source: embedded`.
 - [ ] With Start on A, Stop on B, and a standard 18:1 Smart Motor on port 1, verify initial OFF → Start ON → release held ON → Stop OFF → release stays OFF → Start ON.
 - [ ] Verify simultaneous Start/Stop stops the motor and repeated scans do not change latch behavior.
 - [ ] Confirm button polarity and disconnected-button behavior against actual wiring.
@@ -20,3 +24,9 @@ Record Brain firmware, official SDK/compiler versions, application commit, devic
 - [ ] Measure load peak memory and worst-case scan time at documented file/program limits, including 20 ms scheduling; establish supported operating bounds.
 
 Do not describe this software stop path as a safety-rated emergency stop. Publishing the student hardware workflow requires these results and resolution of any failures.
+
+- [ ] Upload from the converter using Chrome or Edge with the USB cable attached directly to the Brain. Verify the selected slot, embedded program name, and latch behavior.
+- [ ] Repeat browser upload through a USB-connected Controller linked over VEXnet. Verify the selected slot and that the Controller reconnects to the Brain after transfer.
+
+- [ ] Recover the JSON from a browser-uploaded slot over direct USB and over a linked Controller. Compare it to the JSON exported before upload.
+- [ ] Verify each selected built-in program icon on the Brain.
