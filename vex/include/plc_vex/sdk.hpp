@@ -21,6 +21,7 @@ public:
   bool connected(std::size_t) override;
   bool read(std::size_t, bool&) override;
   bool digital(std::size_t, bool) override;
+  bool led(std::size_t, bool) override;
   bool run(std::size_t, plc::Direction, double) override;
   bool move(std::size_t, double, double, plc::StopMode) override;
   bool stop(std::size_t, plc::StopMode) override;
@@ -32,6 +33,7 @@ private:
     plc::HardwareBinding binding;
     std::unique_ptr<vex::bumper> input;
     std::unique_ptr<vex::digital_out> output;
+    std::unique_ptr<vex::led> led;
     std::unique_ptr<vex::motor29> legacy_motor;
     std::unique_ptr<vex::motor> motor;
     // Construct the servo only when the first valid scan commands a position:

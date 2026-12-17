@@ -100,7 +100,7 @@ int main() {
     reject_change(std::string("missing ") + required, [=](Json& d) { d.erase(required); });
   reject_change("unknown root key", [](Json& d) { d["plant"] = Json::object(); });
   reject_change("wrong format", [](Json& d) { d["format"] = "plc.v1"; });
-  auto version = fixture(); version["version"] = 2;
+  auto version = fixture(); version["version"] = 3;
   check(reject_text(version.dump(), "unsupported version").error == LoadError::unsupported_version, "version error code");
   for (Json value : {Json(-1), Json(1.5), Json(true), Json("1"), Json(nullptr)}) reject_change("bad version", [&](Json& d) { d["version"] = value; });
   for (Json value : {Json(0), Json(19), Json(1001), Json(20.5), Json("20"), Json(true)}) reject_change("bad interval", [&](Json& d) { d["scanIntervalMs"] = value; });
@@ -175,7 +175,7 @@ int main() {
   reject_change("output bound to input", [](Json& d) { d["hardware"]["Q0"] = d["hardware"]["I0"]; });
   reject_change("unknown device", [](Json& d) { d["hardware"]["Q0"]["device"] = "unknown"; });
   reject_change("duplicate input port", [](Json& d) { d["hardware"]["I1"]["port"] = "A"; });
-  for (const std::string device : {"digitalOutput", "threeWireMotor", "servo"}) {
+  for (const std::string device : {"digitalOutput", "led", "threeWireMotor", "servo"}) {
     json = fixture();
     Json output = {{"device", device}, {"port", "H"}};
     if (device == "threeWireMotor") { output["velocityPct"] = 100; output["direction"] = "reverse"; }
@@ -183,6 +183,7 @@ int main() {
     json["hardware"]["Q0"] = output;
     loaded = accept(json, "three-wire output " + device);
     check(loaded.hardware[2].port == 8, "normalize port H");
+    if (device == "led") check(loaded.hardware[2].device == Device::led, "LED is distinct from digital output");
     if (device == "threeWireMotor") check(loaded.hardware[2].direction == Direction::reverse, "motor direction");
     if (device == "servo") check(loaded.hardware[2].on_position_pct == 100 && loaded.hardware[2].off_position_pct == 0, "servo endpoints");
     json["hardware"]["Q0"]["port"] = "A"; reject_text(json.dump(), "cross-device port conflict");
@@ -202,5 +203,35 @@ int main() {
     json = fixture(); json["hardware"]["Q0"] = {{"device", "servo"}, {"port", "H"}, {"onPositionPct", position}, {"offPositionPct", 0}};
     reject_text(json.dump(), "invalid servo position");
   }
+
+  // Version 2: ordered networks with WRITE and DUP instructions.
+  const auto ordered = [] {
+    auto d = fixture(); d["version"] = 2;
+    auto& n = d["networks"][0]; n.erase("write");
+    n["evaluate"].push_back(Json::array({"WRITE", "Q0"})); n["instructionSourceNodeIds"].push_back(6);
+    return d;
+  };
+  loaded = accept(ordered(), "version 2 latch");
+  check(loaded.program.version == 2 && loaded.program.networks[0].write_tag == no_tag &&
+    loaded.program.networks[0].evaluate.back().opcode == Opcode::write && loaded.program.networks[0].evaluate.back().operand == 2, "version 2 write resolved");
+  check(static_cast<bool>(load_program_into(interpreter, ordered().dump(), loaded)), "activate version 2");
+  for (std::size_t i = 0; i < 7; ++i) {
+    inputs[0] = starts[i]; inputs[1] = stops[i];
+    check(static_cast<bool>(interpreter.scan(inputs, 3, i * 20)) && interpreter.values()[2] == expected[i], "version 2 latch sequence");
+  }
+  const auto reject_v2 = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = ordered(); change(d); return reject_text(d.dump(), label);
+  };
+  reject_v2("version 2 network write field", [](Json& d) { d["networks"][0]["write"] = "Q0"; });
+  for (const Json tuple : {Json::array({"WRITE"}), Json::array({"WRITE", "missing"}), Json::array({"WRITE", 1}),
+      Json::array({"WRITE", "Q0", 1}), Json::array({"DUP", "Q0"}), Json::array({"TON"})})
+    reject_v2("invalid version 2 tuple", [&](Json& d) { d["networks"][0]["evaluate"].back() = tuple; });
+  const auto input_write = reject_v2("write to an input tag", [](Json& d) {
+    d["networks"][0]["evaluate"].back()[1] = "I0"; d["networks"][0]["instructionSourceNodeIds"].back() = 42; });
+  check(input_write.error == LoadError::invalid_program && input_write.source_node_id == 42, "bad write reports its element");
+  reject_v2("missing version 2 write", [](Json& d) { d["networks"][0]["evaluate"].erase(6); d["networks"][0]["instructionSourceNodeIds"].erase(6); });
+  reject_v2("second version 2 writer", [](Json& d) { d["networks"].push_back(d["networks"][0]); });
+  reject_change("version 1 WRITE", [](Json& d) { d["networks"][0]["evaluate"][5] = Json::array({"WRITE", "Q0"}); });
+  reject_change("version 1 DUP", [](Json& d) { d["networks"][0]["evaluate"][5] = Json::array({"DUP"}); });
   std::cout << "Loader checks passed (" << cases << " accepted/rejected fixtures), including parsed latch and safe reload\n";
 }

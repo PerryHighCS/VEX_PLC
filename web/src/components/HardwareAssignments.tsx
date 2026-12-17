@@ -31,7 +31,8 @@ function Assignment({ tag, draft, errors, onChange }: {
       {tag.role === 'input' ? <option value="digitalInput">Digital input</option> : <>
         <option value="">Choose a device</option>
         <option value="motor">Smart motor</option>
-        <option value="digitalOutput">LED / digital output</option>
+        <option value="led">VEX LED</option>
+        <option value="digitalOutput">Digital output</option>
         <option value="threeWireMotor">3-wire motor (MC29)</option>
         <option value="servo">3-wire servo</option>
       </>}

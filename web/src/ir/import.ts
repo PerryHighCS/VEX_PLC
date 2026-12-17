@@ -87,7 +87,7 @@ function importCompiled(data: Record<string, unknown>): { result: Compilation; a
     requireValid(record(binding), `Missing hardware mapping for ${tag.name}.`);
     const draft = assignments[tag.name];
     const device = binding.device;
-    requireValid(device === 'digitalInput' || device === 'digitalOutput' || device === 'threeWireMotor' ||
+    requireValid(device === 'digitalInput' || device === 'digitalOutput' || device === 'led' || device === 'threeWireMotor' ||
       device === 'servo' || device === 'motor', `Unsupported device for ${tag.name}.`);
     draft.device = device;
     draft.port = (device === 'motor' ? typeof binding.port === 'number' : typeof binding.port === 'string') ? String(binding.port) : '';

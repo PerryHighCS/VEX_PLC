@@ -1,4 +1,4 @@
-// Intermediate representation (IR) v1. See docs/ir-v1.md.
+// Intermediate representation (IR) types. See docs/ir-v1.md and docs/ir-v2.md.
 export const limits = {
   importBytes: 1_048_576,
   programBytes: 1_048_576,
@@ -41,3 +41,18 @@ export interface Program {
   networks: Network[];
   hardware: Record<string, import('../hardware/types').Binding>;
 }
+
+// Version 2: networks run in order, and WRITE is visible to every later READ.
+export type OrderedInstruction = Instruction | ['DUP'] | ['WRITE', string];
+
+export interface OrderedNetwork {
+  sourceNodeId: number;
+  evaluate: OrderedInstruction[];
+  instructionSourceNodeIds: number[];
+}
+
+export interface ProgramV2 extends Omit<Program, 'version' | 'networks'> {
+  version: 2;
+  networks: OrderedNetwork[];
+}
+export type AnyProgram = Program | ProgramV2;

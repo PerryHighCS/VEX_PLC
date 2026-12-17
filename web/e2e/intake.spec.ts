@@ -181,11 +181,11 @@ test('assigns motors and LEDs, catches shared ports, and resets on import', asyn
   const binaryPath = test.info().outputPath(binary.suggestedFilename());
   await binary.saveAs(binaryPath);
   const bytes = readFileSync(binaryPath);
-  const marker = Buffer.from('VEXPLC_PAYLOAD_V1');
+  const marker = Buffer.from('VEXPLC_PAYLOAD_V2');
   const slot = bytes.indexOf(marker);
   expect(slot).toBeGreaterThan(0);
   const header = slot + marker.length;
-  const payload = bytes.subarray(header + 8, header + 8 + bytes.readUInt32LE(header + 4));
+  const payload = bytes.subarray(header + 12, header + 12 + bytes.readUInt32LE(header + 4));
   expect(payload).toEqual(readFileSync(positionPath));
   expect(extractV5Program(bytes)).toBe(readFileSync(positionPath, 'utf8'));
   expect(runNative(payload.toString('utf8'), latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
@@ -261,4 +261,28 @@ test('reopens recovered PLC JSON with its saved hardware settings', async ({ pag
   const json = readFileSync(path, 'utf8');
   expect(JSON.parse(json).hardware.Q0.velocityPct).toBe(25);
   expect(runNative(json, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+});
+
+test('offers VEX LEDs separately from digital outputs', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Load motor-latch example' }).click();
+  await page.getByLabel('I0 port', { exact: true }).selectOption('A');
+  await page.getByLabel('I1 port', { exact: true }).selectOption('B');
+  const download = page.getByRole('button', { name: 'Download VEX PLC program' });
+  for (const [label, device] of [['VEX LED', 'led'], ['Digital output', 'digitalOutput']]) {
+    await page.getByLabel('Q0 device', { exact: true }).selectOption({ label });
+    await expect(download).toHaveCount(0);
+    await page.getByLabel('Q0 port', { exact: true }).selectOption('H');
+    const event = page.waitForEvent('download');
+    await download.click();
+    const path = test.info().outputPath(`${device}.json`);
+    await (await event).saveAs(path);
+    const json = readFileSync(path, 'utf8');
+    expect(JSON.parse(json).hardware.Q0).toEqual({ device, port: 'H' });
+    expect(runNative(json, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+    // The downloaded program opens again with the same device.
+    await page.getByRole('button', { name: 'Change program' }).click();
+    await page.getByLabel('Program JSON file').setInputFiles(path);
+    await expect(page.getByLabel('Q0 device', { exact: true })).toHaveValue(device);
+  }
 });

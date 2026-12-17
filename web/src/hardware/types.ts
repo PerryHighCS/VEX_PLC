@@ -2,6 +2,7 @@ export type ThreeWirePort = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
 export type Binding =
   | { device: 'digitalInput'; port: ThreeWirePort }
   | { device: 'digitalOutput'; port: ThreeWirePort }
+  | { device: 'led'; port: ThreeWirePort }
   | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: number; direction: Direction }
   | { device: 'servo'; port: ThreeWirePort; onPositionPct: number; offPositionPct: number }
   | { device: 'motor'; port: number; velocityPct: number; stopMode: StopMode } & (
@@ -19,7 +20,7 @@ export interface HardwareTag {
 
 // Keep text drafts so blank/invalid values remain editable without coercion.
 export interface AssignmentDraft {
-  device: '' | 'digitalInput' | 'digitalOutput' | 'motor' | 'threeWireMotor' | 'servo';
+  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo';
   port: string;
   velocityPct: string;
   mode: 'run' | 'position';

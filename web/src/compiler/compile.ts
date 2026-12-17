@@ -1,5 +1,5 @@
 import { inspectExport, type Summary } from './inspect';
-import { limits, type Instruction, type Network, type Program } from '../ir/types';
+import { limits, type Instruction, type Network, type Program, type ProgramV2 } from '../ir/types';
 
 export type UnboundProgram = Omit<Program, 'hardware'>;
 export type Compilation = { ok: true; summary: Summary; program: UnboundProgram } |
@@ -128,8 +128,8 @@ export function compileLadder(text: string): Compilation {
   return { ok: true, summary: inspection.summary, program };
 }
 
-export function bindHardware(program: UnboundProgram, hardware: Program['hardware']):
-  { ok: true; program: Program } | { ok: false; message: string } {
+export function bindHardware<T extends UnboundProgram | Omit<ProgramV2, 'hardware'>>(program: T, hardware: Program['hardware']):
+  { ok: true; program: T & Pick<Program, 'hardware'> } | { ok: false; message: string } {
   const bound = { ...program, hardware };
   // Match the pretty-printed download, including its final newline.
   if (new TextEncoder().encode(`${JSON.stringify(bound, null, 2)}\n`).length > limits.programBytes) {

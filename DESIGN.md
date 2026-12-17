@@ -1,5 +1,7 @@
 # MakersDeck → VEX PLC: hardware-first MVP plan
 
+> **Scope update, 2026-12-17.** The project now includes a browser ladder editor, which will become the main page. The [ladder editor plan](docs/ladder-editor-plan.md) holds its decisions and progress. This document still describes the MakersDeck converter, the Brain application, and the boundaries both share. Where it says programs read the previous scan, that applies to IR v1 from MakersDeck. Editor programs use [IR v2](docs/ir-v2.md), which runs rungs in order.
+
 Status: converter, portable Boolean interpreter, and production IR JSON loader are implemented and tested on desktop; VEX adapter/controller integration compiles with the official SDK; physical acceptance is next. See `README.md` for implemented behavior and remaining milestones.
 
 The student target is shifting to USB deployment with no SD card. The first bench build embeds the motor-latch JSON in the Brain application and uses the official VS Code upload flow. The static converter packages and downloads a V5 binary. The converter also offers Web Serial upload to a direct Brain or linked Controller. Both browser transfer routes still need physical acceptance. The existing SD path remains available for development.
@@ -19,9 +21,12 @@ The compiler emits a versioned intermediate representation (IR) consumed by the 
 ```text
 web/
   src/
-    compiler/         # MakersDeck parsing, graph validation, IR emission
+    compiler/         # MakersDeck and ladder project compilers
     ir/               # Versioned types and independent IR validator
     hardware/         # Binding types and supported device/port validation
+    project/          # Ladder project types, Open validation, and Save
+    packaging/        # V5 binary slot layout, compression, and file saving
+    transfer/         # Web Serial upload and slot reading
     components/       # Import, diagnostics, preview, mapping, export
     App.tsx
   tests/
@@ -42,7 +47,10 @@ vex/
   include/
   README.md           # VEX build, installation, wiring, and SD instructions
 docs/
-  ir-v1.md
+  ir-v1.md            # MakersDeck programs; envelope, bindings, and limits
+  ir-v2.md            # Ladder editor programs; ordered scan
+  project-format.md   # Editable ladder project and slot storage
+  ladder-editor-plan.md
 .github/workflows/
   pages.yml
 ```
@@ -126,9 +134,9 @@ Validate stack operand types, underflow, and exactly one Boolean result per netw
 
 Program and tag names are limited to 128 UTF-8 bytes before expansion. Final pretty-printed downloads, including bindings, must fit within 1 MiB. The loader rejects duplicate keys and unknown schema fields, bounds parser construction, and accepts integral scan intervals of 20–1000 ms (compiler default 20 ms). See `docs/ir-v1.md` for exact parser limits. These configuration bounds and memory use require Brain validation.
 
-Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Digital inputs, LED / digital outputs, MC29 motors, and servos share exclusive three-wire ports A–H. Smart Motors use Smart Ports 1–21. Both motor types use velocity percentages 0–100 and run direction. Smart Motors also support absolute target positions in degrees and coast/brake/hold stop behavior. Servos use separate Boolean ON/OFF positions, each 0–100%. Output device type and all physical ports require an explicit choice. Position mode requires an explicit target, and servo mode requires both positions. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior. See `docs/ir-v1.md` for motion command semantics.
+Hardware bindings are explicit. Check device/tag compatibility, supported ports, duplicate resource use, and motor velocity bounds. Digital inputs, digital outputs, VEX LEDs, MC29 motors, and servos share exclusive three-wire ports A–H. Smart Motors use Smart Ports 1–21. Both motor types use velocity percentages 0–100 and run direction. Smart Motors also support absolute target positions in degrees and coast/brake/hold stop behavior. Servos use separate Boolean ON/OFF positions, each 0–100%. Output device type and all physical ports require an explicit choice. Position mode requires an explicit target, and servo mode requires both positions. Export requires complete valid bindings for physical I/O. Optional plant bindings can suggest device types, but cannot set motor speeds or physical safety behavior. See `docs/ir-v1.md` for motion command semantics.
 
-The default Brain application loads an embedded latch fixture at startup. The optional SD build loads `program.vex-plc.json` from SD root. The controller stops/releases the previous configuration before loading, checks bounded reads, and latches file/configuration/I/O/clock/scan faults until restart. It scans once when due without catch-up bursts. Fault commands stop motors with coast, drive digital outputs low, and disable servo PWM; ordinary servo OFF remains a position command. SDK servo construction is deferred until the first successful scan. Digital inputs currently follow normally-open switch/pressed semantics; Smart Motors assume 18:1 cartridges. These choices and the physical acceptance gates are documented in `vex/README.md` and `docs/hardware-acceptance.md`.
+The default Brain application loads an embedded latch fixture at startup. The optional SD build loads `program.vex-plc.json` from SD root. The controller stops/releases the previous configuration before loading, checks bounded reads, and latches file/configuration/I/O/clock/scan faults until restart. It scans once when due without catch-up bursts. Fault commands stop motors with coast, drive digital outputs low, turn LEDs off, and disable servo PWM; ordinary servo OFF remains a position command. SDK servo construction is deferred until the first successful scan. Digital inputs currently follow normally-open switch/pressed semantics; Smart Motors assume 18:1 cartridges. These choices and the physical acceptance gates are documented in `vex/README.md` and `docs/hardware-acceptance.md`.
 
 ## Page experience
 

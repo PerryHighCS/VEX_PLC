@@ -1,6 +1,6 @@
 # Ladder editor plan
 
-Status: approved 2026-12-17. Phase 0 is in progress; no editor work has started. Until phase 1 updates them, [DESIGN.md](../DESIGN.md) and [ir-v1.md](ir-v1.md) describe current behavior.
+Status: approved 2026-12-17. Phase 1 is in progress: the formats, compiler, runtime, and LED output are done; the editor interface has not started. See [IR v2](ir-v2.md) and the [project format](project-format.md) for the contracts.
 
 ## Goal
 
@@ -105,21 +105,22 @@ Phase 0 sets up the tools. Each later phase ends with something that can be trie
 - [x] Confirm `npm test` and `npm run test:e2e` pass inside it.
 - [ ] Confirm the host browser can open the forwarded development page.
 - [x] Try `npm run build:vex` with the official Linux toolchain. Document how to install the SDK and toolchain; do not commit them or bake them into a published image.
-- [ ] Upload to a Brain from the host browser with the page served by the container.
+- [x] Upload to a Brain from the host browser with the page served by the container.
 - [x] Confirm the container and macOS builds produce the same Brain binary.
 
 See [Development container and USB](#development-container-and-usb).
 
 ### 1. Thin slice
 
-- [ ] Update `DESIGN.md`, `AGENTS.md`, and the IR documentation for the new scope and scan order.
-- [ ] Define the project format and IR v2, and add v2 scan behavior to the C++ loader and interpreter.
+- [x] Update `DESIGN.md`, `AGENTS.md`, and the IR documentation for the new scope and scan order.
+- [x] Define the project format and IR v2, and add v2 scan behavior to the C++ loader and interpreter.
 - [ ] Build the basic editor: contacts, coils, branches, internal bits, tags, comments, and undo/redo.
-- [ ] Add the `led` output to hardware mapping, the IR, the loader, and the VEX adapter. Correct the LED descriptions in the IR and hardware acceptance documents.
+- [x] Add the `led` output to hardware mapping, the IR, the loader, and the VEX adapter. Correct the LED descriptions in the IR and hardware acceptance documents.
 - [ ] Add autosave, Save, and Open.
-- [ ] Upload the program with its project, and load it back from a slot.
+- [ ] Upload the program with its project, and load it back from a slot. The slot layout and packaging are done; the page does not use them yet.
 - [ ] Move MakersDeck to its own page with its tests intact.
-- [ ] Rebuild the Brain binary. On hardware, check the latch sequence, rung order, LED on/off/fault behavior, and an upload/load round trip.
+- [x] Rebuild the Brain binary.
+- [ ] On hardware, check the latch sequence, rung order, LED on/off/fault behavior, and an upload/load round trip.
 
 ### 2. Latches, edges, and reversible motors
 

@@ -26,7 +26,7 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     }
     if ((role == Role::input) != (b.device == Device::digital_input)) return {IoError::invalid_configuration, i};
     switch (b.device) {
-    case Device::digital_input: case Device::digital_output: break;
+    case Device::digital_input: case Device::digital_output: case Device::led: break;
     case Device::three_wire_motor:
       if (!percent(b.velocity_pct) || !valid_direction(b.direction)) return {IoError::invalid_configuration, i};
       break;
@@ -80,6 +80,7 @@ IoStatus VEXHardware::write(const Values& values) {
     bool ok = true;
     switch (b.device) {
     case Device::digital_output: ok = driver_.digital(i, values[i]); break;
+    case Device::led: ok = driver_.led(i, values[i]); break;
     case Device::three_wire_motor:
       ok = values[i] ? driver_.run(i, b.direction, b.velocity_pct) : driver_.stop(i, StopMode::coast); break;
     case Device::motor:
@@ -103,6 +104,7 @@ void VEXHardware::shutdown() {
     case Device::motor: driver_.stop(i, StopMode::coast); break;
     case Device::three_wire_motor: driver_.stop(i, StopMode::coast); break;
     case Device::digital_output: driver_.digital(i, false); break;
+    case Device::led: driver_.led(i, false); break;
     case Device::servo: driver_.disable_servo(i); break;
     default: break;
     }

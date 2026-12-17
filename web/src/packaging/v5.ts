@@ -1,45 +1,64 @@
-const marker = new TextEncoder().encode('VEXPLC_PAYLOAD_V1');
+// Packaged slot layout, all integers little-endian. Keep in step with vex/src/embedded_program.S.
+// V1: marker, capacity, program size, program.
+// V2: marker, capacity, program size, project size, program, project.
+const prefix = new TextEncoder().encode('VEXPLC_PAYLOAD_V');
 const capacity = 1048576;
 
-function findPayloadSlot(bytes: Uint8Array): number {
-  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let slot = -1;
-  for (let i = 0; i <= bytes.length - marker.length; i++) {
-    if (!marker.every((byte, index) => bytes[i + index] === byte)) continue;
-    const offset = i + marker.length;
-    if (offset + 8 + capacity > bytes.length ||
-        header.getUint32(offset, true) !== capacity ||
-        header.getUint32(offset + 4, true) > capacity) {
-      continue;
-    }
-    if (slot !== -1) throw new Error('The VEX PLC package has multiple program slots.');
-    slot = offset;
+interface Slot { version: 1 | 2; header: number; data: number; programSize: number; projectSize: number }
+
+function findPayloadSlot(bytes: Uint8Array): Slot {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let slot: Slot | null = null;
+  for (let i = 0; i + prefix.length < bytes.length; i++) {
+    if (!prefix.every((byte, index) => bytes[i + index] === byte)) continue;
+    const version = bytes[i + prefix.length] - 0x30;
+    if (version !== 1 && version !== 2) continue;
+    const header = i + prefix.length + 1;
+    const data = header + (version === 1 ? 8 : 12);
+    if (data + capacity > bytes.length || view.getUint32(header, true) !== capacity) continue;
+    const programSize = view.getUint32(header + 4, true);
+    const projectSize = version === 1 ? 0 : view.getUint32(header + 8, true);
+    if (programSize + projectSize > capacity) continue;
+    if (slot) throw new Error('The VEX PLC package has multiple program slots.');
+    slot = { version, header, data, programSize, projectSize };
   }
-  if (slot === -1) throw new Error('This binary has no VEX PLC program slot.');
+  if (!slot) throw new Error('This binary has no VEX PLC program slot.');
   return slot;
 }
 
-export function extractV5Program(bytes: Uint8Array): string {
-  const slot = findPayloadSlot(bytes);
-  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(slot + 4, true);
-  const json = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(slot + 8, slot + 8 + size));
+/** The compiled program and, when the slot came from the ladder editor, its project. */
+export function extractV5Payload(bytes: Uint8Array): { program: string; project: string | null } {
+  const { data, programSize, projectSize } = findPayloadSlot(bytes);
+  const decode = (start: number, size: number) =>
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(start, start + size));
+  const json = decode(data, programSize);
   const program = JSON.parse(json);
-  if (program?.format !== 'vex-plc' || program.version !== 1 || typeof program.name !== 'string') {
-    throw new Error('The slot does not contain a VEX PLC v1 program.');
+  if (program?.format !== 'vex-plc' || ![1, 2].includes(program.version) || typeof program.name !== 'string') {
+    throw new Error('The slot does not contain a supported VEX PLC program.');
   }
-  return json;
+  return { program: json, project: projectSize ? decode(data + programSize, projectSize) : null };
 }
 
-export function packageV5(template: ArrayBuffer, json: string): ArrayBuffer {
+export function extractV5Program(bytes: Uint8Array): string {
+  return extractV5Payload(bytes).program;
+}
+
+export function packageV5(template: ArrayBuffer, json: string, project = ''): ArrayBuffer {
   const slot = findPayloadSlot(new Uint8Array(template));
+  if (slot.version !== 2) throw new Error('The VEX application template is out of date.');
   const payload = new TextEncoder().encode(json);
-  if (payload.length === 0 || payload.length > capacity) {
-    throw new Error('The compiled program must fit within 1 MiB.');
+  const source = new TextEncoder().encode(project);
+  if (payload.length === 0 || payload.length + source.length > capacity) {
+    throw new Error(source.length ? 'The compiled program and its project must fit within 1 MiB together.' :
+      'The compiled program must fit within 1 MiB.');
   }
   const result = template.slice(0);
-  new DataView(result).setUint32(slot + 4, payload.length, true);
+  const view = new DataView(result);
+  view.setUint32(slot.header + 4, payload.length, true);
+  view.setUint32(slot.header + 8, source.length, true);
   const output = new Uint8Array(result);
-  output.fill(0, slot + 8, slot + 8 + capacity);
-  output.set(payload, slot + 8);
+  output.fill(0, slot.data, slot.data + capacity);
+  output.set(payload, slot.data);
+  output.set(source, slot.data + payload.length);
   return result;
 }

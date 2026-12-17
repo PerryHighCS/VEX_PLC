@@ -19,7 +19,8 @@ function programFor(output: Partial<AssignmentDraft>) {
 }
 
 const devices: [string, Partial<AssignmentDraft>][] = [
-  ['LED', { device: 'digitalOutput', port: 'H' }],
+  ['VEX LED', { device: 'led', port: 'H' }],
+  ['digital output', { device: 'digitalOutput', port: 'H' }],
   ['MC29 reverse', { device: 'threeWireMotor', port: 'H', velocityPct: '100', direction: 'reverse' }],
   ['MC29 stopped', { device: 'threeWireMotor', port: 'H', velocityPct: '0' }],
   ['servo endpoints', { device: 'servo', port: 'H', onPositionPct: '100', offPositionPct: '0' }],

@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Program } from '../src/ir/types';
+import type { AnyProgram } from '../src/ir/types';
 
 // Send unchanged JSON to the production C++ loader; only scan inputs use a test transport.
-export function runNative(program: Program | string, scans: Record<string, boolean>[]) {
+export function runNative(program: AnyProgram | string, scans: Record<string, boolean>[]) {
   const binary = process.platform === 'win32' ? 'plc_contract_runner.exe' : 'plc_contract_runner';
   const paths = [`../../build/runtime/${binary}`, `../../build/runtime/Debug/${binary}`]
     .map(path => fileURLToPath(new URL(path, import.meta.url)));
@@ -13,7 +13,7 @@ export function runNative(program: Program | string, scans: Record<string, boole
   const bytes = typeof program === 'string' ? program : JSON.stringify(program);
   // These names only label scan I/O. Program roles, opcodes, sources, and bindings
   // are parsed and resolved by the C++ loader, not by this helper.
-  const metadata = (typeof program === 'string' ? JSON.parse(program) : program) as Program;
+  const metadata = (typeof program === 'string' ? JSON.parse(program) : program) as AnyProgram;
   const rows = [String(Buffer.byteLength(bytes, 'utf8')), bytes, String(scans.length)];
   scans.forEach((inputs, step) => rows.push(`${step * 20} ${metadata.tags.map(tag => Object.hasOwn(inputs, tag.name) && inputs[tag.name] ? 1 : 0).join(' ')}`));
   const result = spawnSync(executable, [], { input: `${rows.join('\n')}\n`, encoding: 'utf8', timeout: 10_000 });

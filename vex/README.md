@@ -43,13 +43,14 @@ The Brain screen reports startup/run status and latched faults, with affected ta
 | --- | --- |
 | `digitalInput` A–H | Normally-open button/limit switch, using SDK `bumper::pressing()`: true when closed/pressed. General active-high electrical sensors need a future polarity contract. |
 | `digitalOutput` A–H | ON high, ordinary OFF and faults low. |
+| `led` A–H | VEX 3-wire LED through the SDK `vex::led` class: ON lit, ordinary OFF and faults dark. The LED lights when the port is low. |
 | `threeWireMotor` A–H | MC29 speed/direction while ON; stopped while OFF and on fault. |
 | `servo` A–H | Ordinary ON/OFF commands configured positions, rounded to the nearest whole percent for the SDK. No servo object is constructed until the first successful scan commands it. Its constructor may briefly center it on that first command. Faults destroy the object and configure the port as digital input to disable generated PWM, without commanding the OFF position. |
 | `motor` Smart 1–21 | Standard 18:1 cartridge, reset encoder reference once during initialization, explicit velocity/direction, and configured coast/brake/hold for ordinary OFF. Position mode sends a nonblocking absolute move once per rising ON; OFF cancels it. |
 
 All bindings are checked before creating devices. Smart Motor availability is checked during initialization and before each scan's normal output writes. Passive three-wire devices have no SDK connection detection: wiring and disconnection behavior require physical verification. SDK command calls generally do not confirm mechanical motion.
 
-On fault or explicit stop, every configured Smart/MC29 motor receives a coast/stop command, digital outputs go low, and servo PWM is disabled. Shutdown continues across all outputs even after a reported write failure. Fault coast behavior is independent of ordinary OFF's configured brake/hold. Software state clears and execution stays stopped. The Brain installs an allocation-failure handler that attempts this shutdown and halts until restart; it does not recover or resume allocation. SDK-internal allocation, servo pulse cessation, motor shutdown, and abrupt program termination all still need physical acceptance. A software stop is not a physical safety-rated emergency stop.
+On fault or explicit stop, every configured Smart/MC29 motor receives a coast/stop command, digital outputs go low, LEDs turn off, and servo PWM is disabled. Shutdown continues across all outputs even after a reported write failure. Fault coast behavior is independent of ordinary OFF's configured brake/hold. Software state clears and execution stays stopped. The Brain installs an allocation-failure handler that attempts this shutdown and halts until restart; it does not recover or resume allocation. SDK-internal allocation, servo pulse cessation, motor shutdown, and abrupt program termination all still need physical acceptance. A software stop is not a physical safety-rated emergency stop.
 
 ## Bench test without an SD card
 
@@ -95,7 +96,7 @@ When the V5 runtime changes, regenerate the website's checked-in binary template
 npm run build:vex -- --web-template
 ```
 
-The wrapper copies the linked binary into `web/public/vex/plc-template.bin`. Vite serves it under the same base path as the app. The embedded slot starts with the ASCII marker `VEXPLC_PAYLOAD_V1`, followed by little-endian 32-bit capacity and payload length fields and a fixed 1 MiB data region. Browser packaging updates the length and data only, preserving the linked binary layout. The Brain validates the JSON with the same loader used by the bench build.
+The wrapper copies the linked binary into `web/public/vex/plc-template.bin`. Vite serves it under the same base path as the app. The embedded slot starts with the ASCII marker `VEXPLC_PAYLOAD_V2`, followed by little-endian 32-bit capacity, program size, and project size fields and a fixed 1 MiB data region shared by the program and the editor project. Browser packaging updates the sizes and data only, preserving the linked binary layout. The Brain ignores the project. See [storage in a Brain slot](../docs/project-format.md#storage-in-a-brain-slot). The Brain validates the JSON with the same loader used by the bench build.
 
 ## Upload from Chrome or Edge
 

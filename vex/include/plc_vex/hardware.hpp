@@ -10,6 +10,8 @@ public:
   virtual bool connected(std::size_t tag) = 0;
   virtual bool read(std::size_t tag, bool& value) = 0;
   virtual bool digital(std::size_t tag, bool value) = 0;
+  // Logical state: true lights the LED. The driver owns the electrical polarity.
+  virtual bool led(std::size_t tag, bool lit) = 0;
   virtual bool run(std::size_t tag, plc::Direction, double velocity_pct) = 0;
   virtual bool move(std::size_t tag, double degrees, double velocity_pct, plc::StopMode) = 0;
   virtual bool stop(std::size_t tag, plc::StopMode) = 0;

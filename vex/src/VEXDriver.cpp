@@ -27,6 +27,8 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
     e.input.reset(new vex::bumper(port(b.port))); break;
   case plc::Device::digital_output:
     e.output.reset(new vex::digital_out(port(b.port))); e.output->set(false); break;
+  case plc::Device::led:
+    e.led.reset(new vex::led(port(b.port))); e.led->off(); break;
   case plc::Device::three_wire_motor:
     e.legacy_motor.reset(new vex::motor29(port(b.port))); e.legacy_motor->stop(); break;
   case plc::Device::servo:
@@ -56,6 +58,12 @@ bool VEXDriver::read(std::size_t tag, bool& value) {
 bool VEXDriver::digital(std::size_t tag, bool value) {
   auto& e = entries_[tag]; if (!e.output) return false;
   e.output->set(value); return true;
+}
+bool VEXDriver::led(std::size_t tag, bool lit) {
+  auto& e = entries_[tag]; if (!e.led) return false;
+  // VEX 3-wire LEDs light when the port is low; the SDK class owns that inversion.
+  if (lit) e.led->on(); else e.led->off();
+  return true;
 }
 bool VEXDriver::run(std::size_t tag, plc::Direction direction, double velocity) {
   auto& e = entries_[tag];
@@ -98,8 +106,9 @@ void VEXDriver::release() {
     if (e.motor) e.motor->stop(vex::brakeType::coast);
     if (e.legacy_motor) e.legacy_motor->stop();
     if (e.output) e.output->set(false);
+    if (e.led) e.led->off();
     disable_servo(i);
-    e.motor.reset(); e.legacy_motor.reset(); e.output.reset(); e.input.reset();
+    e.motor.reset(); e.legacy_motor.reset(); e.output.reset(); e.led.reset(); e.input.reset();
     e.binding = {};
   }
 }

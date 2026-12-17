@@ -42,7 +42,7 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     const device = draft.device;
     if (!device) { error.device = 'Choose a device.'; continue; }
     if (tag.role === 'input' ? device !== 'digitalInput' :
-        !['motor', 'digitalOutput', 'threeWireMotor', 'servo'].includes(device)) {
+        !['motor', 'digitalOutput', 'led', 'threeWireMotor', 'servo'].includes(device)) {
       error.device = tag.role === 'input' ? 'Inputs require a digital input.' : 'Choose a supported output device.';
       continue;
     }

@@ -45,6 +45,7 @@ struct Driver : DeviceDriver {
   bool connected(std::size_t tag) override { return tag != missing; }
   bool read(std::size_t tag, bool& value) override { value = inputs[tag]; return tag != fail_read; }
   bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
+  bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
   bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
   bool move(std::size_t tag, double degrees, double, StopMode stop) override { events.push_back({"move",tag,degrees,stop}); return tag != fail_write; }
   bool stop(std::size_t tag, StopMode mode) override { events.push_back({"stop",tag,0,mode}); return tag != fail_write; }
@@ -131,6 +132,14 @@ int main(int argc, char** argv) {
   binding.device=Device::digital_output;
   check(bool(hardware.configure(program)) && bool(hardware.write(outputs)) && driver.events.back().value==1, "digital output ON");
   hardware.shutdown(); check(driver.events.back().op=="digital" && driver.events.back().value==0, "digital fault low");
+  binding.device=Device::led;
+  check(bool(hardware.configure(program)) && driver.events.back().op=="led" && driver.events.back().value==0, "LED starts off");
+  driver.events.clear(); // Configuring shuts down the previous digital output.
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="led" && driver.events.back().value==1, "LED ON lights");
+  outputs[2]=false; check(bool(hardware.write(outputs)) && driver.events.back().value==0, "LED OFF");
+  outputs[2]=true; check(bool(hardware.write(outputs)), "LED relight before fault");
+  hardware.shutdown(); check(driver.events.back().op=="led" && driver.events.back().value==0, "LED fault off");
+  check(driver.count("digital")==0, "LED never uses digital output polarity");
 
   // Typed configurations cannot bypass the adapter's independent validation.
   const auto before=driver.attaches;

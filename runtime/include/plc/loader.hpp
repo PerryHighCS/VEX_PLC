@@ -12,7 +12,7 @@ constexpr std::size_t max_json_tokens = 65536;
 constexpr std::uint32_t min_scan_interval_ms = 20;
 constexpr std::uint32_t max_scan_interval_ms = 1000;
 
-enum class Device { none, digital_input, digital_output, three_wire_motor, servo, motor };
+enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor };
 enum class Direction { forward, reverse };
 enum class StopMode { coast, brake, hold };
 enum class MotorMode { run, position };

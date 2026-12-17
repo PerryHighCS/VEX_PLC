@@ -181,20 +181,25 @@ class Validator {
     std::size_t total = 0;
     for (const auto& value : *values) {
       source_ = -1;
-      if (!object(value, {"sourceNodeId", "evaluate", "instructionSourceNodeIds", "write"}, "network")) return false;
+      const bool ordered = output_.program.version == 2;
+      if (ordered ? !object(value, {"sourceNodeId", "evaluate", "instructionSourceNodeIds"}, "network") :
+          !object(value, {"sourceNodeId", "evaluate", "instructionSourceNodeIds", "write"}, "network")) return false;
       const auto* source = field(value, "sourceNodeId", "network");
       if (!source || !reference(*source, source_, "network.sourceNodeId")) return false;
       const auto* instructions = field(value, "evaluate", "network");
       const auto* sources = field(value, "instructionSourceNodeIds", "network");
       std::string write;
-      if (!instructions || !sources || !text(value, "write", write, "network")) return false;
+      if (!instructions || !sources || (!ordered && !text(value, "write", write, "network"))) return false;
       if (!instructions->is_array() || instructions->empty() || instructions->size() > max_instructions - total)
         return fail("network.evaluate: invalid instruction count.");
       total += instructions->size();
       if (!sources->is_array() || sources->size() != instructions->size()) return fail("network: source references must match instruction count.");
-      auto writer = indices_.find(write);
-      if (writer == indices_.end()) return fail("network.write: undeclared tag " + write + ".");
-      Network network{writer->second, {}, source_};
+      Network network{no_tag, {}, source_};
+      if (!ordered) {
+        auto writer = indices_.find(write);
+        if (writer == indices_.end()) return fail("network.write: undeclared tag " + write + ".");
+        network.write_tag = writer->second;
+      }
       network.evaluate.reserve(instructions->size());
       for (std::size_t i = 0; i < instructions->size(); ++i) {
         if (!reference((*sources)[i], source_, "instructionSourceNodeIds")) return false;
@@ -202,11 +207,12 @@ class Validator {
         if (!instruction.is_array() || instruction.empty() || !instruction[0].is_string()) return fail("instruction: expected an opcode tuple.");
         const auto& opcode = instruction[0].get_ref<const std::string&>();
         Instruction resolved{Opcode::read, 0, source_};
-        if (opcode == "READ") {
-          if (instruction.size() != 2 || !instruction[1].is_string()) return fail("READ: expected exactly one tag name.");
-          auto reader = indices_.find(instruction[1].get_ref<const std::string&>());
-          if (reader == indices_.end()) return fail("READ: undeclared tag.");
-          resolved.operand = reader->second;
+        if (opcode == "READ" || (ordered && opcode == "WRITE")) {
+          if (instruction.size() != 2 || !instruction[1].is_string()) return fail(opcode + ": expected exactly one tag name.");
+          auto tag = indices_.find(instruction[1].get_ref<const std::string&>());
+          if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
+          if (opcode == "WRITE") resolved.opcode = Opcode::write;
+          resolved.operand = tag->second;
         } else if (opcode == "CONST") {
           if (instruction.size() != 2 || !instruction[1].is_boolean()) return fail("CONST: expected exactly one Boolean.");
           resolved.opcode = Opcode::constant; resolved.operand = instruction[1].get<bool>() ? 1 : 0;
@@ -215,6 +221,7 @@ class Validator {
           if (opcode == "NOT") resolved.opcode = Opcode::logical_not;
           else if (opcode == "AND") resolved.opcode = Opcode::logical_and;
           else if (opcode == "OR") resolved.opcode = Opcode::logical_or;
+          else if (ordered && opcode == "DUP") resolved.opcode = Opcode::duplicate;
           else return fail("instruction: unsupported opcode " + opcode + ".");
         }
         network.evaluate.push_back(resolved);
@@ -230,9 +237,10 @@ class Validator {
     if (!value.is_object()) return fail(path + ": expected an object.");
     std::string device;
     if (!text(value, "device", device, path)) return false;
-    if (device == "digitalInput" || device == "digitalOutput") {
+    if (device == "digitalInput" || device == "digitalOutput" || device == "led") {
       if (!object(value, {"device", "port"}, path)) return false;
-      target.device = device == "digitalInput" ? Device::digital_input : Device::digital_output;
+      target.device = device == "digitalInput" ? Device::digital_input :
+        device == "led" ? Device::led : Device::digital_output;
     } else if (device == "threeWireMotor") {
       if (!object(value, {"device", "port", "velocityPct", "direction"}, path)) return false;
       target.device = Device::three_wire_motor;
@@ -316,7 +324,8 @@ public:
     const auto* version = field(root_, "version", "program");
     std::uint64_t version_number;
     if (!version || !integer(*version, version_number, max_source_id, "version")) return false;
-    if (version_number != 1) return fail("Unsupported program version.", LoadError::unsupported_version);
+    if (version_number != 1 && version_number != 2) return fail("Unsupported program version.", LoadError::unsupported_version);
+    output_.program.version = static_cast<std::uint32_t>(version_number);
     if (!text(root_, "name", output_.name, "program") || trimmed(output_.name).empty()) return fail("name: expected a nonblank program name.");
     const auto* interval = field(root_, "scanIntervalMs", "program");
     std::uint64_t interval_number;

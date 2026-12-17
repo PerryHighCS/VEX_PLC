@@ -2,7 +2,7 @@
 
 namespace plc {
 Result validate(const Program& program) {
-  if (program.version != 1 || program.tags.empty() || program.tags.size() > max_tags ||
+  if ((program.version != 1 && program.version != 2) || program.tags.empty() || program.tags.size() > max_tags ||
       program.networks.empty() || program.networks.size() > max_networks) {
     return {Error::invalid_program};
   }
@@ -11,13 +11,17 @@ Result validate(const Program& program) {
       return {Error::invalid_program};
   }
   std::array<bool, max_tags> writers{};
+  // Exactly one writer per tag, and never an input.
+  const auto claim = [&](std::uint16_t tag) {
+    if (tag >= program.tags.size() || program.tags[tag] == Role::input || writers[tag]) return false;
+    return writers[tag] = true;
+  };
+  const bool ordered = program.version == 2;
   std::size_t total = 0;
   for (const auto& network : program.networks) {
-    if (network.write_tag >= program.tags.size() ||
-        program.tags[network.write_tag] == Role::input || writers[network.write_tag]) {
+    if (ordered ? network.write_tag != no_tag : !claim(network.write_tag))
       return {Error::invalid_program, network.source_node_id};
-    }
-    writers[network.write_tag] = true;
+    bool writes = false;
     if (network.evaluate.size() > max_instructions - total)
       return {Error::invalid_program, network.source_node_id};
     total += network.evaluate.size();
@@ -41,11 +45,20 @@ Result validate(const Program& program) {
         if (depth < 2) return invalid;
         --depth;
         break;
+      case Opcode::duplicate:
+        if (!ordered || depth < 1) return invalid;
+        ++depth;
+        break;
+      case Opcode::write:
+        if (!ordered || depth < 1 || !claim(instruction.operand)) return invalid;
+        --depth;
+        writes = true;
+        break;
       default: return invalid;
       }
       if (depth > max_stack_depth) return invalid;
     }
-    if (depth != 1) return {Error::invalid_program, network.source_node_id};
+    if (ordered ? depth != 0 || !writes : depth != 1) return {Error::invalid_program, network.source_node_id};
   }
   for (std::size_t i = 0; i < program.tags.size(); ++i) {
     if (program.tags[i] != Role::input && !writers[i]) return {Error::invalid_program};
@@ -101,12 +114,15 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
     if (program_.tags[i] == Role::input) snapshot[i] = inputs[i];
   }
   auto next = snapshot;
+  // Version 1 reads the fixed snapshot; version 2 reads earlier writes of this scan.
+  const bool ordered = program_.version == 2;
+  const Values& visible = ordered ? next : snapshot;
   std::array<bool, max_stack_depth> stack{};
   for (const auto& network : program_.networks) {
     std::size_t depth = 0;
     for (const auto& instruction : network.evaluate) {
       switch (instruction.opcode) {
-      case Opcode::read: stack[depth++] = snapshot[instruction.operand]; break;
+      case Opcode::read: stack[depth++] = visible[instruction.operand]; break;
       case Opcode::constant: stack[depth++] = instruction.operand != 0; break;
       case Opcode::logical_not: stack[depth - 1] = !stack[depth - 1]; break;
       case Opcode::logical_and: {
@@ -115,9 +131,11 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       case Opcode::logical_or: {
         const bool right = stack[--depth]; stack[depth - 1] = stack[depth - 1] || right; break;
       }
+      case Opcode::duplicate: stack[depth] = stack[depth - 1]; ++depth; break;
+      case Opcode::write: next[instruction.operand] = stack[--depth]; break;
       }
     }
-    next[network.write_tag] = stack[0];
+    if (!ordered) next[network.write_tag] = stack[0];
   }
   values_ = next;
   timestamp_ = now_ms;

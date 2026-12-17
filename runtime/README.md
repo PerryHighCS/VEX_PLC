@@ -1,6 +1,6 @@
 # Portable PLC runtime
 
-The core is C++17 with no VEX, MakersDeck, filesystem, clock, or browser dependencies. `plc_core` validates and executes in-memory programs. `plc_loader` parses IR v1 JSON, resolves tag names to numeric indices, and validates hardware settings before execution. Neither library reads files or accesses hardware.
+The core is C++17 with no VEX, MakersDeck, filesystem, clock, or browser dependencies. `plc_core` validates and executes in-memory programs. `plc_loader` parses IR v1 and v2 JSON, resolves tag names to numeric indices, and validates hardware settings before execution. Neither library reads files or accesses hardware.
 
 Install CMake 3.20+ and a C++17 compiler (Apple Command Line Tools, GCC, Clang, or MSVC). On macOS with Homebrew, `brew install cmake` supplies CMake. Run from the repository root:
 
@@ -18,7 +18,7 @@ cmake --build build/runtime --parallel
 ctest --test-dir build/runtime --output-on-failure
 ```
 
-`load` validates and copies a bounded program. `scan` receives one fixed-capacity value array plus the declared tag count and a monotonic millisecond timestamp. It reads only input slots from the supplied array, snapshots prior internal/output values, and commits network writes together. State starts false. Scans perform no dynamic allocation.
+`load` validates and copies a bounded program. `scan` receives one fixed-capacity value array plus the declared tag count and a monotonic millisecond timestamp. It reads only input slots from the supplied array, and commits all network writes together. Version 1 programs read a snapshot of the previous scan; version 2 programs run networks in order and see earlier writes. See [IR v2](../docs/ir-v2.md). State starts false. Scans perform no dynamic allocation.
 
 Faults clear values and remain latched until explicit reset/reload. A rejected load discards the prior program. Inspection exposes committed values, successful scan count, and source-linked status. The controller in `vex/` translates faults into device shutdown commands; clearing software values alone does not stop hardware. Physical acceptance is still pending.
 
