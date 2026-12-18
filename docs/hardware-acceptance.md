@@ -26,7 +26,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
   - **Edge test**: the light is on from press to release. With the button held while the program starts, it stays off until the next press. The first try failed, because the first scan ran before the Brain had sampled the new 3-wire input; the controller now waits 100 ms before the first scan, and the rebuilt binary works.
   - **Set and reset latch**: Start and Stop work, and both together stop the motor.
   - **Push on, push off**: each press switches the light once, however long it is held.
-- [ ] One rung driving two outputs changes both together.
+- [x] One rung driving two outputs changes both together: a Smart Motor and an LED on parallel coils (reported by the user, 2026-12-18).
 - [ ] Button polarity, and what an unplugged button reads, match the wiring.
 
 ## Devices
