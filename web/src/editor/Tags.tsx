@@ -9,7 +9,7 @@ import ConfirmDialog from './ConfirmDialog';
 import { icons } from './LadderCanvas';
 import SetupPopup from './SetupPopup';
 import { addTag, deleteTag, kindOf, renameTag, setHardware, setInitial, setTagKind, tagNameProblem, tagUses, updateTag, type TagKind } from './edit';
-import { integerRange } from '../project/types';
+import { integerRange, isInteger } from '../project/types';
 
 /** Bits are inputs, outputs, or internal; integers are internal, holding a whole number. */
 export const kindNames: Record<TagKind, string> = { input: 'Input', output: 'Output', internal: 'Internal bit', integer: 'Integer' };
@@ -62,9 +62,10 @@ export function hardwareErrors(project: Project) {
   const uses = tagUses(project);
   const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
   const names = project.tags.map(tag => tag.name);
-  const onLadder = validateAssignments(used, project.hardware, names);
+  const integers = project.tags.filter(isInteger).map(tag => tag.name);
+  const onLadder = validateAssignments(used, project.hardware, names, integers);
   return (tag: HardwareTag) =>
-    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names)).errors[tag.name];
+    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, integers)).errors[tag.name];
 }
 
 export function TagTable({ project, onChange }: {
