@@ -22,12 +22,21 @@ export const shortNames: Record<LeafType, string> = {
 /** How each compare reads between its two sides. */
 export const compareSigns: Record<CompareType, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' };
 const valueText = (value: Value | undefined) => typeof value === 'number' ? String(value) : value || '?';
-/** What an element shows above its symbol: its tag, or for compares and MOVE the whole statement. */
+/** The whole statement a compare or Move makes, for screen readers and tooltips. */
 export function leafLabel(leaf: Leaf): string {
   const tag = leaf.tag || '?';
   if (leaf.type === 'move') return `${valueText(leaf.value)} → ${tag}`;
   if (isIntegerType(leaf.type)) return `${tag} ${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
   return tag;
+}
+/**
+ * What a compare or Move shows below its symbol, so its tag above keeps the full width: the compare's sign and
+ * value, or where a Move's value comes from. Null for other elements.
+ */
+export function leafDetail(leaf: Leaf): string | null {
+  if (leaf.type === 'move') return `from ${valueText(leaf.value)}`;
+  if (isIntegerType(leaf.type)) return `${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  return null;
 }
 /** Letters drawn inside the symbol, as in IEC 61131-3: P and N edges, S and R coils. */
 const letters: Partial<Record<LeafType, string>> = {
@@ -407,8 +416,9 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
       aria-label={`${leafNames[leaf.type]}, ${isIntegerType(leaf.type) ? leafLabel(leaf) : leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
       onClick={event => { event.stopPropagation(); choose(at); }} onDoubleClick={() => { if (!previewing) onEdit(); }}
       onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })}>
-      <span className="leaf-tag">{leafLabel(leaf)}</span>
+      <span className="leaf-tag">{leaf.tag || '?'}</span>
       <LeafSymbol type={leaf.type} />
+      {isIntegerType(leaf.type) && <span className={`leaf-detail${typeof leaf.value === 'number' ? ' is-number' : ''}`}>{leafDetail(leaf)}</span>}
     </button>
     {key === selected && <DeleteHere label="Delete selected element" onClick={() => removeAt(at)} />}</span>;
   }
