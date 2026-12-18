@@ -20,15 +20,21 @@ export default function AddSplit<T extends LeafType>({ kind, types, current, onA
   useEffect(() => {
     const panel = list.current!;
     // The list sits in the top layer, so it follows the arrow and closes when anything scrolls.
-    const close = (event: Event) => { if (!panel.contains(event.target as Node)) panel.hidePopover(); };
+    // Scrolling inside the list keeps it open; any other scroll, and every resize, closes it.
+    const close = (event: Event) => { if (!(event.target instanceof Node && panel.contains(event.target))) panel.hidePopover(); };
     const place = (event: Event) => {
       if ((event as ToggleEvent).newState !== 'open') {
         window.removeEventListener('scroll', close, true);
         window.removeEventListener('resize', close);
         return;
       }
+      // Open below the button, or above it when there is more room there; scroll inside when neither fits.
       const at = arrow.current!.closest('.split')!.getBoundingClientRect();
-      panel.style.top = `${at.bottom + 4}px`;
+      const below = window.innerHeight - at.bottom - 8, above = at.top - 8;
+      panel.style.maxHeight = '';
+      const room = panel.offsetHeight <= below || below >= above ? below : above;
+      panel.style.maxHeight = `${Math.max(room, 80)}px`;
+      panel.style.top = room === below ? `${at.bottom + 4}px` : `${Math.max(4, at.top - 4 - panel.offsetHeight)}px`;
       panel.style.left = `${Math.max(4, Math.min(at.left, window.innerWidth - panel.offsetWidth - 4))}px`;
       window.addEventListener('scroll', close, true);
       window.addEventListener('resize', close);

@@ -154,6 +154,30 @@ int main() {
   json = fixture(); json["networks"][0]["evaluate"].push_back(Json::array({"CONST", false})); json["networks"][0]["instructionSourceNodeIds"].push_back(6);
   reject_text(json.dump(), "extra stack result");
 
+  // Every opcode in the marker the editor reads from the Brain binary is one the loader accepts.
+  {
+    const std::string marker = opcode_marker;
+    check(marker.rfind("VEXPLC_OPCODES ", 0) == 0 && marker.back() == ';', "opcode marker format");
+    std::size_t listed = 0;
+    for (std::size_t at = 15; at < marker.size() - 1;) {
+      const auto end = marker.find_first_of(" ;", at);
+      const auto op = marker.substr(at, end - at);
+      at = end + 1; ++listed;
+      auto d = fixture();
+      Json tuple = Json::array({op});
+      if (op == "READ" || op == "WRITE" || op == "SET" || op == "RESET") tuple.push_back("Q0");
+      else if (op == "CONST") tuple.push_back(true);
+      d["networks"][0]["evaluate"].back() = tuple;
+      LoadedProgram ignored;
+      const auto status = load_program(d.dump(), ignored);
+      check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
+    }
+    check(listed == 11, "marker lists every opcode");
+    auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"TON"});
+    LoadedProgram ignored;
+    check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
+  }
+
   // Set/reset coils and edge contacts. Each edge gets its own memory, numbered in program order.
   json = fixture();
   json["networks"][0]["evaluate"] = Json::parse(R"([["READ","I0"],["RISE"],["SET","Q0"]])");

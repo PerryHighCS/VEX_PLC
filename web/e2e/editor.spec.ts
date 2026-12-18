@@ -152,6 +152,18 @@ test('adds edge contacts and set and reset coils from the split buttons', async 
   await page.keyboard.press('Escape');
   await expect(contacts).toBeHidden();
   await expect(arrow).toBeFocused();
+  // In a short window the list opens wherever there is more room, scrolls inside, and closes on resize.
+  await page.setViewportSize({ width: 1280, height: 330 });
+  await page.keyboard.press('Enter');
+  const box = (await contacts.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(330);
+  await contacts.getByRole('button', { name: 'Falling edge' }).scrollIntoViewIfNeeded();
+  await expect(contacts.getByRole('button', { name: 'Falling edge' })).toBeInViewport({ ratio: 1 });
+  await expect(contacts).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(contacts).toBeHidden();
+  await arrow.focus();
   await page.keyboard.press('Enter');
   for (let i = 0; i < 3; ++i) await page.keyboard.press('Tab');
   await expect(contacts.getByRole('button', { name: 'Rising edge' })).toBeFocused();
@@ -297,6 +309,18 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('could not be opened');
   expect(readFileSync(await downloaded(page, 'Download it'), 'utf8')).toBe('broken');
+  // A draft this editor cannot read, such as one from a newer editor, survives another reload untouched.
+  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('ladder-draft:/VEX_PLC/') ||
+    (key.includes('ladder-draft:') && !key.includes(':unsaved') && !key.includes(':unreadable')))?.[1]);
+  expect(await stored()).toBe('broken');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('could not be opened');
+  expect(await stored()).toBe('broken');
+  // Only a real change replaces it.
+  await add(page, 'Normally open');
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await page.reload();
+  await expect(page.getByText('could not be opened')).toBeHidden();
 });
 
 test('edits from the keyboard', async ({ page }) => {

@@ -11,6 +11,9 @@ constexpr std::size_t max_json_depth = 16;
 constexpr std::size_t max_json_tokens = 65536;
 constexpr std::uint32_t min_scan_interval_ms = 20;
 constexpr std::uint32_t max_scan_interval_ms = 1000;
+// Every opcode this loader accepts. The Brain binary carries this text so the
+// editor can refuse a program that an older binary would reject on the Brain.
+constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE SET RESET RISE FALL;";
 
 enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor };
 enum class Direction { forward, reverse };

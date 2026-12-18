@@ -56,7 +56,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .editor .split .split-arrow { justify-content: center; padding: 6px 4px; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .split-arrow svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .split-arrow:has(+ .split-list:popover-open) { background: #edf5ee; }
-.split-list { position: fixed; inset: auto; margin: 0; padding: 6px; border: 1px solid #c3cdc4; border-radius: 10px; background: white; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
+.split-list { position: fixed; inset: auto; margin: 0; padding: 6px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #c3cdc4; border-radius: 10px; background: white; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
 .split-list ul { margin: 0; padding: 0; list-style: none; }
 .editor .toolbar .split-list button { display: flex; flex-direction: row; justify-content: start; align-items: center; gap: 10px; font-size: .9rem; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font-weight: 500; text-align: left; }
 .editor .split-list button:hover, .editor .split-list button[aria-current] { background: #edf5ee; }

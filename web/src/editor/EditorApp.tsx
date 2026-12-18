@@ -101,7 +101,13 @@ export default function EditorApp() {
     setNotice({ text: what });
   }
 
+  // A draft this editor cannot read, perhaps from a newer one, stays in place until the student changes something.
+  const unreadKept = useRef(draft.unreadable === null ? null : text);
   useEffect(() => {
+    if (unreadKept.current !== null) {
+      if (text === unreadKept.current) return;
+      unreadKept.current = null;
+    }
     try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); }
   }, [text, unsaved]);
   useEffect(() => {

@@ -1,15 +1,18 @@
 import { readSlotBinary } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
-import { extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
+import { checkTemplateSupports, extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
 
 const brainFilter = { usbVendorId: 10376, usbProductId: 1281 };
 const controllerFilter = { usbVendorId: 10376, usbProductId: 1283 };
 
 export async function buildV5Binary(json: string, project?: string): Promise<ArrayBuffer> {
-  const response = await fetch(`${import.meta.env.BASE_URL}vex/plc-template.bin`);
+  // Ask the server each time, so a page reload after a deploy never pairs the new editor with an old cached file.
+  const response = await fetch(`${import.meta.env.BASE_URL}vex/plc-template.bin`, { cache: 'no-cache' });
   if (!response.ok) throw new Error('The VEX application template could not be loaded.');
-  return packageV5(await response.arrayBuffer(), json, project);
+  const template = await response.arrayBuffer();
+  checkTemplateSupports(template, json);
+  return packageV5(template, json, project);
 }
 
 let transferActive = false;

@@ -42,7 +42,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 
 Save and Open accept unfinished work: blank tags, empty branches, empty rungs, and missing ports. The compiler reports each of these beside the affected element, and export stays disabled until they are fixed.
 
-The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again.
+The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again. A browser draft this editor cannot read, such as one from a newer editor, stays in place, with an offer to download it, until the student changes something.
 
 Open refuses a file it does not fully understand, including unknown or repeated fields, element types, and versions. This prevents an older page from dropping part of a student's program.
 
