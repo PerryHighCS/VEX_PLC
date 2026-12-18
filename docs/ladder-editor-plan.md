@@ -138,11 +138,14 @@ Decided 2026-12-17:
 
 Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload or download is a nuisance, and a Brain shows two ports, only the first of which answers.
 
-- [ ] After the first transfer that gets an answer from the Brain or Controller, keep that port and reuse it for later uploads and downloads without the browser's port picker. A port that never answered, such as the Brain's second (user) port, is not kept.
-- [ ] Show the connection in the Brain panel and the program menu (for example "Connected: V5 Brain via USB"), with a **Disconnect** button. Disconnect closes the port and stops reusing it; the next transfer asks for a port again.
-- [ ] Forget the port when it is unplugged (the Web Serial `disconnect` event) or a transfer finds it gone, and say so instead of failing silently.
-- [ ] Decide whether a remembered port survives a page reload. The browser keeps the permission (`navigator.serial.getPorts()`), but reconnecting after a reload without a click may surprise students; the proposed default is to reconnect only on the next transfer.
-- [ ] Test with the fake Brain: one picker prompt for two transfers, Disconnect, unplug during and between transfers, and a port that does not answer. Check on hardware over direct USB and through a Controller.
+- [x] After the first transfer that gets an answer from the Brain or Controller, keep that port and reuse it for later uploads and downloads without the browser's port picker. A port that never answered, such as the Brain's second (user) port, is not kept.
+- [x] Connect from the top of the Brain panel before any transfer; until then its slot list and buttons are grayed out. Connecting lists each slot's program, read from the Brain's `slot_N.ini` files, as a full-width list to choose from, and a refresh arrow lists them again. An upload updates its slot's name.
+- [x] A trash can on each slot that holds a program deletes it from the Brain (its `slot_N.bin` and `slot_N.ini`) after a confirmation.
+- [x] Show the connection in the Brain panel and the program menu (for example "Connected: V5 Brain via USB"), with a **Disconnect** button. Disconnect closes the port and stops reusing it; the next transfer asks for a port again.
+- [x] Forget the port when it is unplugged (the Web Serial `disconnect` event) or a transfer finds it gone, and say so instead of failing silently.
+- [x] Decide whether a remembered port survives a page reload. Decided 2026-12-18: it does not. A Brain's two ports look the same to the page (same vendor and product, no serial number), so after a reload it cannot tell which one answered; the first transfer after a reload asks again. A kept port that stops answering, or cannot be opened, is let go with a message.
+- [x] Test with the fake Brain: one picker prompt for two transfers, Disconnect from the panel and the menu, unplug during and between transfers, and a port that does not answer.
+- [ ] Check on hardware over direct USB and through a Controller: two uploads with one port prompt, Disconnect, and unplugging the cable.
 
 ### 2b. Live tag monitor on the Brain
 

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import BrainConnectionStatus from '../components/BrainConnection';
 import BrainReadback from '../components/BrainReadback';
 import ProgramDownload from '../components/ProgramDownload';
 import type { Program } from '../ir/types';
@@ -17,25 +18,34 @@ export default function BrainPanel({ open, task, onClose, program, project, onRe
 }) {
   const serialAvailable = window.isSecureContext && 'serial' in navigator;
   const dialog = useRef<HTMLDialogElement>(null);
+  // Counts openings, so each starts without the last one's finished results.
+  const [opened, setOpened] = useState(0);
+  useEffect(() => {
+    if (open) setOpened(count => count + 1);
+  }, [open]);
   useEffect(() => {
     if (open && !dialog.current!.open) dialog.current!.showModal();
     if (!open && dialog.current!.open) dialog.current!.close();
   }, [open]);
-  return <dialog ref={dialog} id="brain-panel" className="brain-panel" aria-labelledby="brain-title" onCancel={onClose}
-    onClose={() => { if (!dialog.current!.open) onClose(); }}
+  return <dialog ref={dialog} id="brain-panel" className="brain-panel" aria-labelledby="brain-title"
+    // A confirmation inside the panel sends its own cancel and close up the React tree: ignore those.
+    onCancel={event => { if (event.target === dialog.current) onClose(); }}
+    onClose={event => { if (event.target === dialog.current && !dialog.current!.open) onClose(); }}
     onClick={event => { if (event.target === dialog.current) onClose(); }}>
     <div className="brain-panel-body">
       <div className="section-heading">
         <h2 id="brain-title">{task === 'upload' ? 'Upload to Brain' : 'Download from Brain'}</h2>
-        <button type="button" className="secondary" onClick={onClose}>Close</button>
+        <button type="button" className="secondary close-button" aria-label="Close" title="Close" onClick={onClose}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" /></svg>
+        </button>
       </div>
+      {serialAvailable && <BrainConnectionStatus />}
       <div hidden={task !== 'upload'}>
-        <ProgramDownload program={program} project={project} />
+        <ProgramDownload program={program} project={project} opened={opened} />
       </div>
       <div hidden={task !== 'download'}>
-        <p className="note">Opens a slot's diagram here in place of the current program.</p>
         {!serialAvailable && <p>Use Chrome or Edge to download over USB.</p>}
-        <BrainReadback title="Download from Brain" button="Download program" collapsible={false} onStart={onReadStart} onRead={onRead} />
+        <BrainReadback title="Download from Brain" button="Download program" collapsible={false} opened={opened} onStart={onReadStart} onRead={onRead} />
       </div>
     </div>
   </dialog>;

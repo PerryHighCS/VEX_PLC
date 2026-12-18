@@ -19,14 +19,25 @@ function slotFile(program: string, project: string): Uint8Array {
 export async function fakeBrain(page: Page, project: string, silent = false): Promise<() => Promise<void>> {
   const program = JSON.stringify({ format: 'vex-plc', version: 2, name: 'Stored' });
   await page.addInitScript(([stored, silent]: [number[], boolean]) => {
-    const file = Uint8Array.from(stored), base = 0x03800000;
+    // Slot 3 holds the program, and its .ini names it, as a VEX upload leaves them.
+    const ini = new TextEncoder().encode('[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\n');
+    const files: Record<string, { bytes: Uint8Array; base: number }> = {
+      'slot_3.bin': { bytes: Uint8Array.from(stored), base: 0x03800000 },
+      'slot_3.ini': { bytes: ini, base: 0x03a00000 },
+    };
+    let current = files['slot_3.bin'];
+    const nameAt = (view: DataView, offset: number) => {
+      const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, 24);
+      return new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0) < 0 ? 24 : bytes.indexOf(0)));
+    };
     const released = new Promise<void>(release => { Object.assign(window, { releaseBrain: release }); });
     const u16 = (n: number) => [n & 255, n >> 8 & 255];
     const u32 = (n: number) => [...u16(n & 0xffff), ...u16(n >>> 16)];
     /** Header, command, length, extended command, ACK, data, and a big-endian CRC-16. */
-    function frame(command: number, data: number[]) {
+    /** ack is 0x76 for success; a fake Brain answers packets it does not know with a NACK. */
+    function frame(command: number, data: number[], ack = 0x76) {
       const length = data.length + 4;
-      const bytes = [0xaa, 0x55, 0x56, ...(length < 128 ? [length] : [0x80 | length >> 8, length & 255]), command, 0x76, ...data];
+      const bytes = [0xaa, 0x55, 0x56, ...(length < 128 ? [length] : [0x80 | length >> 8, length & 255]), command, ack, ...data];
       let crc = 0;
       for (const byte of bytes) {
         crc ^= byte << 8;
@@ -39,32 +50,50 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
       const view = new DataView(request.buffer, request.byteOffset + at);
       switch (request[5]) {
         case 0x22: return Array<number>(17).fill(0); // System status: no bootloader.
-        case 0x19: await released; return [0, ...u32(file.length), ...u32(base), ...u32(0), 0x62, 0x69, 0x6e, 0, ...u32(0), 1, 0, 0, 0];
-        case 0x11: return [...u16(4096), ...u32(file.length), ...u32(0)];
+        case 0x16: return [...u16(Object.keys(files).length)]; // Directory file count.
+        case 0x17: { // Directory entry: index, size, address, CRC, type, time, version, and a 32-byte name.
+          const [name, file] = Object.entries(files)[view.getUint8(0)];
+          const text = [...new TextEncoder().encode(name)];
+          return [view.getUint8(0), ...u32(file.bytes.length), ...u32(file.base), ...u32(0), ...new TextEncoder().encode(name.slice(-3)), 0,
+            ...u32(1), 1, 0, 0, 0, ...text, ...Array<number>(32 - text.length).fill(0)];
+        }
+        case 0x19: { // File details. The program's wait until the test releases them.
+          const name = nameAt(view, 2);
+          if (name.endsWith('.bin')) await released;
+          const file = files[name];
+          return [0, ...u32(file.bytes.length), ...u32(file.base), ...u32(0), ...new TextEncoder().encode(name.slice(-3)), 0, ...u32(0), 1, 0, 0, 0];
+        }
+        case 0x11: current = files[nameAt(view, 28)]; return [...u16(4096), ...u32(current.bytes.length), ...u32(0)];
         case 0x14: {
           const address = view.getUint32(0, true), size = view.getUint16(4, true);
           const part = new Uint8Array(size);
-          part.set(file.subarray(address - base, address - base + size));
+          part.set(current.bytes.subarray(address - current.base, address - current.base + size));
           return [...u32(address), ...part];
         }
         case 0x12: return [];
-        default: throw new Error(`Unexpected packet ${request[5]}`);
+        case 0x1b: delete files[nameAt(view, 2)]; return []; // Erase a file.
+        default: throw new Error(`Unexpected packet ${request[5]}`); // Answered with a NACK.
       }
     }
     const port = Object.assign(new EventTarget(), {
       readable: null as ReadableStream | null, writable: null as WritableStream | null,
       getInfo: () => ({ usbVendorId: 10376, usbProductId: 1281 }),
       async open() {
+        if (unplugged) throw new DOMException('The device has been lost.', 'NetworkError');
         let send!: ReadableStreamDefaultController<Uint8Array>;
         port.readable = new ReadableStream<Uint8Array>({ start: controller => { send = controller; } });
         port.writable = new WritableStream<Uint8Array>({ write: request => {
-          if (!silent) void answer(request).then(data => send.enqueue(frame(request[5], data)));
+          if (!silent) void answer(request).then(data => send.enqueue(frame(request[5], data)), () => send.enqueue(frame(request[5], [], 0xff)));
         } });
       },
       async close() { port.readable = null; port.writable = null; },
     });
+    // Count the browser's port pickers, and let tests unplug the Brain.
+    let unplugged = false;
+    Object.assign(window, { portPrompts: 0, unplugBrain: () => { unplugged = true; port.dispatchEvent(new Event('disconnect')); } });
+    const prompted = () => { (window as unknown as { portPrompts: number }).portPrompts += 1; return port; };
     Object.defineProperty(navigator, 'serial', { configurable: true,
-      value: Object.assign(new EventTarget(), { requestPort: async () => port, getPorts: async () => [port] }) });
+      value: Object.assign(new EventTarget(), { requestPort: async () => prompted(), getPorts: async () => [port] }) });
   }, [[...slotFile(program, project)], silent] as [number[], boolean]);
   return () => page.evaluate(() => (window as unknown as { releaseBrain: () => void }).releaseBrain());
 }

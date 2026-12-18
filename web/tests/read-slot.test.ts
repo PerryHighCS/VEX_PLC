@@ -41,3 +41,12 @@ test('decodes a word-aligned V5 file reply without an ACK byte and rejects short
   expect(reply.buf).toEqual(Uint8Array.of(1, 2, 3, 4));
   expect(SlotReadReply.isValidPacket(Uint8Array.of(0xaa, 0x55, 0x56, 4, 0x14, 215, 0, 0), 4)).toBe(false);
 });
+
+test('reads the program name from a VEX program .ini file', async () => {
+  const { iniProgramName } = await import('../src/transfer/read-slot');
+  const ini = '; VEX program ini file\n[project]\nversion     = "1"\nname        = "not this"\n\n[program]\nversion     = "1"\nname        = "Motor latch"\nslot        = "2"\n';
+  expect(iniProgramName(ini)).toBe('Motor latch');
+  expect(iniProgramName(ini.replace(/\n/g, '\r\n'))).toBe('Motor latch');
+  expect(iniProgramName('[program]\nname = ""\n')).toBeNull();
+  expect(iniProgramName('[project]\nname = "x"\n')).toBeNull();
+});

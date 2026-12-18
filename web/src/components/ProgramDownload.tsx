@@ -1,19 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Program } from '../ir/types';
-import { buildV5Binary, uploadV5 } from '../transfer/v5';
+import { brainConnection, buildV5Binary, uploadV5 } from '../transfer/v5';
 import type { ZerobaseSlotNumber } from '@v5x/serial';
 
 import { fileName, save } from '../packaging/save';
 import { programJson } from '../packaging/v5';
+import { useBrainConnection } from './BrainConnection';
+import SlotPicker from './SlotPicker';
 import TransferProgress from './TransferProgress';
 
 const DownloadIcon = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4V15M7 10L12 15L17 10M5 20H19" /></svg>;
 
-export default function ProgramDownload({ program, project }: {
+export default function ProgramDownload({ program, project, opened }: {
   /** Null keeps the controls visible but disabled. */
   program: Program | null;
   /** The ladder editor's project, to store beside the program. */
   project?: string;
+  /** Changes each time the surrounding panel opens, which clears a finished upload's result. */
+  opened?: number;
 }) {
   const [failure, setFailure] = useState<{ message: string; content: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,6 +25,12 @@ export default function ProgramDownload({ program, project }: {
   const [uploadStatus, setUploadStatus] = useState<{ message: string; percent?: number; content?: string } | null>(null);
   const [slot, setSlot] = useState<ZerobaseSlotNumber | null>(null);
   const serialAvailable = window.isSecureContext && 'serial' in navigator;
+  const brain = useBrainConnection();
+  useEffect(() => {
+    if (busy) return;
+    setUploadStatus(null);
+    setFailure(null);
+  }, [opened]); // Only on opening, never as a transfer ends.
   const name = fileName(program?.name ?? '');
   const json = program && programJson(program);
   // Results describe the exact program they were for, so any later change hides them,
@@ -47,9 +57,9 @@ export default function ProgramDownload({ program, project }: {
   }
 
   async function upload() {
-    if (slot === null || busy || !json) return;
+    if (slot === null || busy || !json || !brainConnection().connected) return;
     setError('');
-    setUploadStatus({ message: 'Choose a VEX device…' });
+    setUploadStatus({ message: 'Connecting to VEX…' });
     setBusy(true);
     try {
       const uploaded = await uploadV5(navigator.serial, slot, name, json, (message, percent) => setUploadStatus({ message, percent }), project);
@@ -74,17 +84,13 @@ export default function ProgramDownload({ program, project }: {
   }
 
   return <div className="program-download">
-    {serialAvailable ? <>
-      <label htmlFor="upload-slot">Brain slot (replaces its program)</label>
-      <select id="upload-slot" disabled={busy} value={slot ?? ''} onChange={event => {
-        setSlot(event.target.value === '' ? null : Number(event.target.value) as ZerobaseSlotNumber);
+    {serialAvailable ? <div className={brain.connected ? undefined : 'needs-connection'}>
+      <SlotPicker legend="Choose a slot to save in" slots={brain.slots} value={slot} disabled={busy || !brain.connected} onChange={index => {
+        setSlot(index as ZerobaseSlotNumber);
         setUploadStatus(null);
-      }}>
-        <option value="">Choose a slot</option>
-        {Array.from({ length: 8 }, (_, index) => <option key={index} value={index}>Slot {index + 1}</option>)}
-      </select>
-      <button onClick={upload} disabled={busy || slot === null || !json}>Upload to VEX</button>
-    </> : <p>Use Chrome or Edge to upload over USB.{project !== undefined && ' Or export a VEX binary from the menu and upload it with another tool.'}</p>}
+      }} />
+      <button onClick={upload} disabled={busy || !brain.connected || slot === null || !json}>Upload to VEX</button>
+    </div> : <p>Use Chrome or Edge to upload over USB.{project !== undefined && ' Or export a VEX binary from the menu and upload it with another tool.'}</p>}
     {shownStatus && <TransferProgress label="VEX upload" message={shownStatus.message} percent={shownStatus.percent} />}
     {error && <p role="alert" className="error">{error}</p>}
     {/* The editor exports from its menu instead. */}
