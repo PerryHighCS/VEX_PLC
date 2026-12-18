@@ -19,7 +19,7 @@ The browser keeps one draft automatically. It asks before you leave the page, or
 
 The editor and Brain application are implemented and tested on desktop. Hardware checks done so far are recorded in [physical acceptance](docs/hardware-acceptance.md).
 
-- Ladder editor with contacts, coils, branches, internal bits, tags, comments, undo, printing, and examples, saved in a versioned [project format](docs/project-format.md).
+- Ladder editor with contacts, coils, branches, internal bits, integer tags with compares and Move, tags, comments, undo, printing, and examples, saved in a versioned [project format](docs/project-format.md).
 - Device setup for digital inputs, digital outputs, VEX LEDs, MC29 motors, and servos on A–H, and Smart Motors on ports 1–21, with port conflicts and invalid settings shown next to each tag.
 - [IR v2](docs/ir-v2.md), which runs rungs in order, compiled in TypeScript and run by a portable C++ interpreter, bounded JSON loader, and controller with native tests.
 - V5 device adapter. The Brain application runs the program packaged into it and shows its tags live on the Brain screen, with a **Test fault** button for bench checks. See [VEX setup](vex/README.md).

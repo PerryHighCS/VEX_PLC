@@ -3,7 +3,8 @@ import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
 import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from '../ir/strict';
 import { limits } from '../ir/types';
-import { coilTypes, contactTypes, projectLimits, type Element, type LeafType, type Project, type ProjectTag, type Rung } from './types';
+import { coilTypes, contactTypes, integerRange, isIntegerType, projectLimits, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+  type Rung } from './types';
 
 export type OpenedProject = { ok: true; project: Project } | { ok: false; message: string };
 
@@ -85,12 +86,19 @@ function readProject(data: unknown): Project {
   requireValid(Array.isArray(root.tags) && root.tags.length <= projectLimits.tags, 'The project has too many tags.');
   const roles = new Map<string, ProjectTag['role']>();
   const tags = root.tags.map((value: unknown): ProjectTag => {
-    const tag = object(value, ['name', 'role', 'comment'], 'Tag');
+    // A bit has no type or start value; an integer tag has both, and is internal.
+    const integer = record(value) && Object.hasOwn(value, 'type');
+    const tag = object(value, integer ? ['name', 'role', 'comment', 'type', 'initial'] : ['name', 'role', 'comment'], 'Tag');
     requireValid(validName(tag.name), 'A tag name is invalid.');
     requireValid(!roles.has(tag.name), `Duplicate tag: ${tag.name}.`);
     requireValid(tag.role === 'input' || tag.role === 'output' || tag.role === 'internal', `Tag ${tag.name}: invalid role.`);
     roles.set(tag.name, tag.role);
-    return { name: tag.name, role: tag.role, comment: comment(tag.comment, `Tag ${tag.name}`) };
+    const read: ProjectTag = { name: tag.name, role: tag.role, comment: comment(tag.comment, `Tag ${tag.name}`) };
+    if (!integer) return read;
+    requireValid(tag.type === 'int', `Tag ${tag.name}: unsupported type.`);
+    requireValid(tag.role === 'internal', `Tag ${tag.name}: integer tags must be internal.`);
+    requireValid(wholeNumber(tag.initial), `Tag ${tag.name}: the start value must be a whole number from ${integerRange.min} to ${integerRange.max}.`);
+    return { ...read, type: 'int', initial: tag.initial as number };
   });
 
   const ids = new Set<number>();
@@ -115,10 +123,17 @@ function readProject(data: unknown): Project {
       }
       requireValid([...contactTypes, ...coilTypes].includes(value.type as LeafType),
         `${label}: unsupported element ${String(value.type)}.`);
-      const leaf = object(value, ['type', 'id', 'tag'], `${label} element`);
+      // Compare contacts and MOVE coils also have a value: a whole number, or a tag's name.
+      const valued = isIntegerType(value.type as LeafType);
+      const leaf = object(value, valued ? ['type', 'id', 'tag', 'value'] : ['type', 'id', 'tag'], `${label} element`);
       const id = readId(leaf.id);
-      requireValid(leaf.tag === '' || (typeof leaf.tag === 'string' && roles.has(leaf.tag)), `Element ${id}: unknown tag.`);
-      return { type: value.type as LeafType, id, tag: leaf.tag as string };
+      const known = (name: unknown) => name === '' || (typeof name === 'string' && roles.has(name));
+      requireValid(known(leaf.tag), `Element ${id}: unknown tag.`);
+      const read: Leaf = { type: value.type as LeafType, id, tag: leaf.tag as string };
+      if (!valued) return read;
+      requireValid(wholeNumber(leaf.value) || known(leaf.value),
+        `Element ${id}: the value must be a whole number from ${integerRange.min} to ${integerRange.max}, or a tag.`);
+      return { ...read, value: leaf.value as number | string };
     });
   }
   requireValid(Array.isArray(root.rungs) && root.rungs.length <= projectLimits.rungs, 'The project has too many rungs.');
@@ -139,6 +154,10 @@ function readProject(data: unknown): Project {
     [name, saved.has(name) ? readDraft(saved.get(name), `Hardware settings for ${name}`) : defaults[name]]));
   return { format: 'vex-plc-project', version: 1, name: root.name, ...(description ? { description } : {}), tags, rungs, hardware };
 }
+
+/** A number an integer tag can hold. */
+export const wholeNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= integerRange.min && value <= integerRange.max;
 
 /** Tags that need a port, labeled with their comment for the mapping controls. */
 export function hardwareTags(tags: readonly ProjectTag[]) {

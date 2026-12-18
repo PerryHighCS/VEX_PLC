@@ -1,8 +1,11 @@
-import { limits, type Instruction, type Network, type Program } from '../ir/types';
+import { limits, type Compare, type Instruction, type Network, type Program, type Tag } from '../ir/types';
 import { settingSources } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
-import { isCoilType, type Branch, type Element, type Project } from '../project/types';
+import { isCoilType, isIntegerType, type Branch, type CompareType, type Element, type Leaf, type Project } from '../project/types';
+
+const compareOps: Record<CompareType, Compare> = { eq: 'EQ', ne: 'NE', gt: 'GT', ge: 'GE', lt: 'LT', le: 'LE' };
+const compareNames = new Set<string>(Object.values(compareOps));
 
 /** A problem to show beside a rung or element. No sourceId means the whole project. */
 export interface Diagnostic { message: string; sourceId?: number }
@@ -24,6 +27,7 @@ export function compileProject(project: Project): ProjectCompilation {
   const report = (message: string, sourceId?: number) => { diagnostics.push({ message, ...(sourceId === undefined ? {} : { sourceId }) }); };
   const warnings: Diagnostic[] = [];
   const roles = new Map(project.tags.map(tag => [tag.name, tag.role]));
+  const integers = new Set(project.tags.filter(tag => tag.type === 'int').map(tag => tag.name));
   const used = new Set<string>();
   const readers = new Map<string, number>();
   // A tag has one ordinary coil, or any number of set and reset coils.
@@ -48,16 +52,32 @@ export function compileProject(project: Project): ProjectCompilation {
       evaluate.push(instruction);
       sources.push(id);
       const op = instruction[0];
-      if (op === 'READ' || op === 'CONST' || op === 'DUP') ++depth;
+      if (op === 'READ' || op === 'CONST' || op === 'DUP' || compareNames.has(op)) ++depth;
       else if (op !== 'NOT' && op !== 'RISE' && op !== 'FALL') --depth;
       if (depth > limits.stackDepth) tooDeep = true;
     }
-    function resolve(element: Exclude<Element, Branch>): boolean {
+    /** Check an element's tag, and a compare's or Move's value; true when its own tag can be used. */
+    function resolve(element: Leaf): boolean {
       const role = roles.get(element.tag);
-      if (!element.tag) report(`Choose a tag for this ${isCoilType(element.type) ? 'coil' : 'contact'}.`, element.id);
+      const integer = isIntegerType(element.type);
+      let ok = false;
+      if (!element.tag) report(`Choose ${integer ? 'an integer tag' : 'a tag'} for this ${isCoilType(element.type) ? 'coil' : 'contact'}.`, element.id);
       else if (!role) report(`Tag ${element.tag} does not exist.`, element.id);
-      else { used.add(element.tag); return true; }
-      return false;
+      else if (integer && !integers.has(element.tag)) report(`${element.tag} is a bit. A ${element.type === 'move' ? 'Move coil' : 'compare'} needs an integer tag.`, element.id);
+      else if (!integer && integers.has(element.tag)) {
+        report(`${element.tag} is an integer tag. Test it with a compare contact, or set it with a Move coil.`, element.id);
+      } else { used.add(element.tag); ok = true; }
+      if (integer && typeof element.value === 'string') {
+        const value = element.value;
+        if (!value) report('Choose an integer tag for the value, or use a number.', element.id);
+        else if (!roles.has(value)) report(`Tag ${value} does not exist.`, element.id);
+        else if (!integers.has(value)) report(`${value} is a bit. The value needs an integer tag or a number.`, element.id);
+        else {
+          used.add(value);
+          reads.push({ tag: value, id: element.id, rung: rungIndex });
+        }
+      }
+      return ok;
     }
     /** Check elements that no power can reach a coil through, so their own problems still show. */
     function checkUnused(series: readonly Element[]) {
@@ -81,8 +101,13 @@ export function compileProject(project: Project): ProjectCompilation {
         return;
       }
       if (resolve(element)) {
-        if (!readers.has(element.tag)) readers.set(element.tag, element.id);
+        if (!integers.has(element.tag) && !readers.has(element.tag)) readers.set(element.tag, element.id);
         reads.push({ tag: element.tag, id: element.id, rung: rungIndex });
+      }
+      if (isIntegerType(element.type) && element.type !== 'move') {
+        emit([compareOps[element.type], element.tag, element.value ?? 0], element.id);
+        emit(['AND'], element.id);
+        return;
       }
       emit(['READ', element.tag], element.id);
       if (element.type === 'nc') emit(['NOT'], element.id);
@@ -107,6 +132,12 @@ export function compileProject(project: Project): ProjectCompilation {
           if (index < last.paths.length - 1) emit(['DUP'], rung.id);
           drive(path);
         });
+        return;
+      }
+      if (last.type === 'move') {
+        // Any number of Moves may set an integer tag; the last to run wins.
+        if (resolve(last) && !firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
+        emit(['MOVE', last.value ?? 0, last.tag], last.id);
         return;
       }
       const latch = last.type !== 'coil';
@@ -136,6 +167,7 @@ export function compileProject(project: Project): ProjectCompilation {
   // A tag that sets a motor's direction or stop mode is read by the Brain even if no contact uses it.
   for (const source of settingSources([...used], project.hardware)) {
     if (!roles.has(source)) continue; // The motor's setup reports a missing tag.
+    if (integers.has(source)) { report(`${source} is an integer tag. A motor's direction or stop mode needs a bit.`); continue; }
     used.add(source);
     if (roles.get(source) !== 'input' && !writers.has(source) && !readers.has(source)) {
       report(`No coil controls ${source}, which a motor's setup reads.`);
@@ -159,7 +191,8 @@ export function compileProject(project: Project): ProjectCompilation {
   const tags = project.tags.filter(tag => used.has(tag.name));
   const program: Omit<Program, 'hardware'> = {
     format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,
-    tags: tags.map(({ name, role }) => ({ name, type: 'bool', role })),
+    tags: tags.map(({ name, role, type, initial }): Tag =>
+      type === 'int' ? { name, type: 'int', role: 'internal', initial: initial ?? 0 } : { name, type: 'bool', role }),
     networks,
   };
   return { ok: true, program, hardwareTags: hardwareTags(tags), warnings };

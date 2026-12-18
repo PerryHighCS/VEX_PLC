@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags } from '../project/file';
 import type { Project } from '../project/types';
-import { deviceNames, hardwareErrors, roleNames } from './Tags';
-import { tagUses } from './edit';
+import { deviceNames, hardwareErrors, kindNames } from './Tags';
+import { kindOf, tagUses } from './edit';
 
 /** Room for a rung between the rails on A4, the narrower common paper, with the margins in editor.css. */
 const rungWidth = 650;
@@ -47,6 +47,8 @@ export function PrintedTags({ project }: { project: Project }) {
   const uses = tagUses(project);
   const errorsFor = hardwareErrors(project);
   function device(name: string) {
+    const own = project.tags.find(item => item.name === name);
+    if (own?.type === 'int') return `Starts at ${own.initial ?? 0}`;
     const [tag] = hardwareTags(project.tags.filter(item => item.name === name));
     if (!tag) return 'None needed';
     const draft = project.hardware[name];
@@ -59,8 +61,8 @@ export function PrintedTags({ project }: { project: Project }) {
     <h2>Tags</h2>
     <table>
       <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Device and port</th><th scope="col">Comment</th><th scope="col">Uses</th></tr></thead>
-      <tbody>{project.tags.map(({ name, role, comment }) => <tr key={name}>
-        <th scope="row">{name}</th><td>{roleNames[role]}</td><td>{device(name)}</td><td>{comment}</td><td>{uses.get(name) ?? 0}</td>
+      <tbody>{project.tags.map(tag => ({ ...tag, kind: kindOf(tag) })).map(({ name, kind, comment }) => <tr key={name}>
+        <th scope="row">{name}</th><td>{kindNames[kind]}</td><td>{device(name)}</td><td>{comment}</td><td>{uses.get(name) ?? 0}</td>
       </tr>)}</tbody>
     </table>
   </section>;

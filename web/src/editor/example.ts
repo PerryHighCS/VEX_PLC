@@ -1,4 +1,5 @@
-import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setDescription, setHardware, setRungComment, updateTag, type Edit } from './edit';
+import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
+  updateLeaf, updateTag, type Edit } from './edit';
 import type { Project } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -196,6 +197,37 @@ export function motorPairExample(): Project {
     'Back runs the same motor in reverse. When both are on, the motor stops.');
 }
 
+/**
+ * Integer values on the Brain screen: three buttons each move a number into Count, which starts at 7, and a light
+ * is on while Count is not 0. Wide moves the widest value an integer holds, to check it fits its cell.
+ */
+export function integerExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Integer display test' };
+  for (const [name, kind, comment] of [
+    ['Small', 'input', 'Moves 1234 into Count'],
+    ['Wide', 'input', 'Moves the smallest integer into Count'],
+    ['Clear', 'input', 'Moves 0 into Count'],
+    ['NotZero', 'output', 'Lights while Count is not 0'],
+    ['Count', 'integer', 'Starts at 7'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setInitial(project, 'Count', 7);
+  /** The selected element's value, set after inserting it. */
+  const valued = (edit: Edit, value: number): Edit => ({ ...edit, project: updateLeaf(edit.project, selectedLeaf(edit.project, edit.sel)!.id, { value }) });
+  const rungs: [string, number, string][] = [
+    ['Small', 1234, 'Small moves 1234 into Count.'],
+    ['Wide', -2_147_483_648, 'Wide moves the smallest number an integer holds into Count. Check that it fits on the Brain screen.'],
+    ['Clear', 0, 'Clear moves 0 into Count.'],
+  ];
+  for (const [index, [button, value, comment]] of rungs.entries()) {
+    if (index) project = insertRung(project, { rung: index - 1, trail: [] }).project;
+    const edit = insertContact(project, { rung: index, trail: [] }, 'no', button);
+    project = setRungComment(valued(insertCoil(edit.project, edit.sel, 'Count', 'move'), value).project, index, comment);
+  }
+  project = insertRung(project, { rung: 2, trail: [] }).project;
+  const compare = valued(insertContact(project, { rung: 3, trail: [] }, 'ne', 'Count'), 0);
+  return setRungComment(insertCoil(compare.project, compare.sel, 'NotZero').project, 3, 'NotZero lights while Count is not 0. It is on at start, when Count is 7.');
+}
+
 /** Every example, grouped as the Examples dialog lists them. */
 export interface ExampleInfo {
   name: string;
@@ -225,6 +257,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Hardware checks', examples: [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', description: 'A button held at start fires no edge.', output: 'led', build: edgeExample },
+    { name: 'Integer display test', summary: 'Three buttons move numbers into an integer tag, to read on the Brain screen.', description: 'Buttons move numbers into an integer.', output: 'led', build: integerExample },
   ] },
 ];
 /** Each example comes with its description, which an upload shows on the Brain. */

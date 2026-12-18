@@ -8,7 +8,7 @@ import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary, disconnectBrain } from '../transfer/v5';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
-import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
+import { coilTypes, contactTypes, isInteger, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
@@ -94,7 +94,8 @@ export default function EditorApp() {
   // Only tags on the ladder need a port, including while the ladder is unfinished.
   const uses = useMemo(() => tagUses(project), [project]);
   const mapped = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
-  const validation = validateAssignments(mapped, project.hardware, project.tags.map(tag => tag.name));
+  const validation = validateAssignments(mapped, project.hardware, project.tags.map(tag => tag.name),
+    project.tags.filter(isInteger).map(tag => tag.name));
   const unready = mapped.filter(({ name }) => Object.keys(validation.errors[name]).length).map(({ name }) => name);
   const bound = compiled.ok && validation.ok ? bindHardware(compiled.program, validation.hardware) : null;
   // The diagram is stored beside the program, so both have to fit.

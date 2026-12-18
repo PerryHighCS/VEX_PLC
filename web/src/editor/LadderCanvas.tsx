@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { isCoilType, projectLimits, type Element, type Leaf, type LeafType, type Project } from '../project/types';
+import { isCoilType, isIntegerType, projectLimits, type CompareType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
 import { dropSlotAt, rungSlotAt, stretchBy, stretchCells, type StretchCells } from './drag';
@@ -10,17 +10,48 @@ import { keepable } from './history';
 
 export const leafNames: Record<LeafType, string> = {
   no: 'Normally open contact', nc: 'Normally closed contact', rising: 'Rising edge contact', falling: 'Falling edge contact',
-  coil: 'Coil', set: 'Set coil', reset: 'Reset coil',
+  eq: 'Equal compare contact', ne: 'Not equal compare contact', gt: 'Greater than compare contact',
+  ge: 'Greater or equal compare contact', lt: 'Less than compare contact', le: 'Less or equal compare contact',
+  coil: 'Coil', set: 'Set coil', reset: 'Reset coil', move: 'Move coil',
 };
 export const shortNames: Record<LeafType, string> = {
-  no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge', falling: 'Falling edge', coil: 'Coil', set: 'Set', reset: 'Reset',
+  no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge', falling: 'Falling edge',
+  eq: 'Equal', ne: 'Not equal', gt: 'Greater than', ge: 'Greater or equal', lt: 'Less than', le: 'Less or equal',
+  coil: 'Coil', set: 'Set', reset: 'Reset', move: 'Move',
 };
+/** How each compare reads between its two sides. */
+export const compareSigns: Record<CompareType, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' };
+const valueText = (value: Value | undefined) => typeof value === 'number' ? String(value) : value || '?';
+/** The whole statement a compare or Move makes, for screen readers and tooltips. */
+export function leafLabel(leaf: Leaf): string {
+  const tag = leaf.tag || '?';
+  if (leaf.type === 'move') return `${valueText(leaf.value)} → ${tag}`;
+  if (isIntegerType(leaf.type)) return `${tag} ${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  return tag;
+}
+/**
+ * What a compare or Move shows below its symbol, so its tag above keeps the full width: the compare's sign and
+ * value, or where a Move's value comes from. Null for other elements.
+ */
+export function leafDetail(leaf: Leaf): string | null {
+  if (leaf.type === 'move') return `from ${valueText(leaf.value)}`;
+  if (isIntegerType(leaf.type)) return `${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  return null;
+}
 /** Letters drawn inside the symbol, as in IEC 61131-3: P and N edges, S and R coils. */
 const letters: Partial<Record<LeafType, string>> = {
   rising: 'M28.5 23V9H33A3.5 3.5 0 0 1 33 16H28.5',
   falling: 'M28 23V9L36 23V9',
   set: 'M35.5 11.5C35 10 33.6 9 32 9C29.8 9 28.5 10.3 28.5 12.1C28.5 16.3 35.5 15 35.5 19.6C35.5 21.6 34 23 31.9 23C30.1 23 28.8 22 28.3 20.5',
   reset: 'M28.5 23V9H33A3.5 3.5 0 0 1 33 16H28.5M32.5 16L36 23',
+  // Compare signs between the contact's bars, and M for MOVE.
+  eq: 'M28 13H36M28 19H36',
+  ne: 'M28 13H36M28 19H36M34.5 9L29.5 23',
+  gt: 'M28 10L36 16L28 22',
+  ge: 'M28 9L36 13.5L28 18M28 23H36',
+  lt: 'M36 10L28 16L36 22',
+  le: 'M36 9L28 13.5L36 18M28 23H36',
+  move: 'M28 23V9L32 17L36 9V23',
 };
 export function LeafSymbol({ type }: { type: LeafType }) {
   return <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">
@@ -381,12 +412,13 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     const comment = project.tags.find(tag => tag.name === leaf.tag)?.comment;
     return <span className="leaf-cell" data-cell={key}><button type="button"
       className={`leaf${trouble ? ' has-problem' : caution ? ' has-warning' : ''}`} data-stop={key}
-      aria-pressed={key === selected} title={[leaf.tag, comment, ...(trouble ?? []), ...(caution ?? []).map(text => `Warning: ${text}`)].filter(Boolean).join('\n')}
-      aria-label={`${leafNames[leaf.type]}, ${leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
+      aria-pressed={key === selected} title={[isIntegerType(leaf.type) ? leafLabel(leaf) : leaf.tag, comment, ...(trouble ?? []), ...(caution ?? []).map(text => `Warning: ${text}`)].filter(Boolean).join('\n')}
+      aria-label={`${leafNames[leaf.type]}, ${isIntegerType(leaf.type) ? leafLabel(leaf) : leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
       onClick={event => { event.stopPropagation(); choose(at); }} onDoubleClick={() => { if (!previewing) onEdit(); }}
       onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })}>
       <span className="leaf-tag">{leaf.tag || '?'}</span>
       <LeafSymbol type={leaf.type} />
+      {isIntegerType(leaf.type) && <span className={`leaf-detail${typeof leaf.value === 'number' ? ' is-number' : ''}`}>{leafDetail(leaf)}</span>}
     </button>
     {key === selected && <DeleteHere label="Delete selected element" onClick={() => removeAt(at)} />}</span>;
   }

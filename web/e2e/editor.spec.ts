@@ -249,6 +249,92 @@ test('adds edge contacts and set and reset coils from the split buttons', async 
   expect(runNative(program, presses.map(Press => ({ Press }))).map(scan => scan.Light)).toEqual([false, false, true, true, false, false]);
 });
 
+test('builds compares and a Move on integer tags, names wrong types, and saves them', async ({ page }) => {
+  await page.goto('./');
+  await page.getByLabel('Program name').fill('Counting');
+  // An integer tag with a start value, from the Tags tab.
+  await tab(page, 'Tags').click();
+  await page.getByLabel('New tag name').fill('Count');
+  await page.getByLabel('New tag type').selectOption('Integer');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  const start = page.getByRole('textbox', { name: 'Start value of Count' });
+  await expect(start).toHaveValue('0');
+  await start.fill('12.5');
+  await start.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'Enter a whole number' })).toBeVisible();
+  await start.fill('-4');
+  await start.press('Enter');
+  await expect(start).toHaveValue('-4');
+  await tab(page, 'Ladder').click();
+
+  // Rung 1: Count > 5 lights Lamp. The compare and its tag come from the toolbar and the Inspector.
+  await page.getByRole('button', { name: 'Choose contact type' }).click();
+  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Greater than' }).click();
+  const compare = rungs(page).getByRole('button', { name: /^Greater than compare contact, \? > 0/ });
+  await expect(compare).toBeVisible();
+  const tagField = page.getByRole('combobox', { name: 'Tag', exact: true });
+  await tagField.fill('Count');
+  await tagField.press('Enter');
+  const number = page.getByRole('textbox', { name: 'Compared with, number' });
+  await number.fill('5');
+  await number.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^Greater than compare contact, Count > 5/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Coil', exact: true }).click();
+  await tagField.fill('Lamp');
+  await page.getByRole('option', { name: 'New output “Lamp”' }).click();
+
+  // A bit is refused where an integer belongs, and the reverse is named on the drawing.
+  await rungs(page).getByRole('button', { name: /^Greater than compare contact/ }).click();
+  await tagField.fill('Lamp');
+  await expect(page.getByRole('alert').filter({ hasText: 'Lamp is a bit. This needs an integer tag.' })).toBeVisible();
+  await tagField.press('Escape');
+
+  // Rung 2: Lamp moves the tag Limit, a new integer, into Count.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  // The toolbar's contact button shows the last type chosen, Greater than.
+  await page.getByRole('button', { name: 'Choose contact type' }).click();
+  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Normally open' }).click();
+  await tagField.fill('Lamp');
+  await tagField.press('Enter');
+  await page.getByRole('button', { name: 'Choose coil type' }).click();
+  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Move' }).click();
+  await tagField.fill('Count');
+  await tagField.press('Enter');
+  await page.getByLabel('Value to move: a number or a tag').selectOption('An integer tag');
+  const valueTag = page.getByRole('combobox', { name: 'Value to move tag' });
+  await valueTag.fill('Limit');
+  await page.getByRole('option', { name: 'New integer “Limit”' }).click();
+  await expect(rungs(page).getByRole('button', { name: /^Move coil, Limit → Count/ })).toBeVisible();
+  // Rung 1 compares Count before rung 2 moves into it, so it sees the scan before: a warning, not an error.
+  await expect(page.getByText('No errors, 1 warning.')).toBeVisible();
+  await expect(rungs(page).getByRole('button', { name: /^Greater than compare contact, Count > 5\. Warning: Count is read here before rung 2 sets it/ })).toBeVisible();
+
+  // The tag picker refuses the integer for a bit contact.
+  await rungs(page).getByRole('button', { name: /^Normally open contact, Lamp/ }).click();
+  await page.getByLabel('Contact type', { exact: true }).selectOption('Normally closed (on when the tag is off)');
+  await tagField.fill('Count');
+  await expect(page.getByRole('alert').filter({ hasText: 'Count is an integer tag.' })).toBeVisible();
+  await tagField.press('Escape');
+
+  // Saved as the project format describes, and Open restores it exactly.
+  const saved = await downloaded(page, 'Save');
+  const text = readFileSync(saved, 'utf8');
+  const project = JSON.parse(text) as Project;
+  expect(project.tags).toEqual([
+    { name: 'Count', role: 'internal', comment: '', type: 'int', initial: -4 },
+    { name: 'Lamp', role: 'output', comment: '' },
+    { name: 'Limit', role: 'internal', comment: '', type: 'int', initial: 0 },
+  ]);
+  expect(project.rungs.map(rung => rung.elements.map(element => element.type === 'branch' ? element : { ...element, id: 0 }))).toEqual([
+    [{ type: 'gt', id: 0, tag: 'Count', value: 5 }, { type: 'coil', id: 0, tag: 'Lamp' }],
+    [{ type: 'nc', id: 0, tag: 'Lamp' }, { type: 'move', id: 0, tag: 'Count', value: 'Limit' }],
+  ]);
+  await menu(page, 'New');
+  await page.getByLabel('Open a ladder project').setInputFiles(saved);
+  await expect(rungs(page).getByRole('button', { name: /^Move coil, Limit → Count/ })).toBeVisible();
+  expect(readFileSync(await downloaded(page, 'Save'), 'utf8')).toBe(text);
+});
+
 test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Program menu' }).click();
@@ -257,7 +343,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(9);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(10);
+  await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);

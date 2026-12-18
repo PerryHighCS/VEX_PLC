@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
 import { limits } from '../src/ir/types';
 import type { Element } from '../src/project/types';
-import { branch, latchProject, leaf, project } from '../test-support/project';
+import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
 const problems = (rungs: Element[][], names: string[]) => {
   const result = compileProject(project(rungs, names));
@@ -131,5 +131,81 @@ describe('compileProject', () => {
     let nested: Element[] = [leaf('no', 1, 'I0')];
     for (let i = 0; i < limits.stackDepth; ++i) nested = [branch([leaf('no', i + 2, 'I0')], nested)];
     expect(problems([[...nested, leaf('coil', 9000, 'Q0')]], ['I0', 'Q0'])).toEqual([{ message: 'This rung is nested too deeply.', sourceId: 1000 }]);
+  });
+});
+
+describe('integer tags, compares, and Move', () => {
+  const names = ['I0', 'I1', 'Q0', 'M0'];
+  const integers = { Count: -3, Limit: 10 };
+  const compile = (rungs: Element[][]) => compileProject(project(rungs, [...names, 'Count', 'Limit'], integers));
+  const diagnostics = (rungs: Element[][]) => {
+    const result = compile(rungs);
+    return result.ok ? [] : result.diagnostics;
+  };
+  it('emits compares, Move, and integer declarations with start values', () => {
+    const result = compile([
+      [leaf('no', 1, 'I0'), valued('move', 2, 'Count', 'Limit')],
+      [valued('ge', 3, 'Count', 5), valued('ne', 4, 'Count', 'Limit'), leaf('coil', 5, 'Q0')],
+      [leaf('no', 6, 'I1'), valued('move', 7, 'Count', -2147483648)],
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.program.tags).toEqual([
+      { name: 'I0', type: 'bool', role: 'input' }, { name: 'I1', type: 'bool', role: 'input' }, { name: 'Q0', type: 'bool', role: 'output' },
+      { name: 'Count', type: 'int', role: 'internal', initial: -3 }, { name: 'Limit', type: 'int', role: 'internal', initial: 10 },
+    ]);
+    expect(result.program.networks.map(network => network.evaluate)).toEqual([
+      [['CONST', true], ['READ', 'I0'], ['AND'], ['MOVE', 'Limit', 'Count']],
+      [['CONST', true], ['GE', 'Count', 5], ['AND'], ['NE', 'Count', 'Limit'], ['AND'], ['WRITE', 'Q0']],
+      [['CONST', true], ['READ', 'I1'], ['AND'], ['MOVE', -2147483648, 'Count']],
+    ]);
+    expect(result.program.networks[1].instructionSourceNodeIds).toEqual([1001, 3, 3, 4, 4, 5]);
+    // Each compare type has its opcode.
+    const ops = (['eq', 'ne', 'gt', 'ge', 'lt', 'le'] as const).map((type, i) => {
+      const one = compile([[valued(type, 10 + i, 'Count', 1), leaf('coil', 20, 'Q0')]]);
+      return one.ok ? one.program.networks[0].evaluate[1][0] : null;
+    });
+    expect(ops).toEqual(['EQ', 'NE', 'GT', 'GE', 'LT', 'LE']);
+  });
+  it('lets several Moves set one tag, and an integer that nothing sets keep its start value', () => {
+    expect(compile([
+      [leaf('no', 1, 'I0'), valued('move', 2, 'Count', 1)],
+      [leaf('no', 3, 'I1'), valued('move', 4, 'Count', 2)],
+      [valued('gt', 5, 'Limit', 'Count'), leaf('coil', 6, 'Q0')],
+    ]).ok).toBe(true);
+  });
+  it('names a tag used with the wrong type', () => {
+    expect(diagnostics([[leaf('no', 1, 'Count'), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'Count is an integer tag. Test it with a compare contact, or set it with a Move coil.', sourceId: 1 });
+    expect(diagnostics([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Count')]])).toContainEqual(
+      { message: 'Count is an integer tag. Test it with a compare contact, or set it with a Move coil.', sourceId: 2 });
+    expect(diagnostics([[valued('gt', 1, 'I0', 1), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'I0 is a bit. A compare needs an integer tag.', sourceId: 1 });
+    expect(diagnostics([[leaf('no', 1, 'I0'), valued('move', 2, 'M0', 1)]])).toContainEqual(
+      { message: 'M0 is a bit. A Move coil needs an integer tag.', sourceId: 2 });
+    expect(diagnostics([[valued('gt', 1, 'Count', 'I1'), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'I1 is a bit. The value needs an integer tag or a number.', sourceId: 1 });
+  });
+  it('asks for unfinished compares and Moves', () => {
+    expect(diagnostics([[valued('eq', 1, '', 1), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'Choose an integer tag for this contact.', sourceId: 1 });
+    expect(diagnostics([[leaf('no', 1, 'I0'), valued('move', 2, '', 1)]])).toContainEqual(
+      { message: 'Choose an integer tag for this coil.', sourceId: 2 });
+    expect(diagnostics([[valued('eq', 1, 'Count', ''), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'Choose an integer tag for the value, or use a number.', sourceId: 1 });
+    expect(diagnostics([[valued('eq', 1, 'Count', 'Gone'), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'Tag Gone does not exist.', sourceId: 1 });
+  });
+  it('warns when a compare reads an integer before a later rung moves into it', () => {
+    const result = compile([
+      [valued('gt', 1, 'Count', 0), leaf('coil', 2, 'Q0')],
+      [leaf('no', 3, 'I0'), valued('move', 4, 'Count', 1)],
+    ]);
+    expect(result.warnings.map(warning => warning.sourceId)).toEqual([1]);
+  });
+  it('refuses an integer tag as a motor direction', () => {
+    const source = project([[valued('gt', 1, 'Count', 0), leaf('coil', 2, 'Q0')]], [...names, 'Count'], integers);
+    const result = compileProject({ ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor', direction: 'tag', directionTag: 'Count' } } });
+    expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: "Count is an integer tag. A motor's direction or stop mode needs a bit." });
   });
 });
