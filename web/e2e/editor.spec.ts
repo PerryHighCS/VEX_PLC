@@ -70,6 +70,8 @@ async function mapLatch(page: Page) {
 }
 const brain = (page: Page) => page.getByRole('dialog', { name: 'Upload to Brain' });
 /** A program stored in slot 3 of the fake Brain. */
+/** Settings as uploads before the program type left them, stamped with Brain application version 1. */
+const stampedIni = '[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\ndescription = "VEX PLC runtime 1"\n';
 const stored = JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
   rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} });
 const prompts = (page: Page) => page.evaluate(() => (window as unknown as { portPrompts: number }).portPrompts);
@@ -726,6 +728,42 @@ test('clears an upload result when the panel opens again', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Delete the program in slot 3?' }).getByRole('button', { name: 'Delete program' }).click();
   await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Empty');
   await expect(result).toHaveCount(0);
+});
+
+test('uploads the description and marks the program type on the Brain', async ({ page }) => {
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Load example', 'Motor latch');
+  await mapLatch(page);
+  // The description sits under the program name.
+  const description = page.getByLabel('Description', { exact: true });
+  await description.fill('x'.repeat(257));
+  await description.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Use a description of at most 256 characters.');
+  // Double quotes cannot go in the settings file, so they are written as single ones.
+  await description.fill('Starts the "conveyor"');
+  await description.press('Enter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('description.png') });
+  await menu(page, 'Upload to Brain');
+  await connect(brain(page));
+  // Slot 3's settings do not mark it as a VEX PLC program, so it offers no upgrade.
+  await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  await expect(brain(page).getByRole('button', { name: /^Upgrade / })).toHaveCount(0);
+  await brain(page).getByRole('radio', { name: /^Slot 3/ }).check();
+  await brain(page).getByRole('button', { name: 'Upload to VEX' }).click();
+  await expect(brain(page).getByRole('status').filter({ hasText: 'Uploaded to slot 3' })).toBeVisible();
+  const ini = await page.evaluate(() => (window as unknown as { brainFile: (name: string) => string }).brainFile('slot_3.ini'));
+  expect(ini).toMatch(/ide\s*=\s*"VEX PLC \d+"/);
+  expect(ini).toMatch(/description\s*=\s*"Starts the 'conveyor'"/);
+  // The new program is current, so it offers no upgrade either.
+  await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Motor_latch');
+  await expect(brain(page).getByRole('button', { name: /^Upgrade / })).toHaveCount(0);
+  // The description is part of the project: Undo takes it back.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(description).toHaveValue('');
 });
 
 test('moves, adds, and deletes rungs from the buttons and the drag handle', async ({ page }) => {
@@ -1544,13 +1582,14 @@ test('connects to list what each slot holds', async ({ page }) => {
 test('upgrades a program packaged with an older Brain application, keeping its diagram', async ({ page }) => {
   // A compiled program the Brain runs: the latch, with its hardware settings.
   const latch = readFileSync(fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url)), 'utf8');
-  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch });
+  // Uploads before the program type stamped the version in the description.
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch, ini: stampedIni });
   await page.goto('./');
   await release();
   await menu(page, 'Download from Brain');
   const panel = page.getByRole('dialog', { name: 'Download from Brain' });
   await connect(panel);
-  // Slot 3's settings file has no version mark, so the program may be older.
+  // Slot 3 was packaged with Brain application version 1.
   const upgrade = panel.getByRole('button', { name: 'Upgrade From the Brain in slot 3' });
   await expect(panel.getByRole('button', { name: /^Upgrade / })).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath('slot-upgrade.png') });
@@ -1559,7 +1598,9 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
   const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
-  expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*"VEX PLC runtime \d+"/);
+  // The program type now marks the version, and the description no longer holds the old stamp.
+  expect(await brainFile('slot_3.ini')).toMatch(/ide\s*=\s*"VEX PLC \d+"/);
+  expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*""/);
   expect(await brainFile('slot_3.ini')).toMatch(/name\s*=\s*"From the Brain"/);
   // The upgraded binary carries the same program bytes and diagram, and the production C++ core still runs the latch.
   let binary = Buffer.from(await page.evaluate(() => (window as unknown as { brainBytes: (name: string) => number[] }).brainBytes('slot_3.bin')));
@@ -1578,9 +1619,23 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(page.getByRole('list', { name: 'Ladder rungs' }).getByText('Stored rung')).toBeVisible();
 });
 
+test('offers no upgrade for a program its settings do not mark as a VEX PLC program', async ({ page }) => {
+  // A VEXcode program's settings have another program type, and no VEX PLC stamp.
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true,
+    ini: '[project]\nide         = "VEXcode"\n[program]\nname        = "From the Brain"\ndescription = "My robot"\n' });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  await expect(panel.getByRole('button', { name: /^Upgrade / })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Delete From the Brain from slot 3' })).toBeVisible();
+});
+
 test('leaves a slot unchanged when it holds no VEX PLC program, or its name cannot be read', async ({ page }) => {
-  // A VEXcode program: the slot is not a VEX PLC package.
-  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: JSON.stringify({ format: 'something-else' }) });
+  // Settings marked as a VEX PLC program over a package that is not one: the package check still refuses it.
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, ini: stampedIni, program: JSON.stringify({ format: 'something-else' }) });
   await page.goto('./');
   await release();
   await menu(page, 'Download from Brain');
@@ -1600,7 +1655,7 @@ test('leaves a slot unchanged when it holds no VEX PLC program, or its name cann
 
 test('never saves the list placeholder as a program name when upgrading', async ({ page }) => {
   // A settings file without a name: the list shows a placeholder, which must not become the program's name.
-  const release = await fakeBrain(page, stored, false, { acceptUploads: true, ini: '[program]\nversion     = "1"\n' });
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, ini: '[project]\nide         = "VEX PLC 1"\n[program]\nversion     = "1"\n' });
   await page.goto('./');
   await release();
   await menu(page, 'Download from Brain');

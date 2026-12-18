@@ -32,6 +32,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 
 ## Fields
 
+- `description`: optional. The student's note about the program, edited under the program name, at most 2048 UTF-8 bytes in the file. Saving leaves it out while it is empty, so editors from before it can still open the project. An upload writes it to the slot's `.ini` file as the program's description, which the Brain shows: at most 256 characters, with double quotes written as single ones and line breaks as spaces, because the `.ini` file cannot hold them. The editor accepts at most 256 characters.
 - `tags`: unique names with role `input`, `output`, or `internal`. Names follow the IR rules: at most 128 UTF-8 bytes of valid Unicode text, with no surrounding spaces.
 - `rungs`: run top to bottom. `elements` is a series, left to right.
 - Elements: contacts `no` (normally open), `nc` (normally closed), `rising` (rising edge, P), and `falling` (falling edge, N); coils `coil`, `set`, and `reset`; or `branch` with two or more parallel `paths`. Each path is another series. A branch that is the only element of another branch's path means the same as its paths placed in the outer branch; the editor merges it when it opens or edits the project, so parallel paths draw as one level. Editors from before 2026-12-17 refuse a project that uses the edge or set/reset types.

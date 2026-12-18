@@ -122,26 +122,50 @@ export async function readUserFile(
 /** What each of the Brain's eight slots holds: its program's name, or null when empty. */
 export type SlotContents = (string | null)[];
 
-/** A value in a VEX program .ini file's [program] section, such as `name = "..."`, or null. */
-function iniProgramValue(text: string, key: string): string | null {
+/** A value in a section of a VEX program .ini file, such as `name = "..."` in [program], or null. */
+function iniValue(text: string, wanted: string, key: string): string | null {
   let section = '';
   for (const line of text.split(/\r?\n/)) {
     const header = /^\s*\[([^\]]+)\]/.exec(line);
     if (header) { section = header[1].trim(); continue; }
-    const entry = section === 'program' && new RegExp(`^\\s*${key}\\s*=\\s*"?(.*?)"?\\s*$`).exec(line);
+    const entry = section === wanted && new RegExp(`^\\s*${key}\\s*=\\s*"?(.*?)"?\\s*$`).exec(line);
     if (entry) return entry[1] || null;
   }
   return null;
 }
 /** The name in a VEX program .ini file. */
-export const iniProgramName = (text: string) => iniProgramValue(text, 'name');
+export const iniProgramName = (text: string) => iniValue(text, 'program', 'name');
 
-/** The description an upload writes into the .ini file, which records the Brain application's version. */
-export const runtimeStamp = (version: number) => `VEX PLC runtime ${version}`;
-/** The Brain application version an upload stamped into the .ini file, or null when it has no stamp. */
-export function iniRuntime(text: string): number | null {
-  const stamp = /^VEX PLC runtime (\d+)$/.exec(iniProgramValue(text, 'description') ?? '');
-  return stamp ? Number(stamp[1]) : null;
+/**
+ * The program type an upload writes into the .ini file's [project] ide, which the Brain shows: it marks the
+ * program as a VEX PLC program and records the Brain application's version. 16 characters at most.
+ */
+export const programType = (version: number | null) => version === null ? 'VEX PLC' : `VEX PLC ${version}`;
+/** How uploads before the program type marked the version: in the description, which is now the student's. */
+const oldStamp = /^VEX PLC runtime (\d+)$/;
+/**
+ * The Brain application version a VEX PLC upload marked in the .ini file; 'unknown' for a VEX PLC program
+ * without a version; 'other' for any program without the mark, such as one from VEXcode.
+ */
+export function iniRuntime(text: string): number | 'unknown' | 'other' {
+  const type = /^VEX PLC(?: (\d+))?$/.exec(iniValue(text, 'project', 'ide') ?? '');
+  if (type) return type[1] === undefined ? 'unknown' : Number(type[1]);
+  const stamp = oldStamp.exec(iniValue(text, 'program', 'description') ?? '');
+  return stamp ? Number(stamp[1]) : 'other';
+}
+/** The description in a VEX program .ini file, without an older upload's version stamp. */
+export function iniDescription(text: string): string {
+  const description = iniValue(text, 'program', 'description') ?? '';
+  return oldStamp.test(description) ? '' : description;
+}
+/** The most characters of a description the .ini file keeps. */
+export const descriptionLength = 256;
+/**
+ * A description the .ini file can hold, which allows no double quotes or control characters: line breaks
+ * become spaces, double quotes become single ones, and it is cut to the file's 256 characters.
+ */
+export function iniText(text: string): string {
+  return Array.from(text.replace(/"/g, "'").replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).slice(0, descriptionLength).join('');
 }
 
 /** A user file's size, and an identity that changes whenever the file is written again. */
@@ -165,8 +189,8 @@ export async function listUserFiles(connection: FileConnection): Promise<Map<str
 
 /**
  * The slots; the identity of each slot's program file as listed, to check before changing it; and the
- * Brain application version each program was uploaded with: null for an empty slot, 'unknown' without a stamp,
- * and 'other' once a slot is found to hold a program that is not a VEX PLC program.
+ * Brain application version each program was uploaded with: null for an empty slot, 'unknown' for a VEX PLC
+ * program without a version, and 'other' for a program without the VEX PLC mark, or found not to hold one.
  */
 export interface SlotListing { slots: SlotContents; identities: (string | null)[]; runtimes: SlotRuntimes }
 export type SlotRuntime = number | 'unknown' | 'other' | null;
@@ -184,7 +208,8 @@ export async function listSlots(connection: FileConnection): Promise<SlotListing
   for (let slot = 1; slot <= 8; ++slot) {
     const program = files.get(`slot_${slot}.bin`);
     if (!program?.size) { slots.push(null); identities.push(null); runtimes.push(null); continue; }
-    let name: string | null = null, runtime: number | null = null;
+    // A program is only treated as a VEX PLC program when its .ini file says so.
+    let name: string | null = null, runtime: SlotRuntime = 'other';
     const iniSize = files.get(`slot_${slot}.ini`)?.size ?? 0;
     if (iniSize > 0 && iniSize <= 4096) {
       try {
@@ -192,12 +217,12 @@ export async function listSlots(connection: FileConnection): Promise<SlotListing
         name = iniProgramName(text);
         runtime = iniRuntime(text);
       } catch {
-        // Only the name and version are lost: the slot still shows that it holds a program.
+        // Only the name and mark are lost: the slot still shows that it holds a program.
       }
     }
     slots.push(name ?? `Program in slot ${slot}`);
     identities.push(program.identity);
-    runtimes.push(runtime ?? 'unknown');
+    runtimes.push(runtime);
   }
   return { slots, identities, runtimes };
 }

@@ -1,4 +1,4 @@
-import { iniProgramName, listSlots, listUserFiles, readSlotBinary, readUserFile, runtimeStamp, type SlotContents, type SlotListing, type SlotRuntime, type SlotRuntimes } from './read-slot';
+import { iniDescription, iniProgramName, iniRuntime, iniText, listSlots, listUserFiles, programType, readSlotBinary, readUserFile, type SlotContents, type SlotListing, type SlotRuntime, type SlotRuntimes } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
 import { checkTemplateSupports, extractV5Payload, packageV5, runtimeOf, type SlotPayload } from '../packaging/v5';
@@ -272,10 +272,13 @@ async function checkUnchanged(connection: V5SerialConnection, slot: number, done
   }
 }
 
-/** Package a program with the Brain application and write it to a slot, stamped with the application's version. */
+/**
+ * Package a program with the Brain application and write it to a slot. Its program type marks it as a VEX PLC
+ * program with the application's version; the description is the student's own.
+ */
 async function writeSlot(
   connection: V5SerialConnection, route: string, slot: ZerobaseSlotNumber, name: string, json: string,
-  progress: (message: string, percent?: number) => void, project?: string,
+  progress: (message: string, percent?: number) => void, project?: string, description = '',
 ) {
   progress(`Preparing program ${route}…`);
   const packaged = await buildV5Binary(json, project);
@@ -286,7 +289,8 @@ async function writeSlot(
   config.program.slot = slot;
   config.program.name = name;
   config.program.icon = 'USER999x.bmp';
-  if (runtime !== null) config.program.description = runtimeStamp(runtime);
+  config.project.ide = programType(runtime);
+  config.program.description = iniText(description);
   config.setProgramDate(new Date());
   const result = await connection.uploadProgramToDevice(config, binary, undefined, (phase, current, total) => {
     if (phase === 'BIN' && total > 0) {
@@ -316,9 +320,10 @@ export async function uploadV5(
   json: string,
   progress: (message: string, percent?: number) => void,
   project?: string,
+  description?: string,
 ): Promise<boolean> {
   const transferred = await withV5(serial, progress, async (connection, route) => {
-    await writeSlot(connection, route, slot, name, json, progress, project);
+    await writeSlot(connection, route, slot, name, json, progress, project, description);
     return true;
   }, true);
   return transferred === true;
@@ -366,7 +371,7 @@ export async function readV5(
 
 /**
  * Package a slot's program again with this page's Brain application, and write it back under the same name:
- * the program and its diagram are unchanged. Only a VEX PLC program can be upgraded. False if no port was chosen.
+ * the program, its diagram and its description are unchanged. Only a VEX PLC program can be upgraded. False if no port was chosen.
  */
 export async function upgradeSlotV5(
   serial: Serial,
@@ -378,27 +383,31 @@ export async function upgradeSlotV5(
     // The name from the slot's .ini file itself, never the list's placeholder for one it could not read.
     const listedName = state.slots?.[slot] ?? null;
     const settings = (await listUserFiles(connection)).get(`slot_${slot + 1}.ini`);
-    let name: string | null = null;
+    let text: string | null = null;
     if (settings && settings.size > 0 && settings.size <= 4096) {
       try {
-        name = iniProgramName(new TextDecoder().decode(await readUserFile(connection, `slot_${slot + 1}.ini`, 4096, `Slot ${slot + 1} settings`)));
+        text = new TextDecoder().decode(await readUserFile(connection, `slot_${slot + 1}.ini`, 4096, `Slot ${slot + 1} settings`));
       } catch {
-        // Handled below: without its name, the program is left as it is.
+        // Handled below: without its settings, the program is left as it is.
       }
     }
-    if (!name) throw new Error(`Could not read the program's name in slot ${slot + 1}, so it was not changed.`);
+    const name = text && iniProgramName(text);
+    if (text === null || !name) throw new Error(`Could not read the program's name in slot ${slot + 1}, so it was not changed.`);
+    // Only a program whose settings mark it as a VEX PLC program is read, and its package must agree.
+    const notOurs = () => {
+      // Remember it, so the slot no longer offers an upgrade.
+      setSlot(slot, listedName ?? name, identities[slot] ?? null, 'other');
+      return new Error(`Slot ${slot + 1} does not hold a VEX PLC program, so it was not changed.`);
+    };
+    if (iniRuntime(text) === 'other') throw notOurs();
     let payload: SlotPayload;
     try {
       payload = await readSlotPayload(connection, route, slot, progress);
     } catch (error) {
-      if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) {
-        // Remember it, so the slot no longer offers an upgrade.
-        setSlot(slot, listedName ?? name, identities[slot] ?? null, 'other');
-        throw new Error(`Slot ${slot + 1} does not hold a VEX PLC program, so it was not changed.`);
-      }
+      if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) throw notOurs();
       throw error;
     }
-    await writeSlot(connection, route, slot, name, payload.program, progress, payload.project ?? undefined);
+    await writeSlot(connection, route, slot, name, payload.program, progress, payload.project ?? undefined, iniDescription(text));
     return true;
   }, true);
   return upgraded === true;
