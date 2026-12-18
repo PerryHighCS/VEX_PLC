@@ -1,4 +1,4 @@
-import { listSlots, listUserFiles, readSlotBinary, type SlotContents } from './read-slot';
+import { iniProgramName, listSlots, listUserFiles, readSlotBinary, type SlotContents } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
 import { checkTemplateSupports, extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
@@ -237,7 +237,9 @@ export async function uploadV5(
     });
     if (result.isErr()) throw result.error;
     if (!result.value) throw new Error('The Brain rejected the upload.');
-    if (state.slots) setSlots(state.slots.map((held, index) => index === slot ? name : held));
+    // The name as the .ini file stores it, which cuts it to 32 characters, so the list matches a refresh.
+    const stored = iniProgramName(config.createIni()) ?? name;
+    if (state.slots) setSlots(state.slots.map((held, index) => index === slot ? stored : held));
     return true;
   }, true);
   return transferred === true;

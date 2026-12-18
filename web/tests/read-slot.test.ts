@@ -49,4 +49,9 @@ test('reads the program name from a VEX program .ini file', async () => {
   expect(iniProgramName(ini.replace(/\n/g, '\r\n'))).toBe('Motor latch');
   expect(iniProgramName('[program]\nname = ""\n')).toBeNull();
   expect(iniProgramName('[project]\nname = "x"\n')).toBeNull();
+  // The name an upload writes, which the slot list shows: cut to 32 characters, as on the Brain.
+  const { ProgramIniConfig } = await import('@v5x/serial');
+  const config = new ProgramIniConfig();
+  config.program.name = 'A program name that is much longer than thirty-two';
+  expect(iniProgramName(config.createIni())).toBe('A program name that is much long');
 });
