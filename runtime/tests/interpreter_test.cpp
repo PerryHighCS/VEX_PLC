@@ -333,6 +333,14 @@ int main() {
     {false, false, 100, true, 0, "CTD: off"},
     {true, false, 120, true, -1, "CTD: counts below 0"},
   });
+  // RES loads a down counter's preset, so a preset just above the smallest 32-bit number reaches the limit
+  // in one press: counting stops there.
+  run(block(Opcode::count_down, C, number(-2147483647)), {
+    {false, true, 0, true, -2147483647, "CTD at the limit: RES loads the preset"},
+    {true, false, 20, true, -2147483647 - 1, "CTD at the limit: counts down to the smallest number"},
+    {false, false, 40, true, -2147483647 - 1, "CTD at the limit: off"},
+    {true, false, 60, true, -2147483647 - 1, "CTD at the limit: counting stops there"},
+  });
   {
     // Reset, and a fault, return timers and counters to rest; the first scan after them records the input again.
     auto machine = run(block(Opcode::count_up, C, number(1)), {
