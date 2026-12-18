@@ -475,7 +475,7 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     [coil(late)],
     // The selected placeholder has a thicker border.
     [branch([], [no('T')]), no('U'), coil('Q7')],
-    // Scrolled fully right, a rung that narrows after the merge scrolls back with it.
+    // Scrolled fully right, a rung that narrows after the merge scrolls back with it; it also scrolls mid-drag.
     [...Array.from({ length: 16 }, (_, n) => no(`K${n}`)), branch([branch([no('V')], [no('W')]), no('X')], [no('Y')]), coil('Q8')],
   ];
   const names = new Set<string>();
@@ -505,8 +505,13 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     await select(line).click();
     const handle = line.locator(`.branch-handle.${side}`).first();
     const start = (await handle.boundingBox())!;
-    const target = to((await contact(line, over).boundingBox())!);
     await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+    if (scroll) {
+      // Scrolled while dragging, too: the drag has begun, then the rung scrolls back a little.
+      await page.mouse.move(start.x + 17, start.y + 7, { steps: 2 });
+      await line.locator('.rung-line').evaluate(element => { element.scrollLeft -= 100; });
+    }
+    const target = to((await contact(line, over).boundingBox())!);
     await page.mouse.move(target, start.y + 7, { steps: 6 });
     await expect(handle).toHaveClass(/is-pulled/);
     await page.waitForTimeout(150);

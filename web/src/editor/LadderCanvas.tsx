@@ -215,17 +215,19 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   /** The allowed stretch for a branch end dragged to x. */
   function stretchTo(active: Extract<Drag, { kind: 'branch' }>, x: number) {
     const line = lineOf(active.branch.rung);
+    if (!line) return null;
+    // Positions are in the rung's content, from its start whatever it is scrolled to, so scrolling changes nothing.
+    const origin = line.getBoundingClientRect().left - line.scrollLeft;
     if (!active.cells) {
       const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(active.branch)}"]`);
       if (!element) return null;
-      active.cells = stretchCells(element, active.side);
+      active.cells = stretchCells(element, active.side, origin);
     }
-    if (!line) return null;
     const reach = active.reach ??= reachOf(active.branch, active.side);
-    const at = x - line.getBoundingClientRect().left;
+    const at = x - origin;
     // The cells the pointer has passed, where they were when the drag began, decide the stretch. A merged nested
     // branch can free more steps than were drawn, so the stretch goes on while each further step ends nearer the pointer.
-    const estimate = stretchBy(active.cells, active.side, x);
+    const estimate = stretchBy(active.cells, active.side, at);
     const step = estimate < 0 ? -1 : 1;
     while (step * (step > 0 ? reach.max : reach.min) < step * estimate && reach.extend(step) !== null);
     let by = Math.max(reach.min, Math.min(reach.max, estimate));
@@ -243,14 +245,12 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   }
   /**
    * The results a branch end can reach, each made by one more resize step from the last, and where each puts the
-   * end, from the rung's scroll container. Each is laid out off screen by this same drawing, with the live
-   * diagnostics, selection, and scroll position, so wires, coils at the rail, merged branches, placeholders, bold
-   * labels, and scrolling all count. Results are built and measured only as the pointer needs them.
+   * end, from the start of the rung's content. Each is laid out off screen by this same drawing, with the live
+   * diagnostics and selection, so wires, coils at the rail, merged branches, placeholders, and bold labels all
+   * count. Results are built and measured only as the pointer needs them.
    */
   function reachOf(branch: LadderSel, side: Side): Reach {
     const ladder = root.current!;
-    // Scrolled as the rung was when the drag began; the preview may clamp it after.
-    const scroll = lineOf(branch.rung)?.scrollLeft ?? 0;
     const host = document.createElement('div');
     host.className = 'ladder-measure';
     host.setAttribute('aria-hidden', 'true');
@@ -286,10 +286,9 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
         const line = host.querySelector('.rung-line');
         const cell = host.querySelector(`[data-cell="${keyOf({ rung: 0, trail })}"]`);
         if (!line || !cell) return undefined;
-        // Scrolled as the rung is now; a narrower result clamps it, as the rung will after the drop.
-        line.scrollLeft = scroll;
+        // In the rung's content, from its start: the copy is never scrolled.
         const box = cell.getBoundingClientRect();
-        ends.set(by, (side === 'right' ? box.right : box.left) - line.getBoundingClientRect().left);
+        ends.set(by, (side === 'right' ? box.right : box.left) - line.getBoundingClientRect().left + line.scrollLeft);
         return ends.get(by);
       },
       idle() {

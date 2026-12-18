@@ -28,14 +28,18 @@ export function rungSlotAt(ladder: HTMLElement, y: number): number {
   }).length;
 }
 
-/** The middles of a branch's neighbours and of its own first-path cells, taken when an end's drag begins. */
+/**
+ * The middles of a branch's neighbours and of its own first-path cells, taken when an end's drag begins, from
+ * `origin`: the start of the rung's scrolled content, so scrolling while dragging does not move them.
+ */
 export type StretchCells = { outside: number[]; span: number[] };
-export function stretchCells(branch: HTMLElement, side: 'left' | 'right'): StretchCells {
+export function stretchCells(branch: HTMLElement, side: 'left' | 'right', origin: number): StretchCells {
   const siblings = cells(branch.parentElement);
   const at = siblings.indexOf(branch);
   const right = side === 'right';
-  return { outside: (right ? siblings.slice(at + 1) : siblings.slice(0, at)).map(center),
-    span: cells(branch.querySelector('[data-series]')).map(center) };
+  const middle = (cell: globalThis.Element) => center(cell) - origin;
+  return { outside: (right ? siblings.slice(at + 1) : siblings.slice(0, at)).map(middle),
+    span: cells(branch.querySelector('[data-series]')).map(middle) };
 }
 /**
  * How many neighbours a branch end dragged to x takes in (> 0) or gives back (< 0), by where the cells were when
