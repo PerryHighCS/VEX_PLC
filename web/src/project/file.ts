@@ -141,6 +141,12 @@ export function hardwareTags(tags: readonly ProjectTag[]) {
     [{ name, role, ...(comment ? { label: comment } : {}) }]);
 }
 
+/**
+ * Setting tags that are not set are left out, so a project that uses none of them saves as editors
+ * from before them wrote it, and they can still open it. Reading puts them back as "".
+ */
 export function saveProject(project: Project): string {
-  return `${JSON.stringify(project, null, 2)}\n`;
+  const hardware = Object.fromEntries(Object.entries(project.hardware).map(([name, draft]) =>
+    [name, Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== '' || !(settingTags as readonly string[]).includes(key)))]));
+  return `${JSON.stringify({ ...project, hardware }, null, 2)}\n`;
 }

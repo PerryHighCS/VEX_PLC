@@ -17,6 +17,16 @@ const changed = (edit: (data: any) => void) => {
 };
 
 describe('project files', () => {
+  it('leaves out setting tags that are not set, so older editors can open the file', () => {
+    const plain = JSON.parse(saveProject(latchProject()));
+    expect(Object.keys(plain.hardware.Q0)).not.toContain('directionTag');
+    expect(Object.keys(plain.hardware.Q0)).not.toContain('stopTag');
+    const source = latchProject();
+    const tagged = { ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, direction: 'tag' as const, directionTag: 'I1' } } };
+    expect(JSON.parse(saveProject(tagged)).hardware.Q0).toMatchObject({ directionTag: 'I1' });
+    expect(JSON.parse(saveProject(tagged)).hardware.Q0).not.toHaveProperty('stopTag');
+    expect(openProject(saveProject(tagged))).toEqual({ ok: true, project: tagged });
+  });
   it('reads motor direction tags, and projects saved before them', () => {
     const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
     const read = openProject(JSON.stringify(tagged));
