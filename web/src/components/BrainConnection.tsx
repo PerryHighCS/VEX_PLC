@@ -24,7 +24,7 @@ export function useConnect() {
 
 /** At the head of the Brain panel: Connect before any transfer, or Disconnect. */
 export default function BrainConnectionStatus() {
-  const { connected, notice } = useBrainConnection();
+  const { connected, notice, busy: brainBusy } = useBrainConnection();
   const { busy, error, connect } = useConnect();
   return <div className="brain-connection">
     <p role="status" className={connected ? undefined : 'note'}>
@@ -32,7 +32,7 @@ export default function BrainConnectionStatus() {
         notice || 'Not connected.')}
     </p>
     {connected ? <button type="button" className="secondary" onClick={disconnectBrain}>Disconnect</button> :
-      <button type="button" disabled={Boolean(busy)} onClick={() => void connect()}>Connect</button>}
+      <button type="button" disabled={Boolean(busy) || brainBusy} onClick={() => void connect()}>Connect</button>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
 }

@@ -135,8 +135,9 @@ export function iniProgramName(text: string): string | null {
 }
 
 /** List the slots: a slot holds a program when its slot_N.bin exists, and slot_N.ini gives the name. */
-export async function listSlots(connection: FileConnection): Promise<SlotContents> {
-  const sizes = await connection.withFileTransfer(async () => {
+/** The Brain's user files, by name, with their sizes. */
+export async function listUserFiles(connection: FileConnection): Promise<Map<string, number>> {
+  return connection.withFileTransfer(async () => {
     const count = await connection.request(new GetDirectoryFileCountH2DPacket(FileVendor.USER), GetDirectoryFileCountReplyD2HPacket);
     if (count.isErr()) throw new Error(`Could not list the Brain's programs: ${count.error.message}`);
     const found = new Map<string, number>();
@@ -147,6 +148,10 @@ export async function listSlots(connection: FileConnection): Promise<SlotContent
     }
     return found;
   });
+}
+
+export async function listSlots(connection: FileConnection): Promise<SlotContents> {
+  const sizes = await listUserFiles(connection);
   const slots: SlotContents = [];
   for (let slot = 1; slot <= 8; ++slot) {
     if (!sizes.get(`slot_${slot}.bin`)) { slots.push(null); continue; }

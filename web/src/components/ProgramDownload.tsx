@@ -89,7 +89,7 @@ export default function ProgramDownload({ program, project, opened }: {
         setSlot(index as ZerobaseSlotNumber);
         setUploadStatus(null);
       }} />
-      <button onClick={upload} disabled={busy || !brain.connected || slot === null || !json}>Upload to VEX</button>
+      <button onClick={upload} disabled={busy || brain.busy || !brain.connected || slot === null || !json}>Upload to VEX</button>
     </div> : <p>Use Chrome or Edge to upload over USB.{project !== undefined && ' Or export a VEX binary from the menu and upload it with another tool.'}</p>}
     {shownStatus && <TransferProgress label="VEX upload" message={shownStatus.message} percent={shownStatus.percent} />}
     {error && <p role="alert" className="error">{error}</p>}

@@ -57,7 +57,7 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
     <p className="note">Choose a slot to open the program.</p>
     <SlotPicker legend="Slot to read" slots={brain.slots} value={chosen === '' ? null : Number(chosen)} disabled={busy || !brain.connected} requireProgram
       onChange={index => setSlot(String(index))} />
-    <button onClick={read} disabled={busy || !brain.connected || chosen === ''}>{button}</button>
+    <button onClick={read} disabled={busy || brain.busy || !brain.connected || chosen === ''}>{button}</button>
   </div>;
   // Results stay clear of the grayed controls, as when the connection is lost during a read.
   const results = <>

@@ -20,12 +20,13 @@ export default function SlotPicker({ legend, slots, value, disabled, requireProg
   onChange: (slot: number) => void;
 }) {
   const name = useId();
-  const { connected } = useBrainConnection();
+  const { connected, busy: brainBusy } = useBrainConnection();
   const { busy, error: listError, connect } = useConnect();
   const [deleting, setDeleting] = useState<number | null>(null);
   const [erasing, setErasing] = useState('');
   const [eraseError, setEraseError] = useState('');
-  const locked = disabled || Boolean(busy) || Boolean(erasing);
+  // Locked while anything uses the Brain, here or elsewhere: one operation at a time.
+  const locked = disabled || brainBusy || Boolean(busy) || Boolean(erasing);
   async function erase(slot: number) {
     setDeleting(null);
     setEraseError('');
@@ -68,7 +69,8 @@ export default function SlotPicker({ legend, slots, value, disabled, requireProg
     </div>
     {erasing && <p role="status" className="note">{erasing}</p>}
     {(listError || eraseError) && <p role="alert" className="error">{listError || eraseError}</p>}
-    <ConfirmDialog open={deleting !== null} title={`Delete the program in slot ${(deleting ?? 0) + 1}?`} confirm="Delete program"
+    {/* Closes if the Brain is let go meanwhile, so a delete never reaches another Brain. */}
+    <ConfirmDialog open={deleting !== null && Boolean(connected)} title={`Delete the program in slot ${(deleting ?? 0) + 1}?`} confirm="Delete program"
       onCancel={() => setDeleting(null)} onConfirm={() => void erase(deleting!)}>
       {deleting !== null && held(deleting)} will be removed from the Brain. This cannot be undone.
     </ConfirmDialog>

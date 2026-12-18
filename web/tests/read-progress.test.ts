@@ -8,6 +8,7 @@ vi.mock('@v5x/serial', () => {
       isConnected = true;
       async open() { return ok('opened'); }
       async getSystemStatus() {
+        await (globalThis as { statusGate?: Promise<void> }).statusGate;
         return (globalThis as { brainSilent?: boolean }).brainSilent ? { isErr: () => true, error: { message: 'AckType.TIMEOUT (256)' } } :
           ok({ romBootloaderActive: false, ramBootloaderActive: false });
       }
@@ -50,17 +51,18 @@ it('keeps a port that answered until Disconnect or an unplug, and never one that
   const read = () => readV5(serial, 0, () => {});
   await read(); await read();
   expect(ports).toHaveLength(1);
-  expect(brainConnection()).toEqual({ connected: 'V5 Brain via USB', notice: '', slots: null });
+  expect(brainConnection()).toEqual({ connected: 'V5 Brain via USB', notice: '', slots: null, busy: false });
   const before = brainConnection();
   await read();
-  expect(brainConnection()).toBe(before); // The same snapshot while nothing changes.
+  expect(brainConnection()).toEqual(before); // A transfer is busy only while it runs.
+  expect(brainConnection()).toBe(brainConnection()); // The same snapshot while nothing changes.
 
   disconnectBrain();
-  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null });
+  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, busy: false });
   await read();
   expect(ports).toHaveLength(2);
   ports[1].dispatchEvent(new Event('disconnect'));
-  expect(brainConnection()).toEqual({ connected: null, notice: 'The V5 Brain was unplugged. Plug it in and connect again.', slots: null });
+  expect(brainConnection()).toEqual({ connected: null, notice: 'The V5 Brain was unplugged. Plug it in and connect again.', slots: null, busy: false });
   ports[0].dispatchEvent(new Event('disconnect')); // A port no longer kept changes nothing.
   expect(brainConnection().notice).toContain('unplugged');
 
@@ -73,8 +75,37 @@ it('keeps a port that answered until Disconnect or an unplug, and never one that
     await read();
     (globalThis as { brainSilent?: boolean }).brainSilent = true;
     await expect(read()).rejects.toThrow();
-    expect(brainConnection()).toEqual({ connected: null, notice: 'The VEX device stopped answering. Check that it is on, then connect again.', slots: null });
+    expect(brainConnection()).toEqual({ connected: null, notice: 'The VEX device stopped answering. Check that it is on, then connect again.', slots: null, busy: false });
   } finally {
     (globalThis as { brainSilent?: boolean }).brainSilent = false;
   }
+});
+
+it('stays disconnected when Disconnect comes during a transfer, and deletes or uploads only on the connected Brain', async () => {
+  const { brainConnection, disconnectBrain, eraseSlotV5, readV5, uploadV5 } = await import('../src/transfer/v5');
+  disconnectBrain();
+  let prompts = 0;
+  const serial = { requestPort: async () => {
+    prompts += 1;
+    return Object.assign(new EventTarget(), { getInfo: () => ({ usbProductId: 1281 }) });
+  } } as unknown as Serial;
+  await expect(eraseSlotV5(serial, 2, () => {})).rejects.toThrow('no longer connected');
+  await expect(uploadV5(serial, 2, 'Latch', '{}', () => {})).rejects.toThrow('no longer connected');
+  expect(prompts).toBe(0);
+
+  await readV5(serial, 0, () => {});
+  let release = () => {};
+  (globalThis as { statusGate?: Promise<void> }).statusGate = new Promise(resolve => { release = resolve; });
+  try {
+    const reading = readV5(serial, 0, () => {});
+    expect(brainConnection().busy).toBe(true);
+    disconnectBrain();
+    release();
+    await reading;
+  } finally {
+    delete (globalThis as { statusGate?: Promise<void> }).statusGate;
+  }
+  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, busy: false });
+  await readV5(serial, 0, () => {});
+  expect(prompts).toBe(2);
 });
