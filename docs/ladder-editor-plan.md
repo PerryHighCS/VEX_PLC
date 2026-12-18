@@ -144,6 +144,16 @@ Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload 
 - [ ] Decide whether a remembered port survives a page reload. The browser keeps the permission (`navigator.serial.getPorts()`), but reconnecting after a reload without a click may surprise students; the proposed default is to reconnect only on the next transfer.
 - [ ] Test with the fake Brain: one picker prompt for two transfers, Disconnect, unplug during and between transfers, and a port that does not answer. Check on hardware over direct USB and through a Controller.
 
+### 2b. Live tag monitor on the Brain
+
+Requested 2026-12-18: while a program runs, the Brain screen shows its tags, so students can watch the logic without the editor.
+
+- [ ] Show every tag of the running program by name on the Brain screen. A tag that is OFF is white text on black; a tag that is ON is black text on white. Integer tags (phase 3) show their value beside the name, in the same style.
+- [ ] Drop the "Source: embedded" line: programs are always embedded now. Keep the program name, the running or stopped state, and fault messages, including the rung or element a fault names.
+- [ ] Group tags by role (inputs, outputs, internal bits) in declaration order. When they do not fit, page or scroll by touch. Keep the PLC badge clear.
+- [ ] Read values only through the interpreter's read-only inspection after a scan; never from inside the scan. Redraw only tags that changed, at most about 10 times a second, so drawing never delays scans. Measure the scan time with the monitor on.
+- [ ] Test the layout and change detection natively with a fake screen, and check readability, paging, and scan timing on the Brain.
+
 ### 3. Integer tags, timers, and counters
 
 Decided 2026-12-17: integer tags come in this phase, because timers and counters produce numbers that students should be able to store, compare, and later send to devices.

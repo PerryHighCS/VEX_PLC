@@ -153,9 +153,17 @@ test('adds edge contacts and set and reset coils from the split buttons', async 
   await expect(contacts).toBeHidden();
   await expect(arrow).toBeFocused();
   // In a short window the list opens wherever there is more room, scrolls inside, and closes on resize.
-  await page.setViewportSize({ width: 1280, height: 330 });
+  // Let each window resize land first: a late resize event would close the list just opened.
+  const resize = async (height: number) => {
+    await page.setViewportSize({ width: 1280, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  await resize(330);
   await page.keyboard.press('Enter');
-  const box = (await contacts.boundingBox())!;
+  // Measure the placed box, not the list inside it, which keeps its full height while it scrolls.
+  const placed = page.locator('.split-list[data-placed]:popover-open');
+  await expect(placed).toBeVisible();
+  const box = (await placed.boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(330);
   await contacts.getByRole('button', { name: 'Falling edge' }).scrollIntoViewIfNeeded();
@@ -163,6 +171,21 @@ test('adds edge contacts and set and reset coils from the split buttons', async 
   await expect(contacts).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(contacts).toBeHidden();
+  // Rendered boxes, with the real padding and border: pin the button near the window's edge.
+  const pinned = await page.addStyleTag({ content: '.toolbar .split { position: fixed; top: 30px; left: 10px; z-index: 9; }' });
+  const button = (await arrow.boundingBox())!;
+  for (const [height, opens] of [[Math.ceil(button.y + button.height) + 90, true], [Math.ceil(button.y + button.height) + 20, false]] as const) {
+    await resize(height);
+    await arrow.click();
+    if (!opens) { await expect(contacts).toBeHidden(); continue; }
+    await expect(placed).toBeVisible();
+    const shown = (await placed.boundingBox())!;
+    expect(shown.y).toBeGreaterThanOrEqual(0);
+    expect(shown.y + shown.height).toBeLessThanOrEqual(height);
+    await page.keyboard.press('Escape');
+  }
+  await pinned.evaluate(style => (style as Element).remove());
+  await page.setViewportSize({ width: 1280, height: 720 });
   await arrow.focus();
   await page.keyboard.press('Enter');
   for (let i = 0; i < 3; ++i) await page.keyboard.press('Tab');

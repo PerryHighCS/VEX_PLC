@@ -23,6 +23,8 @@ export default function AddSplit<T extends LeafType>({ kind, types, current, onA
     // The list sits in the top layer, so it follows the arrow and closes when anything scrolls.
     // Scrolling inside the list keeps it open; any other scroll, and every resize, closes it.
     const close = (event: Event) => { if (!(event.target instanceof Node && panel.contains(event.target))) panel.hidePopover(); };
+    // The toggle event comes after the list is shown, so it stays transparent until placed.
+    const hide = (event: Event) => { if ((event as ToggleEvent).newState === 'open') delete panel.dataset.placed; };
     const place = (event: Event) => {
       if ((event as ToggleEvent).newState !== 'open') {
         window.removeEventListener('scroll', close, true);
@@ -30,16 +32,24 @@ export default function AddSplit<T extends LeafType>({ kind, types, current, onA
         return;
       }
       panel.style.maxHeight = '';
+      // Padding, border, and the first choice: the least that is still usable and fits on screen.
+      const items = panel.firstElementChild as HTMLElement;
+      const smallest = panel.offsetHeight - items.offsetHeight + (items.firstElementChild as HTMLElement).offsetHeight;
       const spot = placeList(arrow.current!.closest('.split')!.getBoundingClientRect(),
-        { width: panel.offsetWidth, height: panel.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+        { width: panel.offsetWidth, height: panel.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, smallest);
+      // Too little room for even one choice: stay closed. The main button and the side panel still change the type.
+      if (!spot) { panel.hidePopover(); return; }
       panel.style.maxHeight = `${spot.maxHeight}px`;
       panel.style.top = `${spot.top}px`;
       panel.style.left = `${spot.left}px`;
+      panel.dataset.placed = '';
       window.addEventListener('scroll', close, true);
       window.addEventListener('resize', close);
     };
+    panel.addEventListener('beforetoggle', hide);
     panel.addEventListener('toggle', place);
     return () => {
+      panel.removeEventListener('beforetoggle', hide);
       panel.removeEventListener('toggle', place);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', close);
