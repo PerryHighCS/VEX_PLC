@@ -14,8 +14,9 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
   const auto size = program.program.tags.size();
   if (!validate(program.program) || size != program.hardware.size() || size > max_tags)
     return {IoError::invalid_configuration};
-  std::array<bool, 8> threewire{};
-  std::array<bool, 21> smart{};
+  std::array<std::uint16_t, 8> threewire;
+  std::array<std::uint16_t, 21> smart;
+  threewire.fill(no_tag); smart.fill(no_tag);
   // Revalidate all typed bindings before constructing any SDK devices.
   for (std::size_t i = 0; i < size; ++i) {
     const auto& b = program.hardware[i];
@@ -28,7 +29,7 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     switch (b.device) {
     case Device::digital_input: case Device::digital_output: case Device::led: break;
     case Device::three_wire_motor:
-      if (!percent(b.velocity_pct) || !valid_direction(b.direction)) return {IoError::invalid_configuration, i};
+      if (!percent(b.velocity_pct) || (b.direction_tag == no_tag && !valid_direction(b.direction))) return {IoError::invalid_configuration, i};
       break;
     case Device::servo:
       if (!percent(b.on_position_pct) || !percent(b.off_position_pct)) return {IoError::invalid_configuration, i};
@@ -36,20 +37,28 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     case Device::motor:
       if (!percent(b.velocity_pct) || !valid_stop(b.stop_mode) ||
           (b.mode != MotorMode::run && b.mode != MotorMode::position) ||
-          (b.mode == MotorMode::run && !valid_direction(b.direction)) ||
+          (b.mode == MotorMode::run && b.direction_tag == no_tag && !valid_direction(b.direction)) ||
+          (b.mode == MotorMode::position && (b.direction_tag != no_tag || b.stop_tag != no_tag)) ||
           (b.mode == MotorMode::position && !std::isfinite(b.target_position_deg))) return {IoError::invalid_configuration, i};
       break;
     default: return {IoError::invalid_configuration, i};
     }
     if (b.port == 0 || b.port > (b.device == Device::motor ? 21 : 8)) return {IoError::invalid_configuration, i};
-    bool& used = b.device == Device::motor ? smart[b.port - 1] : threewire[b.port - 1];
-    if (used) return {IoError::invalid_configuration, i};
-    used = true;
+    if (b.direction_tag != no_tag && (b.direction_tag >= size || b.direction_tag == i)) return {IoError::invalid_configuration, i};
+    if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i)) return {IoError::invalid_configuration, i};
+    // A port has one tag, or the two tags of a forward/reverse pair that name each other.
+    if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
+        !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};
+    auto& owner = b.device == Device::motor ? smart[b.port - 1] : threewire[b.port - 1];
+    if (owner != no_tag && owner != b.partner) return {IoError::invalid_configuration, i};
+    if (owner == no_tag) owner = static_cast<std::uint16_t>(i);
   }
   count_ = size;
   for (std::size_t i = 0; i < count_; ++i) {
     bindings_[i] = program.hardware[i];
     if (bindings_[i].device == Device::none) continue;
+    // A pair shares one device, attached once for the lower tag.
+    if (bindings_[i].partner < i) continue;
     // Include a partially attached device in cleanup if attach fails.
     attached_[i] = true;
     if (!driver_.attach(i, bindings_[i]) || !driver_.connected(i)) {
@@ -82,12 +91,26 @@ IoStatus VEXHardware::write(const Values& values) {
     case Device::digital_output: ok = driver_.digital(i, values[i]); break;
     case Device::led: ok = driver_.led(i, values[i]); break;
     case Device::three_wire_motor:
-      ok = values[i] ? driver_.run(i, b.direction, b.velocity_pct) : driver_.stop(i, StopMode::coast); break;
-    case Device::motor:
-      if (!values[i]) ok = driver_.stop(i, b.stop_mode);
-      else if (b.mode == MotorMode::run) ok = driver_.run(i, b.direction, b.velocity_pct);
+    case Device::motor: {
+      if (b.partner < i) break; // The pair's lower tag commands the shared device.
+      bool on = values[i];
+      auto direction = b.direction_tag == no_tag ? b.direction : values[b.direction_tag] ? Direction::reverse : Direction::forward;
+      auto velocity = b.velocity_pct;
+      if (b.partner != no_tag) {
+        // Exactly one tag of a pair ON runs the motor its way; both ON, like neither, stops it.
+        const auto& other = bindings_[b.partner];
+        if (values[b.partner]) {
+          if (on) on = false;
+          else { on = true; direction = other.direction; velocity = other.velocity_pct; }
+        }
+      }
+      const auto stop = b.device != Device::motor ? StopMode::coast :
+        b.stop_tag == no_tag ? b.stop_mode : values[b.stop_tag] ? StopMode::brake : StopMode::coast;
+      if (!on) ok = driver_.stop(i, stop);
+      else if (b.device == Device::three_wire_motor || b.mode == MotorMode::run) ok = driver_.run(i, direction, velocity);
       else if (!prior_[i]) ok = driver_.move(i, b.target_position_deg, b.velocity_pct, b.stop_mode);
       break;
+    }
     case Device::servo: ok = driver_.servo(i, values[i] ? b.on_position_pct : b.off_position_pct); break;
     default: break;
     }

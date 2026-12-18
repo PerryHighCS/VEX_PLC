@@ -3,14 +3,18 @@ export type Binding =
   | { device: 'digitalInput'; port: ThreeWirePort }
   | { device: 'digitalOutput'; port: ThreeWirePort }
   | { device: 'led'; port: ThreeWirePort }
-  | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: number; direction: Direction }
+  | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: number; direction: DirectionSetting }
   | { device: 'servo'; port: ThreeWirePort; onPositionPct: number; offPositionPct: number }
-  | { device: 'motor'; port: number; velocityPct: number; stopMode: StopMode } & (
-      { mode: 'run'; direction: Direction } | { mode: 'position'; targetPositionDeg: number }
+  | { device: 'motor'; port: number; velocityPct: number } & (
+      { mode: 'run'; direction: DirectionSetting; stopMode: StopSetting } | { mode: 'position'; targetPositionDeg: number; stopMode: StopMode }
     );
 
 export type Direction = 'forward' | 'reverse';
+/** A fixed direction, or a tag: reverse while it is ON, forward while it is OFF. */
+export type DirectionSetting = Direction | { tag: string };
 export type StopMode = 'coast' | 'brake' | 'hold';
+/** A fixed stop mode, or a tag: brake while it is ON, coast while it is OFF. Smart Motors in run mode only. */
+export type StopSetting = StopMode | { tag: string };
 
 export interface HardwareTag {
   name: string;
@@ -24,8 +28,12 @@ export interface AssignmentDraft {
   port: string;
   velocityPct: string;
   mode: 'run' | 'position';
-  direction: Direction;
-  stopMode: StopMode;
+  /** 'tag' takes the direction from directionTag. */
+  direction: Direction | 'tag';
+  directionTag: string;
+  /** 'tag' takes the stop mode from stopTag. */
+  stopMode: StopMode | 'tag';
+  stopTag: string;
   targetPositionDeg: string;
   onPositionPct: string;
   offPositionPct: string;

@@ -52,9 +52,10 @@ export const deviceNames: Record<AssignmentDraft['device'], string> = {
 export function hardwareErrors(project: Project) {
   const uses = tagUses(project);
   const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
-  const onLadder = validateAssignments(used, project.hardware);
+  const names = project.tags.map(tag => tag.name);
+  const onLadder = validateAssignments(used, project.hardware, names);
   return (tag: HardwareTag) =>
-    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware)).errors[tag.name];
+    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names)).errors[tag.name];
 }
 
 export function TagTable({ project, onChange }: {
@@ -90,7 +91,7 @@ export function TagTable({ project, onChange }: {
               {ready ? <><span aria-hidden="true">✓ </span><span className="visually-hidden">Set up, </span>{deviceNames[draft.device]}, port {draft.port}</> :
                 draft.port ? 'Needs attention' : 'Set up'}
             </>}>
-              <Assignment tag={physical} draft={draft} errors={errors}
+              <Assignment tag={physical} draft={draft} errors={errors} tagNames={project.tags.map(item => item.name)}
                 onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} />
             </SetupPopup> : <span className="note">No port needed</span>}</td>
             <td><input aria-label={`Comment for ${tag.name}`} value={tag.comment} maxLength={200}
@@ -104,7 +105,7 @@ export function TagTable({ project, onChange }: {
     </div>}
     <ConfirmDialog open={deleting !== null} title={`Delete tag ${deleting ?? ''}?`} confirm="Delete tag"
       onCancel={() => setDeleting(null)} onConfirm={() => { setDeleting(null); removeTag(deleting!); }}>
-      {deletingUses === 1 ? 'The ladder element that uses it' : `The ${deletingUses} ladder elements that use it`} will need a new tag.</ConfirmDialog>
+      {deletingUses === 1 ? 'The place that uses it' : `The ${deletingUses} places that use it`} will need a new tag.</ConfirmDialog>
     <NewTag project={project} onAdd={(name, role) => onChange(current => addTag(current, name, role))} />
   </>;
 }

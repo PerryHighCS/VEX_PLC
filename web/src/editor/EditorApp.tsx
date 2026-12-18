@@ -12,6 +12,7 @@ import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
 import CommitField from './CommitField';
+import ConfirmDialog from './ConfirmDialog';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
@@ -84,7 +85,7 @@ export default function EditorApp() {
   // Only tags on the ladder need a port, including while the ladder is unfinished.
   const uses = useMemo(() => tagUses(project), [project]);
   const mapped = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
-  const validation = validateAssignments(mapped, project.hardware);
+  const validation = validateAssignments(mapped, project.hardware, project.tags.map(tag => tag.name));
   const unready = mapped.filter(({ name }) => Object.keys(validation.errors[name]).length).map(({ name }) => name);
   const bound = compiled.ok && validation.ok ? bindHardware(compiled.program, validation.hardware) : null;
   // The diagram is stored beside the program, so both have to fit.
@@ -94,6 +95,12 @@ export default function EditorApp() {
     setError('');
     dispatch({ type: 'edit', change: edit, merge });
   };
+  /** Changes that are in no file would be lost by replacing the program, so ask first. */
+  const [discarding, setDiscarding] = useState<{ action: string; go: () => void } | null>(null);
+  function unlessUnsaved(action: string, go: () => void) {
+    if (unsaved) setDiscarding({ action, go });
+    else go();
+  }
   function replace(next: Project, what: string) {
     ++opening.current;
     change(() => ({ project: next, sel: next.rungs.length ? { rung: 0, trail: [] } : null }));
@@ -126,6 +133,12 @@ export default function EditorApp() {
   }
   const latestSave = useRef(saveFile);
   useLayoutEffect(() => { latestSave.current = saveFile; });
+  // The program now, so a file read or Brain download cannot replace edits made while it ran:
+  // the question about unsaved changes came before them.
+  const current = useRef({ text, unsaved });
+  useLayoutEffect(() => { current.current = { text, unsaved }; });
+  const editedSince = (start: string) => current.current.unsaved && current.current.text !== start;
+  const downloadFrom = useRef('');
   /** Save from the keyboard. Name fields apply when left, so leave the focused one first, as choosing Save from the menu does. */
   function saveFromKeyboard() {
     const field = document.activeElement;
@@ -154,6 +167,7 @@ export default function EditorApp() {
   async function openFile(file: File) {
     setError('');
     const request = ++opening.current;
+    const start = current.current.text;
     const binary = isV5Binary(file);
     if (!binary && file.size > projectLimits.bytes) { setError('The project exceeds the 1 MiB file limit.'); return; }
     let text: string | null;
@@ -171,6 +185,10 @@ export default function EditorApp() {
     }
     const opened = openProject(text);
     if (!opened.ok) { setError(`Could not open ${file.name}. ${opened.message}`); return; }
+    if (editedSince(start)) {
+      setError(`${file.name} was not opened, because the ladder changed while it was being read. Save your changes, or open it again to replace them.`);
+      return;
+    }
     replace(opened.project, `Opened ${file.name}.`);
     setSavedText(saveProject(opened.project));
   }
@@ -240,17 +258,17 @@ export default function EditorApp() {
           <div className="file-bar">
             <ProgramMenu groups={[
               { label: 'File', items: [
-                { label: 'New', icon: 'new', onSelect: () => replace(blankProject(), 'Started a new program.') },
-                { label: 'Open', icon: 'open', onSelect: () => fileInput.current!.click() },
-                { label: 'Load example', icon: 'example', onSelect: () => setExamplesOpen(true) },
+                { label: 'New', icon: 'new', onSelect: () => unlessUnsaved('Starting a new program', () => replace(blankProject(), 'Started a new program.')) },
+                { label: 'Open', icon: 'open', onSelect: () => unlessUnsaved('Opening a file', () => fileInput.current!.click()) },
+                { label: 'Load example', icon: 'example', onSelect: () => unlessUnsaved('Loading an example', () => setExamplesOpen(true)) },
                 { label: 'Save', icon: 'save', shortcut: saveShortcut, onSelect: saveFile },
               ] },
               { label: 'Brain', items: [
                 { label: 'Upload to Brain', icon: 'upload', blocked: uploadBlocked, onSelect: () => showBrain('upload') },
-                { label: 'Download from Brain', icon: 'download', onSelect: () => showBrain('download') },
+                { label: 'Download from Brain', icon: 'download', onSelect: () => unlessUnsaved('Downloading from the Brain', () => showBrain('download')) },
               ] },
               { label: 'VEX binary', items: [
-                { label: 'Import VEX binary', icon: 'import', onSelect: () => binaryInput.current!.click() },
+                { label: 'Import VEX binary', icon: 'import', onSelect: () => unlessUnsaved('Importing a VEX binary', () => binaryInput.current!.click()) },
                 { label: 'Export VEX binary', icon: 'export', blocked: uploadBlocked, onSelect: () => void exportBinary() },
               ] },
             ]} />
@@ -313,11 +331,17 @@ export default function EditorApp() {
     <ExamplesDialog open={examplesOpen} onClose={() => setExamplesOpen(false)}
       onLoad={(example, name) => { setExamplesOpen(false); replace(example, `Loaded the example ${name}.`); }} />
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
-      onReadStart={() => { downloading.current = ++opening.current; }}
+      onReadStart={() => { downloading.current = ++opening.current; downloadFrom.current = current.current.text; }}
       onRead={({ project: stored }, slot) => {
         if (downloading.current !== opening.current) {
           // Closing the panel does not stop the download, so say what became of it outside the panel too.
           const message = `The program from slot ${slot} was not opened, because you chose another one while it was downloading.`;
+          setNotice({ text: message });
+          return message;
+        }
+        if (editedSince(downloadFrom.current)) {
+          const message = `The program from slot ${slot} was not opened, because the ladder changed while it was downloading. ` +
+            'Save your changes, or download it again to replace them.';
           setNotice({ text: message });
           return message;
         }
@@ -329,6 +353,10 @@ export default function EditorApp() {
         setBrainOpen(false);
         return '';
       }} />
+    <ConfirmDialog open={discarding !== null} title="Discard unsaved changes?" confirm="Discard changes"
+      onCancel={() => setDiscarding(null)} onConfirm={() => { const { go } = discarding!; setDiscarding(null); go(); }}>
+      {discarding?.action} replaces {project.name === untitled ? 'this program' : project.name}, which has changes that are not in a file.
+      To keep them, cancel and use Save.</ConfirmDialog>
     <Toast notice={notice} onDone={dismiss} />
     <footer>Perry High CS · <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a></footer>
   </main>;

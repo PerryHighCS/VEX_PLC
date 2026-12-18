@@ -24,6 +24,12 @@ async function menu(page: Page, ...items: string[]) {
   await page.getByRole('button', { name: 'Program menu' }).click();
   for (const name of items) await page.getByRole('button', { name, exact: true }).click();
 }
+/** Choose a menu item that replaces changed work, and discard the changes when asked. */
+async function discardFor(page: Page, ...items: string[]) {
+  await menu(page, items[0]);
+  await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+  for (const name of items.slice(1)) await page.getByRole('button', { name, exact: true }).click();
+}
 const tagField = (page: Page) => page.getByRole('combobox', { name: 'Tag', exact: true });
 /** Enter takes the first choice: a matching tag, or else a new one of the element's usual type. */
 async function useTag(page: Page, name: string, newType?: string) {
@@ -238,8 +244,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(6);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(9);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
@@ -256,7 +262,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(3);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(4);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
@@ -680,7 +686,7 @@ test('switches between Ladder and Tags and marks the tab that needs fixing', asy
   await expect(page.locator('.tab-warning')).toHaveCount(0);
 
   // A newly opened program starts on its ladder.
-  await menu(page, 'New');
+  await discardFor(page, 'New');
   await expect(ladder).toBeVisible();
 });
 
@@ -982,7 +988,7 @@ test('lists what needs fixing when pointing at a tab warning', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(ladderList).toBeHidden();
 
-  await menu(page, 'Load example', 'Motor latch');
+  await discardFor(page, 'Load example', 'Motor latch');
   await icon('Tags').hover();
   const tagList = page.getByRole('list', { name: /^Tags: \d+ to set up$/ });
   await page.screenshot({ path: test.info().outputPath('tab-problems.png') });
@@ -1019,7 +1025,7 @@ test('asks before deleting a tag only when the ladder uses it', async ({ page })
   await page.getByLabel('Comment for Stop').hover();
   await page.screenshot({ path: test.info().outputPath('tag-hover.png') });
   await remove.click();
-  await expect(dialog).toContainText('The 2 ladder elements that use it will need a new tag.');
+  await expect(dialog).toContainText('The 2 places that use it will need a new tag.');
   await page.screenshot({ path: test.info().outputPath('delete-tag.png') });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(remove).toBeVisible();
@@ -1143,6 +1149,26 @@ for (const replaced of [false, true]) {
   });
 }
 
+test('keeps edits made while a Brain download runs', async ({ page }) => {
+  const release = await fakeBrain(page, JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
+    rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} }));
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
+  await page.getByRole('button', { name: 'Download program' }).click();
+  await expect(panel.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
+  // The download had nothing to replace when it started; these edits came later.
+  await panel.getByRole('button', { name: 'Close' }).click();
+  const name = page.getByLabel('Program name');
+  await name.fill('Conveyor'); await name.press('Enter');
+  await release();
+  await expect(page.locator('.toast')).toContainText('The program from slot 3 was not opened, because the ladder changed while it was downloading.');
+  await expect(name).toHaveValue('Conveyor');
+  await expect(elements(page)).toHaveCount(4);
+});
+
 test('points to the other port when the Brain does not answer', async ({ page }) => {
   await fakeBrain(page, '{}', true);
   await page.goto('./');
@@ -1217,4 +1243,134 @@ test('prints the name, ladder, and tags from either tab', async ({ page }) => {
   await expect(rows.nth(1)).toContainText('Not set up');
   await expect(rows.nth(2)).toContainText('Smart motor, port 3: run forward at 50%, brake when OFF');
   await expect(rows.nth(3)).toContainText('None needed');
+});
+
+test('sets a motor direction from a tag, and pairs two motor tags on one port', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor direction');
+  await setUp(page, 'Run', 'A');
+  await setUp(page, 'Reverse', 'B');
+  const motor = page.getByRole('button', { name: /^Motor: / });
+  await motor.click();
+  await expect(page.getByRole('dialog', { name: 'Set up Motor' }).getByLabel('Motor direction', { exact: true })).toHaveValue('tag');
+  const source = page.getByLabel('Motor direction tag', { exact: true });
+  await expect(source).toHaveValue('Backward');
+  await expect(page.getByText('Reverse while this tag is ON.')).toBeVisible();
+  await expect(source.locator('option')).toHaveText(['Choose a tag', 'Run', 'Reverse', 'Backward']);
+  await source.selectOption('');
+  await expect(page.getByText('Choose the tag that sets the direction.')).toBeVisible();
+  await expect(source).toHaveAttribute('aria-invalid', 'true');
+  await source.selectOption('Backward');
+  await page.getByLabel('Motor port', { exact: true }).selectOption('1');
+  await expect(motor).toContainText('✓');
+  await page.keyboard.press('Escape');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).hardware.Motor).toMatchObject({ device: 'motor', port: 1, direction: { tag: 'Backward' } });
+  expect(runNative(program, [{ Run: true }, { Run: true, Reverse: true }]).map(scan => [scan.Motor, scan.Backward]))
+    .toEqual([[true, false], [true, true]]);
+
+  await menu(page, 'Load example', 'Forward and reverse pair');
+  await setUp(page, 'Forward', 'A');
+  await setUp(page, 'Back', 'B');
+  // The motor form is long enough to cover its button, so Escape closes it.
+  for (const name of ['Ahead', 'Astern']) {
+    await page.getByRole('button', { name: new RegExp(`^${name}: `) }).click();
+    await page.getByLabel(`${name} port`, { exact: true }).selectOption('4');
+    if (name === 'Ahead') await page.keyboard.press('Escape');
+  }
+  const astern = page.getByRole('button', { name: /^Astern: / });
+  await expect(astern).toContainText('✓');
+  await page.getByLabel('Astern direction', { exact: true }).selectOption('forward');
+  await expect(page.getByText(/Port is also assigned to Ahead\..*Make one forward/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Ahead: / })).toContainText('Needs attention');
+  await page.getByLabel('Astern direction', { exact: true }).selectOption('reverse');
+  await expect(astern).toContainText('✓');
+  await page.keyboard.press('Escape');
+  const pair = JSON.parse((await downloadBinary(page)).program).hardware;
+  expect([pair.Ahead, pair.Astern]).toMatchObject([{ port: 4, direction: 'forward' }, { port: 4, direction: 'reverse' }]);
+
+  // A Smart Motor's stop mode may come from a tag too, but only in run mode.
+  await menu(page, 'Load example', 'Brake or coast');
+  await setUp(page, 'Run', 'A');
+  await setUp(page, 'Brake', 'B');
+  await page.getByRole('button', { name: /^Motor: / }).click();
+  const setup = page.getByRole('dialog', { name: 'Set up Motor' });
+  await expect(setup.getByLabel('Motor stop mode', { exact: true })).toHaveValue('tag');
+  await expect(setup.getByLabel('Motor stop tag', { exact: true })).toHaveValue('Braking');
+  await expect(setup.getByText('Brakes while this tag is ON, and coasts while it is OFF.')).toBeVisible();
+  await setup.getByLabel('Motor action', { exact: true }).selectOption('position');
+  await expect(setup.getByText('A motor moving to a position needs a fixed stop mode.')).toBeVisible();
+  // The stop tag list is gone, so the stop mode select carries the error.
+  await expect(setup.getByLabel('Motor stop mode', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await expect(setup.getByLabel('Motor stop mode', { exact: true }))
+    .toHaveAccessibleDescription('A motor moving to a position needs a fixed stop mode.');
+  await setup.getByLabel('Motor action', { exact: true }).selectOption('run');
+  await setup.getByLabel('Motor port', { exact: true }).selectOption('2');
+  await expect(page.getByRole('button', { name: /^Motor: / })).toContainText('✓');
+  await page.keyboard.press('Escape');
+  const braking = JSON.parse((await downloadBinary(page)).program).hardware.Motor;
+  expect(braking).toMatchObject({ device: 'motor', port: 2, mode: 'run', stopMode: { tag: 'Braking' } });
+});
+
+test('asks before replacing changes that are not in a file', async ({ page }) => {
+  await page.goto('./');
+  const ask = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  // The untouched example is nobody's work.
+  await menu(page, 'Load example', 'Motor latch');
+  await menu(page, 'New');
+  await expect(ask).toBeHidden();
+  await expect(elements(page)).toHaveCount(0);
+
+  await menu(page, 'Load example', 'Motor latch');
+  await page.getByLabel('Program name').fill('Conveyor');
+  await page.getByLabel('Program name').press('Enter');
+  for (const [item, action] of [['New', 'Starting a new program'], ['Open', 'Opening a file'], ['Load example', 'Loading an example'],
+    ['Import VEX binary', 'Importing a VEX binary'], ['Download from Brain', 'Downloading from the Brain']]) {
+    await menu(page, item);
+    await expect(ask).toContainText(`${action} replaces Conveyor, which has changes that are not in a file.`);
+    await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeHidden();
+  }
+  await expect(page.getByLabel('Program name')).toHaveValue('Conveyor');
+  await expect(elements(page)).toHaveCount(4);
+
+  // Discarding goes on with the choice: the file chooser here.
+  const chooser = page.waitForEvent('filechooser');
+  await menu(page, 'Open');
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await (await chooser).setFiles([]);
+  await menu(page, 'Load example');
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await page.getByRole('dialog', { name: 'Examples' }).getByRole('button', { name: /^Edge test/ }).click();
+  await expect(page.getByLabel('Program name')).toHaveValue('Edge test');
+
+  // Nothing to lose once saved.
+  await page.getByLabel('Program name').fill('Saved');
+  await page.getByLabel('Program name').press('Enter');
+  await downloaded(page, 'Save');
+  await menu(page, 'New');
+  await expect(ask).toBeHidden();
+  await expect(elements(page)).toHaveCount(0);
+});
+
+test('keeps edits made while a file is being read', async ({ page }) => {
+  // Hold every file read until the test releases it.
+  await page.addInitScript(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function (this: Blob) {
+      return new Promise(resolve => Object.assign(window, { releaseRead: () => resolve(read.call(this)) }));
+    };
+  });
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  const saved = await downloaded(page, 'Save');
+  await menu(page, 'Load example', 'Edge test');
+  await page.getByLabel('Open a ladder project').setInputFiles(saved);
+  await expect.poll(() => page.evaluate(() => 'releaseRead' in window)).toBe(true);
+  const name = page.getByLabel('Program name');
+  await name.fill('Conveyor'); await name.press('Enter');
+  await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+  await expect(page.getByRole('alert')).toContainText('was not opened, because the ladder changed while it was being read.');
+  await expect(name).toHaveValue('Conveyor');
 });

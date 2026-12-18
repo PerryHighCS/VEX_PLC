@@ -1,4 +1,4 @@
-import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setRungComment, updateTag, type Edit } from './edit';
+import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setHardware, setRungComment, updateTag, type Edit } from './edit';
 import type { Project } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -141,12 +141,69 @@ export function edgeExample(): Project {
   return setRungComment(edit.project, 1, 'Releasing Button resets Light.');
 }
 
+/** A button runs the motor, and a second button held down runs it in reverse. */
+export function directionExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Motor direction' };
+  for (const [name, role, comment] of [
+    ['Run', 'input', 'Hold to run the motor'],
+    ['Reverse', 'input', 'Hold to reverse the motor'],
+    ['Motor', 'output', 'Runs while Run is held. Its setup takes the direction from Backward.'],
+    ['Backward', 'internal', 'Sets the direction of Motor: reverse while ON'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor', direction: 'tag', directionTag: 'Backward' });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Run');
+  project = setRungComment(insertCoil(edit.project, edit.sel, 'Motor').project, 0, 'Run turns Motor on.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  edit = insertContact(project, { rung: 1, trail: [] }, 'no', 'Reverse');
+  return setRungComment(insertCoil(edit.project, edit.sel, 'Backward').project, 1,
+    'Reverse turns Backward on. The Motor setup reads Backward, running in reverse while it is ON.');
+}
+
+/** A button runs the motor, and holding a second button when it stops makes it brake instead of coast. */
+export function brakeExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Brake or coast' };
+  for (const [name, role, comment] of [
+    ['Run', 'input', 'Hold to run the motor'],
+    ['Brake', 'input', 'Hold to brake when Run is released'],
+    ['Motor', 'output', 'Runs while Run is held. Its setup takes the stop mode from Braking.'],
+    ['Braking', 'internal', 'Sets how Motor stops: brake while ON, coast while OFF'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor', velocityPct: '100', stopMode: 'tag', stopTag: 'Braking' });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Run');
+  project = setRungComment(insertCoil(edit.project, edit.sel, 'Motor').project, 0, 'Run turns Motor on.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  edit = insertContact(project, { rung: 1, trail: [] }, 'no', 'Brake');
+  return setRungComment(insertCoil(edit.project, edit.sel, 'Braking').project, 1,
+    'Brake turns Braking on. The Motor setup reads Braking: release Run with Brake held and the motor brakes; without it, it coasts.');
+}
+
+/** Two motor tags share one port, one forward and one reverse. Both on stops the motor. */
+export function motorPairExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Forward and reverse pair' };
+  for (const [name, role, comment] of [
+    ['Forward', 'input', 'Hold to run forward'],
+    ['Back', 'input', 'Hold to run in reverse'],
+    ['Ahead', 'output', 'The motor forward. Give it the same port as Astern.'],
+    ['Astern', 'output', 'The same motor in reverse'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  project = setHardware(project, 'Ahead', { ...project.hardware.Ahead, device: 'motor', direction: 'forward' });
+  project = setHardware(project, 'Astern', { ...project.hardware.Astern, device: 'motor', direction: 'reverse' });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Forward');
+  project = setRungComment(insertCoil(edit.project, edit.sel, 'Ahead').project, 0, 'Forward runs the motor forward.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  edit = insertContact(project, { rung: 1, trail: [] }, 'no', 'Back');
+  return setRungComment(insertCoil(edit.project, edit.sel, 'Astern').project, 1,
+    'Back runs the same motor in reverse. When both are on, the motor stops.');
+}
+
 /** Every example, grouped as the Examples dialog lists them. */
 export interface ExampleInfo {
   name: string;
   summary: string;
   /** The device its output tags are meant for. Every input is a button. */
   output: 'motor' | 'led';
+  /** How many output devices, when output tags share one. */
+  outputs?: number;
   build: () => Project;
 }
 export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
@@ -158,6 +215,11 @@ export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Set and reset latch', summary: 'The motor latch built from set and reset coils.', output: 'motor', build: setResetExample },
     { name: 'Push on, push off', summary: 'A rising edge lets one button switch a light on and off.', output: 'led', build: toggleExample },
   ] },
+  { title: 'Motors', examples: [
+    { name: 'Motor direction', summary: 'A second button reverses the motor, set up as its direction tag.', output: 'motor', build: directionExample },
+    { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', output: 'motor', build: brakeExample },
+    { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', output: 'motor', outputs: 1, build: motorPairExample },
+  ] },
   { title: 'Hardware checks', examples: [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', output: 'led', build: rungOrderExample },
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', output: 'led', build: edgeExample },
@@ -168,6 +230,6 @@ export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
 export function neededHardware(example: ExampleInfo): { device: 'button' | 'motor' | 'led'; count: number }[] {
   const { tags } = example.build();
   const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role).length;
-  return [{ device: 'button' as const, count: count('input') }, { device: example.output, count: count('output') }]
+  return [{ device: 'button' as const, count: count('input') }, { device: example.output, count: example.outputs ?? count('output') }]
     .filter(need => need.count > 0);
 }

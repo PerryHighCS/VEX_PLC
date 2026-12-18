@@ -92,10 +92,16 @@ Boolean values stay independent of device commands. `digitalInput` follows the S
 | --- | --- | --- |
 | `digitalOutput` | A–H | ON drives high. OFF and faults drive low |
 | `led` | A–H | ON lights a VEX 3-wire LED. OFF and faults turn it off |
-| `threeWireMotor` | A–H, `velocityPct` 0–100, `direction` forward/reverse | ON runs an MC29-connected motor. OFF stops |
+| `threeWireMotor` | A–H, `velocityPct` 0–100, `direction` | ON runs an MC29-connected motor. OFF stops |
 | `servo` | A–H, `onPositionPct` and `offPositionPct`, each 0–100 | Moves to the position for the tag's value |
-| `motor`, mode `run` | 1–21, `velocityPct` 0–100, `direction`, `stopMode` coast/brake/hold | ON runs. OFF stops using the stop mode |
+| `motor`, mode `run` | 1–21, `velocityPct` 0–100, `direction`, `stopMode` coast/brake/hold or a tag | ON runs. OFF stops using the stop mode |
 | `motor`, mode `position` | 1–21, `velocityPct` 0–100, finite `targetPositionDeg`, `stopMode` | Turning ON starts one absolute move, without waiting. OFF stops |
+
+`direction` is `"forward"`, `"reverse"`, or `{ "tag": "Name" }`. With a tag, the motor runs in reverse while that tag is ON and forward while it is OFF; the motor's own tag still decides whether it runs. The direction tag must be declared and must not be the motor's own tag. It may have any role. The compiler declares it whenever the motor's tag is declared, and an output or internal tag used this way needs a coil. Position mode has no direction.
+
+A Smart Motor in run mode may also take `stopMode` from a tag: `{ "tag": "Name" }` brakes while that tag is ON and coasts while it is OFF, under the same rules as a direction tag. Position mode needs a fixed stop mode, because it also sets what happens at the target.
+
+Two motor tags may share one port as a forward/reverse pair: both `threeWireMotor`, or both Smart Motors in run mode with the same `stopMode` (the same fixed mode, or the same tag), with fixed directions, one `"forward"` and one `"reverse"`. Speeds may differ. The adapter creates one motor for the port. Exactly one tag ON runs it in that tag's direction at that tag's speed; both ON or both OFF stop it, using the stop mode for Smart Motors. Any other shared port, or a third tag on it, is rejected.
 
 The controller and adapter keep their own record of the last commands, separate from tag values. A target move is not reissued every scan: a finished move stays finished while the tag is ON, and turning the tag on again restarts it. Negative targets are valid. The position where the motor was at startup is zero; this is not a physical homing operation. The move does not block the scan loop. The stop mode also sets what the motor does when it reaches the target.
 
@@ -109,11 +115,11 @@ References: [Smart Motor movement and stop modes](https://api.vex.com/v5/home/cp
 
 Limits: 256 tags, 256 networks, 8,192 total instructions, and stack depth 128. Program and tag names are at most 128 UTF-8 bytes of valid Unicode text (no unpaired surrogates). Names cannot be blank, and tag names cannot have surrounding whitespace. Pretty-printed programs, including hardware, are limited to 1 MiB. The loader checks the 1 MiB bound before parsing. Resource values must be checked against VEX hardware before release.
 
-The loader requires every envelope field listed above. It rejects unknown fields in every object, duplicate decoded JSON keys, invalid UTF-8, trailing data, unsupported versions and opcodes, and mismatched instruction tuples and source arrays. Values are not converted from strings or Booleans into numbers. Integral JSON numbers are accepted for integer fields. Every physical tag needs exactly one compatible binding; internal tags cannot have one. Settings that don't apply to the chosen device or mode are rejected. Tag declaration order sets the resolved indices.
+The loader requires every envelope field listed above. It rejects unknown fields in every object, duplicate decoded JSON keys, invalid UTF-8, trailing data, unsupported versions and opcodes, and mismatched instruction tuples and source arrays. Values are not converted from strings or Booleans into numbers. Integral JSON numbers are accepted for integer fields. Every physical tag needs exactly one compatible binding; internal tags cannot have one. Each port has one binding, except a forward/reverse motor pair, described above. Settings that don't apply to the chosen device or mode are rejected. Tag declaration order sets the resolved indices.
 
 Parser bounds are nesting depth 16, 65,536 tokens (including object keys), 256 members per object, 8,192 elements per array, and 128 UTF-8 bytes per decoded string or key, with 1 MiB of decoded strings in all. They bound document construction in addition to the file and program limits; they are not a measured peak-memory guarantee. The parser is vendored nlohmann/json v3.12.0, documented in [third-party provenance](../runtime/third_party/README.md).
 
-The Brain binary carries the list of opcodes its loader accepts (`plc::opcode_marker`, text starting `VEXPLC_OPCODES`). Before exporting or uploading, the editor checks that the Brain application file it fetched lists every opcode the program uses, and otherwise asks for a page reload, so a cached or older file cannot replace a slot with a program that fails at start.
+The Brain binary carries the list of opcodes its loader accepts (`plc::opcode_marker`, text starting `VEXPLC_OPCODES`). Before exporting or uploading, the editor checks that the Brain application file it fetched lists every opcode the program uses, and otherwise asks for a page reload, so a cached or older file cannot replace a slot with a program that fails at start. Hardware settings added later are listed the same way (`plc::feature_marker`, text starting `VEXPLC_FEATURES`): `DIRECTION_TAG` for a direction from a tag, `MOTOR_PAIR` for two tags sharing a port, and `STOP_TAG` for a stop mode from a tag.
 
 The native core separately validates resolved roles, indices, opcodes, constants, writers, edge numbering, stack shape, and limits. `load_program` clears its output on failure. `load_program_into` unloads first, so a failed replacement leaves no program to run, every value false, and the scan history cleared. The controller remains responsible for stopping devices.
 

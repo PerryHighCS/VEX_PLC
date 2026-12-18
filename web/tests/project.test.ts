@@ -17,6 +17,31 @@ const changed = (edit: (data: any) => void) => {
 };
 
 describe('project files', () => {
+  it('leaves out setting tags that are not set, so older editors can open the file', () => {
+    const plain = JSON.parse(saveProject(latchProject()));
+    expect(Object.keys(plain.hardware.Q0)).not.toContain('directionTag');
+    expect(Object.keys(plain.hardware.Q0)).not.toContain('stopTag');
+    const source = latchProject();
+    const tagged = { ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, direction: 'tag' as const, directionTag: 'I1' } } };
+    expect(JSON.parse(saveProject(tagged)).hardware.Q0).toMatchObject({ directionTag: 'I1' });
+    expect(JSON.parse(saveProject(tagged)).hardware.Q0).not.toHaveProperty('stopTag');
+    expect(openProject(saveProject(tagged))).toEqual({ ok: true, project: tagged });
+  });
+  it('reads motor direction tags, and projects saved before them', () => {
+    const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
+    const read = openProject(JSON.stringify(tagged));
+    expect(read.ok && read.project.hardware.Q0).toMatchObject({ direction: 'tag', directionTag: 'I1' });
+    const older = openProject(JSON.stringify(changed(d => { delete d.hardware.Q0.directionTag; })));
+    expect(older.ok && older.project.hardware.Q0.directionTag).toBe('');
+    const stopped = openProject(JSON.stringify(changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, stopMode: 'tag', stopTag: 'I0' }; })));
+    expect(stopped.ok && stopped.project.hardware.Q0).toMatchObject({ stopMode: 'tag', stopTag: 'I0' });
+    const beforeStop = openProject(JSON.stringify(changed(d => { delete d.hardware.Q0.stopTag; })));
+    expect(beforeStop.ok && beforeStop.project.hardware.Q0.stopTag).toBe('');
+    expect(rejected(changed(d => { d.hardware.Q0.stopTag = 'x'.repeat(129); }))).toContain('stopTag');
+    expect(rejected(changed(d => { d.hardware.Q0.directionTag = 7; }))).toContain('directionTag');
+    expect(rejected(changed(d => { d.hardware.Q0.directionTag = 'x'.repeat(129); }))).toContain('directionTag');
+    expect(rejected(changed(d => { d.hardware.Q0.direction = 'sideways'; }))).toContain('direction');
+  });
   it('reads UTF-8 and refuses bytes that are not', () => {
     expect(decodeUtf8(new TextEncoder().encode('Démarrage 🚀'), 'f.json')).toBe('Démarrage 🚀');
     for (const bad of [[0xff], [0xc3], [0xed, 0xa0, 0x80]]) {

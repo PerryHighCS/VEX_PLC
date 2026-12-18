@@ -58,3 +58,19 @@ test('refuses a program the Brain application file cannot run', () => {
   expect(() => checkTemplateSupports(older, uses('READ', 'RISE', 'SET'))).toThrow('cannot run RISE, SET. Reload the page');
   expect(() => checkTemplateSupports(new ArrayBuffer(64), uses('READ'))).toThrow('older than the editor');
 });
+
+test('refuses motor settings the Brain application file cannot run', () => {
+  const motors = (...bindings: object[]) => JSON.stringify({ networks: [], hardware: Object.fromEntries(bindings.map((b, i) => [`Q${i}`, b])) });
+  const forward = { device: 'motor', port: 1, mode: 'run', direction: 'forward' };
+  const reverse = { ...forward, direction: 'reverse' };
+  const fromTag = { ...forward, direction: { tag: 'Dir' } };
+  for (const json of [motors(forward), motors(fromTag), motors(forward, reverse)]) expect(() => checkTemplateSupports(template, json)).not.toThrow();
+  const older = new TextEncoder().encode('\0VEXPLC_OPCODES READ;\0').buffer;
+  expect(() => checkTemplateSupports(older, motors(forward, { ...reverse, port: 2 }))).not.toThrow();
+  expect(() => checkTemplateSupports(older, motors(fromTag))).toThrow('cannot run DIRECTION_TAG');
+  expect(() => checkTemplateSupports(older, motors(forward, reverse))).toThrow('cannot run MOTOR_PAIR');
+  expect(() => checkTemplateSupports(template, motors({ ...forward, stopMode: { tag: 'Brake' } }))).not.toThrow();
+  expect(() => checkTemplateSupports(older, motors({ ...forward, stopMode: { tag: 'Brake' } }))).toThrow('cannot run STOP_TAG');
+  // A Smart Port and a 3-wire port with the same name are different ports.
+  expect(() => checkTemplateSupports(older, motors({ device: 'led', port: 'A' }, { device: 'button', port: 'A' }))).toThrow('MOTOR_PAIR');
+});

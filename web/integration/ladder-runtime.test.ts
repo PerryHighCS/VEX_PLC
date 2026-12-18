@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { edgeExample, faultExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, motorPairExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -153,4 +153,47 @@ it('runs the set, reset, and edge examples as their comments say', () => {
     .toEqual([false, false, true, true, true, false, false, false, false]);
   expect(run(edgeExample(), presses.map(Button => ({ Button }))).map(scan => scan.Light))
     .toEqual([false, false, true, true, false, true, true, true, false]);
+});
+
+/** Compile an example with its preset motor setup, give each tag the named port, and run it in the C++ runtime. */
+function runWith(source: Project, ports: Record<string, string>, scans: Record<string, boolean>[]) {
+  const compiled = compileProject(source);
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map(d => d.message).join(' '));
+  const assignments = Object.fromEntries(Object.entries(source.hardware).map(([name, draft]) =>
+    [name, { ...draft, device: draft.device || 'button', port: ports[name] } as AssignmentDraft]));
+  const bindings = validateAssignments(compiled.hardwareTags, assignments, source.tags.map(tag => tag.name));
+  if (!bindings.ok) throw new Error(JSON.stringify(bindings.errors));
+  const bound = bindHardware(compiled.program, bindings.hardware);
+  if (!bound.ok) throw new Error(bound.message);
+  return { hardware: bound.program.hardware, scans: runNative(`${JSON.stringify(bound.program, null, 2)}\n`, scans) };
+}
+
+it('loads a motor that takes its direction from a tag', () => {
+  const scans: Record<string, boolean>[] = [{ Run: true }, { Run: true, Reverse: true }, { Reverse: true }];
+  const result = runWith(directionExample(), { Run: 'A', Reverse: 'B', Motor: '1' }, scans);
+  expect(result.hardware.Motor).toEqual({ device: 'motor', port: 1, velocityPct: 50, stopMode: 'coast', mode: 'run', direction: { tag: 'Backward' } });
+  expect(result.scans.map(scan => [scan.Motor, scan.Backward])).toEqual([[true, false], [true, true], [false, true]]);
+});
+
+it('loads a forward and reverse motor pair on one port', () => {
+  const scans: Record<string, boolean>[] = [{ Forward: true }, { Forward: true, Back: true }, { Back: true }];
+  const result = runWith(motorPairExample(), { Forward: 'A', Back: 'B', Ahead: '4', Astern: '4' }, scans);
+  expect([result.hardware.Ahead, result.hardware.Astern]).toMatchObject([{ port: 4, direction: 'forward' }, { port: 4, direction: 'reverse' }]);
+  // Both tags are ON together; the Brain stops the motor then.
+  expect(result.scans.map(scan => [scan.Ahead, scan.Astern])).toEqual([[true, false], [true, true], [false, true]]);
+});
+
+it('loads a forward and reverse pair of MC29 motors', () => {
+  const pair = motorPairExample();
+  const mc29 = { ...pair, hardware: Object.fromEntries(Object.entries(pair.hardware).map(([name, draft]) =>
+    [name, draft.device === 'motor' ? { ...draft, device: 'threeWireMotor' as const } : draft])) };
+  expect(runWith(mc29, { Forward: 'A', Back: 'B', Ahead: 'H', Astern: 'H' }, [{ Back: true }]).scans).toEqual([
+    { Forward: false, Back: true, Ahead: false, Astern: true }]);
+});
+
+it('loads a Smart Motor that takes its stop mode from a tag', () => {
+  const scans: Record<string, boolean>[] = [{ Run: true }, { Brake: true }, {}];
+  const result = runWith(brakeExample(), { Run: 'A', Brake: 'B', Motor: '2' }, scans);
+  expect(result.hardware.Motor).toEqual({ device: 'motor', port: 2, velocityPct: 100, mode: 'run', direction: 'forward', stopMode: { tag: 'Braking' } });
+  expect(result.scans.map(scan => [scan.Motor, scan.Braking])).toEqual([[true, false], [false, true], [false, false]]);
 });

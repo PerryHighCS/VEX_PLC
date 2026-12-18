@@ -26,7 +26,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
   - **Edge test**: the light is on from press to release. With the button held while the program starts, it stays off until the next press. The first try failed, because the first scan ran before the Brain had sampled the new 3-wire input; the controller now waits 100 ms before the first scan, and the rebuilt binary works.
   - **Set and reset latch**: Start and Stop work, and both together stop the motor.
   - **Push on, push off**: each press switches the light once, however long it is held.
-- [ ] One rung driving two outputs changes both together.
+- [x] One rung driving two outputs changes both together: a Smart Motor and an LED on parallel coils (reported by the user, 2026-12-18).
 - [ ] Button polarity, and what an unplugged button reads, match the wiring.
 
 ## Devices
@@ -37,6 +37,11 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] Smart Motor run mode: direction, speed, and the coast, brake, and hold stop modes.
 - [ ] Smart Motor position mode: one move on each rising ON, finished while held ON, cancelled by OFF, and restarted by another rising ON. Check negative targets, the startup zero position, the stop mode at the target, and that scans stay responsive during a move.
 - [ ] MC29 motor: forward, reverse, zero speed, and OFF.
+- [x] With a Smart Motor, the **Motor direction**, **Brake or coast**, and **Forward and reverse pair** examples work, and holding both pair buttons stops the motor (reported by the user, 2026-12-18; the finer points below not recorded separately):
+  - **Motor direction**: Run runs it forward, Run with Reverse held runs it in reverse, and pressing or releasing Reverse while running switches direction at once. Reverse alone does not move it.
+  - **Brake or coast**: releasing Run lets the motor coast, and releasing Run with Brake held stops it noticeably sooner. Pressing Brake while the motor runs does not change it.
+  - **Forward and reverse pair** (both tags on one port): Forward runs it forward and Back in reverse, at each tag's own speed. Both held stops it, using the stop mode, and releasing one runs it the other way.
+- [ ] Repeat **Motor direction** and **Forward and reverse pair** with an MC29 motor.
 - [ ] Servo: rounding to whole percent, the brief centering at the first command, the ON and OFF positions, and no movement at startup. Decide whether the mechanism is acceptable without holding torque.
 
 ## Startup, stopping, and faults
@@ -45,6 +50,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [x] The LED turns off when the program is stopped (reported by the user, 2026-12-17; how it was stopped not recorded).
 - [ ] Stop the program from the Brain with a Smart Motor, MC29 motor, servo, LED, and digital output all ON. VEXos ends the program without running the controller's shutdown, so record what each device does.
 - [ ] Stop with a latched output: with **Set and reset latch** holding a Smart Motor on, stop the program from the Brain; the motor stops. Run it again: the motor stays off until Start.
+- [ ] Fault while a **Forward and reverse pair** motor runs: unplug it with Forward held. The program stops with a fault and the motor does not move after it is reconnected.
 - [ ] Fault with a latched output: with **Set and reset latch** holding a Smart Motor (port 1) on, unplug the motor. The program stops with a fault and the motor does not move again. Reconnect it and restart: Motor stays off until Start. Record the screen message.
 - [ ] Unplug a Smart Motor during a scan with other outputs ON: every output gets its shutdown command (motors coast, LEDs off, digital outputs low, servos released) and the program stays stopped.
 - [ ] A program whose Smart Motor is missing at start never moves anything and the screen says which tag and port.

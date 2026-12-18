@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAssignments, validateAssignments } from '../src/hardware/assignments';
+import { createAssignments, settingSources, validateAssignments } from '../src/hardware/assignments';
 import type { HardwareTag } from '../src/hardware/types';
 
 const tags: HardwareTag[] = [{ name: 'I0', role: 'input' }, { name: 'I1', role: 'input' }, { name: 'Q0', role: 'output' }];
@@ -119,5 +119,58 @@ describe('hardware assignments', () => {
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.hardware.Q0).toEqual({ device: 'motor', port: 1, velocityPct: 50,
       mode: 'run', direction: 'reverse', stopMode: 'brake' });
+  });
+});
+
+describe('motor directions', () => {
+  const four: HardwareTag[] = [...tags, { name: 'Q1', role: 'output' }];
+  const motor = (extra: object) => ({ ...assigned().Q0, ...extra });
+  it('takes a direction from another tag, and only from one that exists', () => {
+    const run = (directionTag: string, names?: string[]) =>
+      validateAssignments(tags, { ...assigned(), Q0: motor({ direction: 'tag', directionTag }) }, names);
+    expect(run('I1')).toMatchObject({ ok: true, hardware: { Q0: { mode: 'run', direction: { tag: 'I1' } } } });
+    expect(run('M0', ['I0', 'I1', 'Q0', 'M0'])).toMatchObject({ ok: true, hardware: { Q0: { direction: { tag: 'M0' } } } });
+    expect(run('').errors.Q0.direction).toContain('Choose the tag');
+    expect(run('Q0').errors.Q0.direction).toContain('cannot set its own direction');
+    expect(run('Gone').errors.Q0.direction).toContain('Gone does not exist');
+    expect(validateAssignments(tags, { ...assigned(), Q0: { ...motor({ direction: 'tag', directionTag: 'I1' }), device: 'threeWireMotor', port: 'C' } }))
+      .toMatchObject({ ok: true, hardware: { Q0: { device: 'threeWireMotor', direction: { tag: 'I1' } } } });
+    // A motor moving to a position has no direction, so the setting is not checked.
+    expect(validateAssignments(tags, { ...assigned(), Q0: motor({ mode: 'position', targetPositionDeg: '90', direction: 'tag', directionTag: '' }) }).ok).toBe(true);
+  });
+  it('lets a forward and a reverse motor share a port', () => {
+    const pair = (q0: object, q1: object) => validateAssignments(four, { ...assigned(), Q0: motor(q0), Q1: motor({ ...q0, direction: 'reverse', ...q1 }) });
+    expect(pair({}, {})).toMatchObject({ ok: true, hardware: { Q0: { port: 1, direction: 'forward' }, Q1: { port: 1, direction: 'reverse' } } });
+    const mc29 = { device: 'threeWireMotor', port: 'C' };
+    expect(pair(mc29, {}).ok).toBe(true);
+    expect(pair({}, { direction: 'forward' }).errors.Q1.port).toContain('Make one forward');
+    expect(pair({}, { stopMode: 'brake' }).errors.Q0.port).toContain('"When OFF"');
+    expect(pair({ direction: 'tag', directionTag: 'I0' }, {}).errors.Q1.port).toContain('not directions from a tag');
+    expect(pair({}, { mode: 'position', targetPositionDeg: '0' }).errors.Q0.port).toContain('both run');
+    expect(pair(mc29, { device: 'servo' }).errors.Q0.port).toContain('Port is also assigned to Q1');
+    const three = validateAssignments([...four, { name: 'Q2', role: 'output' }],
+      { ...assigned(), Q0: motor({}), Q1: motor({ direction: 'reverse' }), Q2: motor({ direction: 'reverse' }) });
+    expect(three.errors.Q2.port).toContain('Only two motors');
+  });
+  it('takes a Smart Motor stop mode from another tag, in run mode only', () => {
+    const run = (stop: object) => validateAssignments(tags, { ...assigned(), Q0: motor({ stopMode: 'tag', ...stop }) });
+    expect(run({ stopTag: 'I1' })).toMatchObject({ ok: true, hardware: { Q0: { mode: 'run', stopMode: { tag: 'I1' } } } });
+    expect(run({ stopTag: '' }).errors.Q0.stopMode).toContain('Choose the tag that sets the stop mode');
+    expect(run({ stopTag: 'Q0' }).errors.Q0.stopMode).toContain('cannot set its own stop mode');
+    expect(run({ stopTag: 'I1', mode: 'position', targetPositionDeg: '90' }).errors.Q0.stopMode).toContain('needs a fixed stop mode');
+    // An MC29 has no stop mode, so the setting is not checked.
+    expect(validateAssignments(tags, { ...assigned(), Q0: motor({ device: 'threeWireMotor', port: 'C', stopMode: 'tag', stopTag: '' }) }).ok).toBe(true);
+    const pair = (q1: object) => validateAssignments(four, { ...assigned(), Q0: motor({ stopMode: 'tag', stopTag: 'I0' }),
+      Q1: motor({ direction: 'reverse', stopMode: 'tag', stopTag: 'I0', ...q1 }) });
+    expect(pair({}).ok).toBe(true);
+    expect(pair({ stopTag: 'I1' }).errors.Q0.port).toContain('"When OFF"');
+    expect(pair({ stopMode: 'brake' }).errors.Q0.port).toContain('"When OFF"');
+  });
+  it('lists the tags that set the direction or stop mode of motors', () => {
+    const drafts = { ...assigned(), Q0: motor({ direction: 'tag', directionTag: 'I1' }) };
+    expect(settingSources(['Q0'], drafts)).toEqual(['I1']);
+    expect(settingSources(['I0'], drafts)).toEqual([]);
+    expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, mode: 'position' } })).toEqual([]);
+    expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, stopMode: 'tag', stopTag: 'I0' } })).toEqual(['I1', 'I0']);
   });
 });
