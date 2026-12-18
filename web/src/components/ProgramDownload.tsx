@@ -11,13 +11,15 @@ import TransferProgress from './TransferProgress';
 
 const DownloadIcon = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4V15M7 10L12 15L17 10M5 20H19" /></svg>;
 
-export default function ProgramDownload({ program, project, opened }: {
+export default function ProgramDownload({ program, project, opened, description = '' }: {
   /** Null keeps the controls visible but disabled. */
   program: Program | null;
   /** The ladder editor's project, to store beside the program. */
   project?: string;
   /** Changes each time the surrounding panel opens, which clears a finished upload's result. */
   opened?: number;
+  /** The description an upload writes to the Brain. */
+  description?: string;
 }) {
   const [failure, setFailure] = useState<{ message: string; content: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ export default function ProgramDownload({ program, project, opened }: {
     setUploadStatus({ message: 'Connecting to VEX…' });
     setBusy(true);
     try {
-      const uploaded = await uploadV5(navigator.serial, slot, name, json, (message, percent) => setUploadStatus({ message, percent }), project);
+      const uploaded = await uploadV5(navigator.serial, slot, name, json, (message, percent) => setUploadStatus({ message, percent }), project, description);
       setUploadStatus(uploaded ? { message: `Uploaded to slot ${slot + 1}. Start it on the Brain.`, percent: 100, content } : null);
     } catch (cause) {
       setUploadStatus(null);

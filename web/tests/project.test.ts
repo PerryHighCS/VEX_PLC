@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeUtf8 } from '../src/ir/strict';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element } from '../src/project/types';
+import { setDescription } from '../src/editor/edit';
 import { branch, latchProject, leaf, project } from '../test-support/project';
 
 const rejected = (value: unknown) => {
@@ -17,6 +18,20 @@ const changed = (edit: (data: any) => void) => {
 };
 
 describe('project files', () => {
+  it('keeps a description after the name, and leaves it out when empty, so older editors can open the file', () => {
+    const plain = latchProject();
+    expect(JSON.parse(saveProject(plain))).not.toHaveProperty('description');
+    const described = setDescription(plain, 'Starts the conveyor');
+    expect(Object.keys(JSON.parse(saveProject(described))).slice(0, 4)).toEqual(['format', 'version', 'name', 'description']);
+    expect(openProject(saveProject(described))).toEqual({ ok: true, project: described });
+    // Save, Open, Save gives the same bytes, and clearing it leaves the file as before.
+    const opened = openProject(saveProject(described));
+    expect(opened.ok && saveProject(opened.project)).toBe(saveProject(described));
+    expect(saveProject(setDescription(described, ''))).toBe(saveProject(plain));
+    const saved = JSON.parse(saveProject(plain));
+    expect(openProject(JSON.stringify({ ...saved, description: 7 }))).toEqual({ ok: false, message: 'Project description: invalid comment.' });
+    expect(openProject(JSON.stringify({ ...saved, description: 'x'.repeat(projectLimits.commentBytes + 1) })).ok).toBe(false);
+  });
   it('leaves out setting tags that are not set, so older editors can open the file', () => {
     const plain = JSON.parse(saveProject(latchProject()));
     expect(Object.keys(plain.hardware.Q0)).not.toContain('directionTag');

@@ -23,6 +23,8 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .file-bar { display: flex; gap: 16px; align-items: start; }
 .file-bar .commit-field { flex: 1; min-width: 0; }
 .file-bar .commit-field input { margin: 0; }
+.program-fields { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.program-fields .commit-field + .commit-field input { padding: 6px 9px; font-size: 0.9em; }
 .program-menu { position: relative; }
 .menu-button svg, .branch-ends svg, .rung-tool svg, .rung-handle svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .editor .menu-button { padding: 7px 10px; }
@@ -277,7 +279,9 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
   .editor .print-only, .editor #ladder-panel, .workspace { display: block; }
   .editor .printed-title { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
   .printed-title img { flex: none; }
+  .printed-title > div { min-width: 0; }
   .editor .printed-title h1 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  .printed-description { margin: 4px 0 0; overflow-wrap: anywhere; }
   .editor .panel { margin: 0; padding: 0; border: 0; border-radius: 0; }
   .workspace { margin: 0; }
   .rung { break-inside: avoid; }

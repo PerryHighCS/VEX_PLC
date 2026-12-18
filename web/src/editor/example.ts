@@ -1,4 +1,4 @@
-import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setHardware, setRungComment, updateTag, type Edit } from './edit';
+import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setDescription, setHardware, setRungComment, updateTag, type Edit } from './edit';
 import type { Project } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -200,31 +200,36 @@ export function motorPairExample(): Project {
 export interface ExampleInfo {
   name: string;
   summary: string;
+  /** Short enough for the Brain, which shows two short lines of a program's description. */
+  description: string;
   /** The device its output tags are meant for. Every input is a button. */
   output: 'motor' | 'led';
   /** How many output devices, when output tags share one. */
   outputs?: number;
   build: () => Project;
 }
-export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
+const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Getting started', examples: [
-    { name: 'Motor latch', summary: 'Start turns a motor on, and it stays on until Stop.', output: 'motor', build: latchExample },
-    { name: 'Find the fault', summary: 'A latch with a planted mistake to find and fix.', output: 'motor', build: faultExample },
+    { name: 'Motor latch', summary: 'Start turns a motor on, and it stays on until Stop.', description: 'Start runs the motor until Stop.', output: 'motor', build: latchExample },
+    { name: 'Find the fault', summary: 'A latch with a planted mistake to find and fix.', description: 'A latch with a mistake to find.', output: 'motor', build: faultExample },
   ] },
   { title: 'Set, reset, and edges', examples: [
-    { name: 'Set and reset latch', summary: 'The motor latch built from set and reset coils.', output: 'motor', build: setResetExample },
-    { name: 'Push on, push off', summary: 'A rising edge lets one button switch a light on and off.', output: 'led', build: toggleExample },
+    { name: 'Set and reset latch', summary: 'The motor latch built from set and reset coils.', description: 'A latch from set and reset coils.', output: 'motor', build: setResetExample },
+    { name: 'Push on, push off', summary: 'A rising edge lets one button switch a light on and off.', description: 'One button toggles a light.', output: 'led', build: toggleExample },
   ] },
   { title: 'Motors', examples: [
-    { name: 'Motor direction', summary: 'A second button reverses the motor, set up as its direction tag.', output: 'motor', build: directionExample },
-    { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', output: 'motor', build: brakeExample },
-    { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', output: 'motor', outputs: 1, build: motorPairExample },
+    { name: 'Motor direction', summary: 'A second button reverses the motor, set up as its direction tag.', description: 'A second button reverses the motor.', output: 'motor', build: directionExample },
+    { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', description: 'A second button brakes the motor.', output: 'motor', build: brakeExample },
+    { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', description: 'Two tags run one motor both ways.', output: 'motor', outputs: 1, build: motorPairExample },
   ] },
   { title: 'Hardware checks', examples: [
-    { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', output: 'led', build: rungOrderExample },
-    { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', output: 'led', build: edgeExample },
+    { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
+    { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', description: 'A button held at start fires no edge.', output: 'led', build: edgeExample },
   ] },
 ];
+/** Each example comes with its description, which an upload shows on the Brain. */
+export const exampleGroups = groups.map(group => ({ ...group, examples: group.examples.map(example =>
+  ({ ...example, build: () => setDescription(example.build(), example.description) })) }));
 
 /** What to wire up for an example, counted from its input and output tags. */
 export function neededHardware(example: ExampleInfo): { device: 'button' | 'motor' | 'led'; count: number }[] {
