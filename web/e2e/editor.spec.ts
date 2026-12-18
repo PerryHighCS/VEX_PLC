@@ -452,39 +452,68 @@ test('a dragged branch end jumps to the places it can go, and lands where it sho
 });
 
 test('a branch end lands where its dot showed, whatever the drop does to the layout', async ({ page }) => {
-  const no = (id: number, tag: string) => ({ id, type: 'no', tag });
-  const coil = (id: number, tag: string) => ({ id, type: 'coil', tag });
+  let id = 0;
+  const no = (tag: string) => ({ id: ++id, type: 'no', tag });
+  const coil = (tag: string) => ({ id: ++id, type: 'coil', tag });
+  const branch = (...paths: unknown[][]) => ({ type: 'branch', paths });
+  const late = 'LateLongBitName';
+  const lines = [
+    // Coils at the rail: taking A in on the left need not move the branch.
+    [no('A'), branch([coil('Q0')], [no('B'), coil('Q1')])],
+    // Giving E back leaves a lone nested branch, which merges into the outer one.
+    [branch([branch([no('C')], [no('D')]), no('E')], [no('F')]), coil('Q2')],
+    // An empty first path: taking G in replaces the "Empty branch" placeholder.
+    [no('G'), branch([], [no('H')]), coil('Q3')],
+    // The merge frees J and K, so one drag can go on to leave only I.
+    [branch([branch([no('I'), no('J'), no('K')], [no('L')]), no('M')], [no('N')]), coil('Q4')],
+    // A contact read before a later rung sets it has a warning, drawn in bold.
+    [branch([no('R')], [no('S')]), no(late), coil('Q5')],
+    [coil(late)],
+    // The selected placeholder has a thicker border.
+    [branch([], [no('T')]), no('U'), coil('Q7')],
+    // Scrolled fully right, a rung that narrows after the merge scrolls back with it.
+    [...Array.from({ length: 16 }, (_, n) => no(`K${n}`)), branch([branch([no('V')], [no('W')]), no('X')], [no('Y')]), coil('Q8')],
+  ];
+  const names = new Set<string>();
+  const collect = (element: unknown): void => { if (Array.isArray(element)) element.forEach(collect);
+    else if (element && typeof element === 'object') 'paths' in element ? collect((element as { paths: unknown }).paths) : names.add((element as { tag: string }).tag); };
+  collect(lines);
   const project = { format: 'vex-plc-project', version: 1, name: 'Branch ends', hardware: {},
-    tags: [...'ABCDEFGH'].map(name => ({ name, role: 'input', comment: '' })).concat(['Q0', 'Q1', 'Q2', 'Q3'].map(name => ({ name, role: 'output', comment: '' }))),
-    rungs: [
-      // Coils at the rail: taking A in on the left need not move the branch.
-      { id: 101, comment: '', elements: [no(1, 'A'), { type: 'branch', paths: [[coil(2, 'Q0')], [no(3, 'B'), coil(4, 'Q1')]] }] },
-      // Giving E back leaves a lone nested branch, which merges into the outer one.
-      { id: 102, comment: '', elements: [{ type: 'branch', paths: [[{ type: 'branch', paths: [[no(5, 'C')], [no(6, 'D')]] }, no(7, 'E')], [no(8, 'F')]] }, coil(9, 'Q2')] },
-      // An empty first path: taking G in replaces the "Empty branch" placeholder.
-      { id: 103, comment: '', elements: [no(10, 'G'), { type: 'branch', paths: [[], [no(11, 'H')]] }, coil(12, 'Q3')] },
-    ] };
+    tags: [...names].map(name => ({ name, role: name === late ? 'internal' : name.startsWith('Q') ? 'output' : 'input', comment: '' })),
+    rungs: lines.map(elements => ({ id: ++id, comment: '', elements })) };
   await page.goto('./');
   await page.getByLabel('Open a ladder project').setInputFiles({ name: 'ends.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
-  const cases: [number, string, 'left' | 'right', string, number][] = [
-    [0, 'B', 'left', 'A', 0.3], [1, 'F', 'right', 'E', 0.2], [2, 'H', 'left', 'G', 0.3]];
-  for (const [rung, inside, side, over, at] of cases) {
+  const contact = (line: Locator, tag: string) => line.getByRole('button', { name: new RegExp(`contact, ${tag}(\\.|$)`) });
+  type Case = { rung: number; select: (line: Locator) => Locator; side: 'left' | 'right'; over: string; to: (box: { x: number; width: number }) => number; scroll?: boolean };
+  const cases: Case[] = [
+    { rung: 0, select: line => contact(line, 'B'), side: 'left', over: 'A', to: box => box.x + box.width * 0.3 },
+    { rung: 1, select: line => contact(line, 'F'), side: 'right', over: 'E', to: box => box.x + box.width * 0.2 },
+    { rung: 2, select: line => contact(line, 'H'), side: 'left', over: 'G', to: box => box.x + box.width * 0.3 },
+    { rung: 3, select: line => contact(line, 'N'), side: 'right', over: 'I', to: box => box.x + box.width + 10 },
+    { rung: 4, select: line => contact(line, 'S'), side: 'right', over: late, to: box => box.x + box.width * 0.7 },
+    { rung: 6, select: line => line.getByRole('button', { name: 'Empty branch', exact: true }), side: 'right', over: 'U', to: box => box.x + box.width * 0.7 },
+    { rung: 7, select: line => contact(line, 'Y'), side: 'right', over: 'X', to: box => box.x + box.width * 0.2, scroll: true },
+  ];
+  await expect(contact(rungs(page).nth(4), late)).toHaveClass(/has-warning/);
+  for (const { rung, select, side, over, to, scroll } of cases) {
     const line = rungs(page).nth(rung);
-    await line.getByRole('button', { name: new RegExp(`contact, ${inside}$`) }).click();
+    if (scroll) await line.locator('.rung-line').evaluate(element => { element.scrollLeft = element.scrollWidth; });
+    await select(line).click();
     const handle = line.locator(`.branch-handle.${side}`).first();
     const start = (await handle.boundingBox())!;
-    const target = (await line.getByRole('button', { name: new RegExp(`contact, ${over}$`) }).boundingBox())!;
+    const target = to((await contact(line, over).boundingBox())!);
     await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
-    await page.mouse.move(target.x + target.width * at, start.y + 7, { steps: 4 });
+    await page.mouse.move(target, start.y + 7, { steps: 6 });
     await expect(handle).toHaveClass(/is-pulled/);
     await page.waitForTimeout(150);
     const shown = (await handle.boundingBox())!.x;
     await page.mouse.up();
     await expect(line.locator('.branch-handle.is-pulled')).toHaveCount(0);
-    const landed = line.locator(`.branch-handle.${side}`).first();
-    await expect.poll(async () => (await landed.boundingBox())!.x, { message: `rung ${rung + 1}` }).toBeCloseTo(shown, 0);
+    await expect.poll(async () => (await line.locator(`.branch-handle.${side}`).first().boundingBox())!.x, { message: `rung ${rung + 1}` })
+      .toBeCloseTo(shown, 0);
   }
-  // Each drag changed the rung as the dot showed.
+  // Each drag changed the rung as the dot showed, and the drawing off screen is gone.
+  await expect(page.locator('.ladder-measure')).toHaveCount(0);
   const saved = JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
   const tags = (elements: unknown): unknown => Array.isArray(elements) ? elements.map(tags)
     : elements && typeof elements === 'object' && 'paths' in elements ? tags((elements as { paths: unknown }).paths) : (elements as { tag: string }).tag;
@@ -492,6 +521,11 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     [[['A', 'Q0'], ['B', 'Q1']]],
     [[['C'], ['D'], ['F']], 'E', 'Q2'],
     [[['G'], ['H']], 'Q3'],
+    [[['I'], ['L'], ['N']], 'J', 'K', 'M', 'Q4'],
+    [[['R', late], ['S']], 'Q5'],
+    [late],
+    [[['U'], ['T']], 'Q7'],
+    [...Array.from({ length: 16 }, (_, n) => `K${n}`), [['V'], ['W'], ['Y']], 'X', 'Q8'],
   ]);
 });
 

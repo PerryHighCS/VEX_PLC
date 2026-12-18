@@ -172,6 +172,10 @@ describe('branches', () => {
     expect(resizeRange(one(A(), branch([Q()], [leaf('coil', 5, 'Q1')])), at(1), 'right')).toEqual({ min: 0, max: 0 });
     expect(resizeRange(rung, at(0), 'right')).toEqual({ min: 0, max: 0 });
     expect(resizeRange(one(A(), branch([], [B()]), Q()), at(1), 'right')).toEqual({ min: 0, max: 0 });
+    // Giving E back leaves a lone nested branch, which merges and frees B and C to give back too.
+    const nested = one(branch([branch([A(), B(), C()], [leaf('no', 6, 'D')]), leaf('no', 7, 'E')], [leaf('no', 8, 'F')]), Q());
+    expect(resizeRange(nested, at(0), 'right')).toEqual({ min: -3, max: 0 });
+    expect(text(resize(nested, at(0), 'right', -3))).toEqual(['[A, D, F] B C E (Q0)']);
   });
   it('moves elements, stopping contacts before the coil, and deletes them', () => {
     const rung = one(A(), B(), Q());
