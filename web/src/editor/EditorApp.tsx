@@ -133,10 +133,12 @@ export default function EditorApp() {
   }
   const latestSave = useRef(saveFile);
   useLayoutEffect(() => { latestSave.current = saveFile; });
-  // The program when a Brain download started, and now, so a download cannot replace edits made while it ran.
-  const downloadFrom = useRef('');
+  // The program now, so a file read or Brain download cannot replace edits made while it ran:
+  // the question about unsaved changes came before them.
   const current = useRef({ text, unsaved });
   useLayoutEffect(() => { current.current = { text, unsaved }; });
+  const editedSince = (start: string) => current.current.unsaved && current.current.text !== start;
+  const downloadFrom = useRef('');
   /** Save from the keyboard. Name fields apply when left, so leave the focused one first, as choosing Save from the menu does. */
   function saveFromKeyboard() {
     const field = document.activeElement;
@@ -165,6 +167,7 @@ export default function EditorApp() {
   async function openFile(file: File) {
     setError('');
     const request = ++opening.current;
+    const start = current.current.text;
     const binary = isV5Binary(file);
     if (!binary && file.size > projectLimits.bytes) { setError('The project exceeds the 1 MiB file limit.'); return; }
     let text: string | null;
@@ -182,6 +185,10 @@ export default function EditorApp() {
     }
     const opened = openProject(text);
     if (!opened.ok) { setError(`Could not open ${file.name}. ${opened.message}`); return; }
+    if (editedSince(start)) {
+      setError(`${file.name} was not opened, because the ladder changed while it was being read. Save your changes, or open it again to replace them.`);
+      return;
+    }
     replace(opened.project, `Opened ${file.name}.`);
     setSavedText(saveProject(opened.project));
   }
@@ -332,8 +339,7 @@ export default function EditorApp() {
           setNotice({ text: message });
           return message;
         }
-        if (current.current.unsaved && current.current.text !== downloadFrom.current) {
-          // The confirmation came before these edits, so it does not cover them.
+        if (editedSince(downloadFrom.current)) {
           const message = `The program from slot ${slot} was not opened, because the ladder changed while it was downloading. ` +
             'Save your changes, or download it again to replace them.';
           setNotice({ text: message });

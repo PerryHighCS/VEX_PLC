@@ -1353,3 +1353,24 @@ test('asks before replacing changes that are not in a file', async ({ page }) =>
   await expect(ask).toBeHidden();
   await expect(elements(page)).toHaveCount(0);
 });
+
+test('keeps edits made while a file is being read', async ({ page }) => {
+  // Hold every file read until the test releases it.
+  await page.addInitScript(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function (this: Blob) {
+      return new Promise(resolve => Object.assign(window, { releaseRead: () => resolve(read.call(this)) }));
+    };
+  });
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  const saved = await downloaded(page, 'Save');
+  await menu(page, 'Load example', 'Edge test');
+  await page.getByLabel('Open a ladder project').setInputFiles(saved);
+  await expect.poll(() => page.evaluate(() => 'releaseRead' in window)).toBe(true);
+  const name = page.getByLabel('Program name');
+  await name.fill('Conveyor'); await name.press('Enter');
+  await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+  await expect(page.getByRole('alert')).toContainText('was not opened, because the ladder changed while it was being read.');
+  await expect(name).toHaveValue('Conveyor');
+});
