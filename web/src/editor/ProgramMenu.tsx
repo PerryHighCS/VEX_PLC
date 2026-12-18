@@ -8,6 +8,7 @@ const icons = {
   download: 'M12 4V16M7 11L12 16L17 11M4 16V20H20V16',
   import: 'M14 3H6V21H19V8ZM14 3V8H19M12.5 11V17.5M9.5 14.5L12.5 17.5L15.5 14.5',
   export: 'M14 3H6V21H19V8ZM14 3V8H19M12.5 17.5V11M9.5 14L12.5 11L15.5 14',
+  disconnect: 'M8 3V8M16 3V8M6 8H18V12A6 6 0 0 1 6 12ZM12 18V21M4 4L20 20',
   example: 'M9 18H15M10 21H14M8.5 15C6.5 13.5 6 12 6 10A6 6 0 0 1 18 10C18 12 17.5 13.5 15.5 15Z',
 };
 export interface MenuItem {
@@ -16,6 +17,8 @@ export interface MenuItem {
   shortcut?: { shown: string; keys: string };
   /** Why the item cannot be used yet. It is disabled while this is set. */
   blocked?: string;
+  /** A short line under the label, such as what the item applies to. */
+  detail?: string;
   onSelect: () => void;
 }
 
@@ -49,11 +52,11 @@ export default function ProgramMenu({ groups }: { groups: { label: string; items
     <div id="program-menu" className="menu-panel" hidden={!open}>
       {open && groups.map(group => <ul key={group.label} aria-label={group.label}>
         {group.items.map(item => {
-          const { label, icon, shortcut, blocked, onSelect } = item;
+          const { label, icon, shortcut, blocked, detail, onSelect } = item;
           return <li key={label}>
-            <button type="button" aria-label={label} aria-keyshortcuts={shortcut?.keys} disabled={Boolean(blocked)} aria-description={blocked} onClick={() => choose(onSelect)}>
+            <button type="button" aria-label={label} aria-keyshortcuts={shortcut?.keys} disabled={Boolean(blocked)} aria-description={blocked ?? detail} onClick={() => choose(onSelect)}>
               <Icon name={icon} />
-              <span>{label}{blocked && <small>{blocked}</small>}</span>
+              <span>{label}{(blocked ?? detail) && <small>{blocked ?? detail}</small>}</span>
               {shortcut && <kbd aria-hidden="true">{shortcut.shown}</kbd>}
             </button></li>;
         })}

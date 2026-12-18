@@ -5,12 +5,13 @@ import { compileProject } from '../compiler/ladder';
 import { validateAssignments } from '../hardware/assignments';
 import { fileName, save } from '../packaging/save';
 import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
-import { buildV5Binary } from '../transfer/v5';
+import { buildV5Binary, disconnectBrain } from '../transfer/v5';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
 import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
+import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
@@ -55,6 +56,7 @@ export default function EditorApp() {
   const [brainOpen, setBrainOpen] = useState(false);
   const [brainTask, setBrainTask] = useState<BrainTask>('upload');
   const [examplesOpen, setExamplesOpen] = useState(false);
+  const brain = useBrainConnection();
   const showBrain = (task: BrainTask) => { setBrainTask(task); setBrainOpen(true); };
   const fileInput = useRef<HTMLInputElement>(null);
   const binaryInput = useRef<HTMLInputElement>(null);
@@ -266,6 +268,9 @@ export default function EditorApp() {
               { label: 'Brain', items: [
                 { label: 'Upload to Brain', icon: 'upload', blocked: uploadBlocked, onSelect: () => showBrain('upload') },
                 { label: 'Download from Brain', icon: 'download', onSelect: () => unlessUnsaved('Downloading from the Brain', () => showBrain('download')) },
+                ...(brain.connected ? [{ label: 'Disconnect', icon: 'disconnect' as const, detail: `Connected: ${brain.connected}`,
+                  blocked: brain.busy ? 'Wait for the transfer to finish' : undefined,
+                  onSelect: () => { disconnectBrain(); setNotice({ text: `Disconnected from the ${brain.connected}.` }); } }] : []),
               ] },
               { label: 'VEX binary', items: [
                 { label: 'Import VEX binary', icon: 'import', onSelect: () => unlessUnsaved('Importing a VEX binary', () => binaryInput.current!.click()) },

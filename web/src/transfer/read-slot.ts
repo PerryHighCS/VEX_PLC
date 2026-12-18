@@ -1,5 +1,6 @@
 import {
-  AckType, ExitFileTransferH2DPacket, ExitFileTransferReplyD2HPacket, FileDownloadTarget,
+  AckType, ExitFileTransferH2DPacket, GetDirectoryEntryH2DPacket, GetDirectoryEntryReplyD2HPacket,
+  GetDirectoryFileCountH2DPacket, GetDirectoryFileCountReplyD2HPacket, ExitFileTransferReplyD2HPacket, FileDownloadTarget,
   FileExitAction, FileInitAction, FileInitOption, FileVendor,
   InitFileTransferH2DPacket, InitFileTransferReplyD2HPacket,
   GetFileMetadataH2DPacket, GetFileMetadataReplyD2HPacket,
@@ -35,23 +36,33 @@ export class SlotReadReply extends ReadFileReplyD2HPacket {
 
 type FileConnection = Pick<V5SerialConnection, 'request' | 'withFileTransfer' | 'maxFileDownloadBytes'>;
 
-export async function readSlotBinary(
+export function readSlotBinary(
   connection: FileConnection,
   slot: number,
   progress: (current: number, total: number) => void,
 ): Promise<Uint8Array> {
+  return readUserFile(connection, `slot_${slot}.bin`, connection.maxFileDownloadBytes, `Slot ${slot}`, progress);
+}
+
+/** Read one file from the Brain's user files. label names it in errors, such as "Slot 3". */
+export async function readUserFile(
+  connection: FileConnection,
+  filename: string,
+  maxBytes: number,
+  label: string,
+  progress: (current: number, total: number) => void = () => {},
+): Promise<Uint8Array> {
   PacketEncoder.getInstance().registerPacketTypes([SlotReadReply]);
   return connection.withFileTransfer(async () => {
-    const filename = `slot_${slot}.bin`;
     const metadata = await connection.request(
       new GetFileMetadataH2DPacket(FileVendor.USER, filename, 0),
       GetFileMetadataReplyD2HPacket,
     );
-    if (metadata.isErr()) throw new Error(`Could not get slot ${slot} file metadata: ${metadata.error.message}`);
+    if (metadata.isErr()) throw new Error(`Could not get ${label.toLowerCase()} file metadata: ${metadata.error.message}`);
     const file = metadata.value.file;
-    if (!file || file.size === 0 || file.size > connection.maxFileDownloadBytes ||
+    if (!file || file.size === 0 || file.size > maxBytes ||
         file.loadAddress % 4 !== 0 || file.loadAddress + Math.ceil(file.size / 4) * 4 > 0x100000000) {
-      throw new Error(`Slot ${slot} has invalid file metadata.`);
+      throw new Error(`${label} has invalid file metadata.`);
     }
     const base = file.loadAddress;
     const initialized = await connection.request(
@@ -64,7 +75,7 @@ export async function readSlotBinary(
     try {
       const { fileSize, windowSize } = initialized.value;
       if (fileSize !== file.size) {
-        throw new Error(`Slot ${slot} reported a different binary size (${fileSize} bytes).`);
+        throw new Error(`${label} reported a different binary size (${fileSize} bytes).`);
       }
       const bytes = new Uint8Array(fileSize);
       // The negotiated window can be much larger than a reliable read reply
@@ -83,15 +94,15 @@ export async function readSlotBinary(
             continue;
           }
           if ('ackType' in reply.error && reply.error.ackType === AckType.CDC2_NACK_ADDR) {
-            throw new Error(`Stop the running program on the Brain, then retry reading slot ${slot}. The Brain rejected the read address at byte ${offset}.`);
+            throw new Error(`Stop the running program on the Brain, then retry reading ${label.toLowerCase()}. The Brain rejected the read address at byte ${offset}.`);
           }
-          throw new Error(`Slot ${slot} read failed at byte ${offset} (requested ${requested} bytes): ${reply.error.message}`);
+          throw new Error(`${label} read failed at byte ${offset} (requested ${requested} bytes): ${reply.error.message}`);
         }
         const { addr, length, buf } = reply.value;
         const count = Math.min(length, bytes.length - offset);
         if (addr !== address || count <= 0 || length > requested || buf.length !== length ||
             (offset + count < bytes.length && count % 4 !== 0)) {
-          throw new Error(`Invalid slot ${slot} read reply at byte ${offset}.`);
+          throw new Error(`Invalid ${label.toLowerCase()} read reply at byte ${offset}.`);
         }
         bytes.set(buf.subarray(0, count), offset);
         offset += count;
@@ -106,4 +117,67 @@ export async function readSlotBinary(
       if (completed && exited.isErr()) throw exited.error;
     }
   });
+}
+
+/** What each of the Brain's eight slots holds: its program's name, or null when empty. */
+export type SlotContents = (string | null)[];
+
+/** The name in a VEX program .ini file: `name = "..."` in its [program] section. */
+export function iniProgramName(text: string): string | null {
+  let section = '';
+  for (const line of text.split(/\r?\n/)) {
+    const header = /^\s*\[([^\]]+)\]/.exec(line);
+    if (header) { section = header[1].trim(); continue; }
+    const entry = section === 'program' && /^\s*name\s*=\s*"?(.*?)"?\s*$/.exec(line);
+    if (entry) return entry[1] || null;
+  }
+  return null;
+}
+
+/** A user file's size, and an identity that changes whenever the file is written again. */
+export interface UserFile { size: number; identity: string }
+
+/** The Brain's user files, by name. */
+export async function listUserFiles(connection: FileConnection): Promise<Map<string, UserFile>> {
+  return connection.withFileTransfer(async () => {
+    const count = await connection.request(new GetDirectoryFileCountH2DPacket(FileVendor.USER), GetDirectoryFileCountReplyD2HPacket);
+    if (count.isErr()) throw new Error(`Could not list the Brain's programs: ${count.error.message}`);
+    const found = new Map<string, UserFile>();
+    for (let index = 0; index < Math.min(count.value.count, 256); ++index) {
+      const entry = await connection.request(new GetDirectoryEntryH2DPacket(index), GetDirectoryEntryReplyD2HPacket);
+      if (entry.isErr()) throw new Error(`Could not list the Brain's programs: ${entry.error.message}`);
+      const file = entry.value.file;
+      if (file) found.set(file.filename, { size: file.size, identity: `${file.size}:${file.crc32}:${file.timestamp}` });
+    }
+    return found;
+  });
+}
+
+/** The slots, and the identity of each slot's program file as listed, to check before changing it. */
+export interface SlotListing { slots: SlotContents; identities: (string | null)[] }
+
+/**
+ * List the slots: a slot holds a program when its slot_N.bin exists, and slot_N.ini gives the name. A name that
+ * cannot be read does not hide the others: that slot is still listed as holding a program.
+ */
+export async function listSlots(connection: FileConnection): Promise<SlotListing> {
+  const files = await listUserFiles(connection);
+  const slots: SlotContents = [];
+  const identities: (string | null)[] = [];
+  for (let slot = 1; slot <= 8; ++slot) {
+    const program = files.get(`slot_${slot}.bin`);
+    if (!program?.size) { slots.push(null); identities.push(null); continue; }
+    let name: string | null = null;
+    const iniSize = files.get(`slot_${slot}.ini`)?.size ?? 0;
+    if (iniSize > 0 && iniSize <= 4096) {
+      try {
+        name = iniProgramName(new TextDecoder().decode(await readUserFile(connection, `slot_${slot}.ini`, 4096, `Slot ${slot} settings`)));
+      } catch {
+        // Only the name is lost: the slot still shows that it holds a program.
+      }
+    }
+    slots.push(name ?? `Program in slot ${slot}`);
+    identities.push(program.identity);
+  }
+  return { slots, identities };
 }

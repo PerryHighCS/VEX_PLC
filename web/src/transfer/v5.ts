@@ -1,4 +1,4 @@
-import { readSlotBinary } from './read-slot';
+import { iniProgramName, listSlots, listUserFiles, readSlotBinary, type SlotContents, type SlotListing } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
 import { checkTemplateSupports, extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
@@ -17,17 +17,99 @@ export async function buildV5Binary(json: string, project?: string): Promise<Arr
 
 let transferActive = false;
 
+/**
+ * The port that last answered, reused for later transfers without the browser's picker. Only a port that
+ * answered is kept: a Brain shows two, and its second (user) port never does. It lasts until Disconnect,
+ * an unplug, or a page reload: the two ports look the same to the page, so after a reload it cannot tell
+ * which one answered, and asks again.
+ */
+export interface BrainConnection {
+  /** For example "V5 Brain via USB", or null when no port is kept. Transfers need one: Connect chooses it. */
+  connected: string | null;
+  /** Why the last kept port was let go, until the next transfer or Disconnect. */
+  notice: string;
+  /** What each slot holds, once listed while connected; null until then. */
+  slots: SlotContents | null;
+  /** True while a transfer, listing or delete runs: only one can use the Brain at a time. */
+  busy: boolean;
+}
+let kept: { port: SerialPort; name: string } | null = null;
+/** Each listed slot's program file identity, so a delete never removes a program the person was not shown. */
+let identities: (string | null)[] = [];
+let state: BrainConnection = { connected: null, notice: '', slots: null, busy: false };
+const listeners = new Set<() => void>();
+/** The browser fires disconnect at the port when it is unplugged, and it bubbles to navigator.serial. */
+function unplugged() {
+  if (kept) update(null, `The ${kept.name.replace(/ via .*/, '')} was unplugged. Plug it in and connect again.`);
+}
+function update(next: { port: SerialPort; name: string } | null, notice = '') {
+  if (kept?.port !== next?.port) {
+    kept?.port.removeEventListener('disconnect', unplugged);
+    next?.port.addEventListener('disconnect', unplugged);
+  }
+  const same = next !== null && kept?.port === next.port;
+  if (!same) identities = [];
+  kept = next;
+  state = { connected: next?.name ?? null, notice, slots: same ? state.slots : null, busy: state.busy };
+  for (const listener of listeners) listener();
+}
+function setBusy(busy: boolean) {
+  state = { ...state, busy };
+  for (const listener of listeners) listener();
+}
+function setSlots(slots: SlotContents | null) {
+  if (!kept) return;
+  if (!slots) identities = [];
+  state = { ...state, slots };
+  for (const listener of listeners) listener();
+}
+function setListing(listing: SlotListing) {
+  if (!kept) return;
+  identities = listing.identities;
+  setSlots(listing.slots);
+}
+/** Record what one slot now holds, after this page changed it. */
+function setSlot(slot: number, name: string | null, identity: string | null) {
+  if (!state.slots) return;
+  identities = state.slots.map((_, index) => index === slot ? identity : identities[index] ?? null);
+  setSlots(state.slots.map((held, index) => index === slot ? name : held));
+}
+/** For useSyncExternalStore: the same object until the connection changes. */
+export const brainConnection = () => state;
+export function watchBrainConnection(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+/** Stop reusing the kept port. The next transfer asks for a port again. */
+export function disconnectBrain() {
+  update(null);
+}
+
 async function withV5<T>(
   serial: Serial,
   progress: (message: string) => void,
   operation: (connection: V5SerialConnection, route: string) => Promise<T>,
+  /** Only on the connected Brain, never one chosen now: for changes the person confirmed against its slot list. */
+  connectedOnly = false,
 ): Promise<T | null> {
   if (transferActive) throw new Error('Another VEX transfer is in progress.');
+  if (connectedOnly && !kept) throw new Error('The Brain is no longer connected. Connect again and check its programs first.');
   transferActive = true;
+  setBusy(true);
   try {
     return await withSelectedPort(serial, progress, operation);
   } finally {
     transferActive = false;
+    setBusy(false);
+  }
+}
+
+/** Whether the device still answers a status request. */
+async function answers(connection: V5SerialConnection): Promise<boolean> {
+  try {
+    return connection.isConnected && !(await connection.getSystemStatus()).isErr();
+  } catch {
+    return false;
   }
 }
 
@@ -36,13 +118,21 @@ async function withSelectedPort<T>(
   progress: (message: string) => void,
   operation: (connection: V5SerialConnection, route: string) => Promise<T>,
 ): Promise<T | null> {
+  const reused = kept?.port ?? null;
   let port: SerialPort;
-  try {
-    port = await serial.requestPort({ filters: [brainFilter, controllerFilter] });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return null;
-    throw error;
+  if (reused) port = reused;
+  else {
+    try {
+      port = await serial.requestPort({ filters: [brainFilter, controllerFilter] });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return null;
+      throw error;
+    }
   }
+  /** Let a kept port go, and say why, when it no longer works. */
+  const lost = (message: string) => {
+    if (reused && kept?.port === reused) update(null, message);
+  };
   // Restrict the library to the exact port selected in the browser picker.
   const selectedSerial = new Proxy(serial, {
     get(target, key) {
@@ -55,10 +145,16 @@ async function withSelectedPort<T>(
   const changeChannel = (channel: RadioChannelType) =>
     connection.request(new FileControlH2DPacket(1, channel), FileControlReplyD2HPacket);
   let restoreRadio = false;
+  // Disconnect does not stop a transfer that is running; it applies from the next one.
   try {
     progress('Connecting to VEX…');
     const opened = await connection.open(0, false);
     if (opened.isErr() || opened.value !== 'opened') {
+      if (reused) {
+        lost('The connection to the VEX device was lost. Check the cable, then connect again.');
+        throw new Error('Could not reach the VEX device. Check that it is plugged in and on, then connect again. ' +
+          'If VEXcode or VS Code is open, close it first.');
+      }
       throw new Error('Could not open the selected port. Close VEXcode or VS Code and try again.');
     }
     // The USB product identifies the route without Query1, which some
@@ -79,16 +175,30 @@ async function withSelectedPort<T>(
       await new Promise(resolve => setTimeout(resolve, 250));
       status = await connection.getSystemStatus();
     }
+    if (status.isErr()) lost('The VEX device stopped answering. Check that it is on, then connect again.');
     if (status.isErr() && !viaController && /TIMEOUT/.test(status.error.message)) {
       // A Brain shows two USB serial ports. Only the first (system) port answers; the second carries program output.
       throw new Error('The Brain did not answer on this port. A Brain has two USB ports: choose the other one, ' +
         'usually the first in the list (on Windows, the one named Communications Port).');
     }
     if (status.isErr()) throw new Error(`Brain status failed ${route}: ${status.error.message}`);
+    // It answered, so keep it for the next transfer. A reused port that is no longer kept was let go by
+    // Disconnect while this transfer started: it stays let go.
+    if (!reused && kept?.port !== port) update({ port, name: viaController ? 'V5 Brain via Controller' : 'V5 Brain via USB' });
     if (status.value.romBootloaderActive || status.value.ramBootloaderActive) {
       throw new Error('The Brain is in bootloader mode. Restart it normally before uploading.');
     }
-    const result = await operation(connection, route);
+    let result: T;
+    try {
+      result = await operation(connection, route);
+    } catch (error) {
+      // A Brain that turns off mid-transfer, as through a Controller whose USB port stays, sends no unplug.
+      // Ask once more: if it does not answer, let it go; if it does, this was an ordinary refusal and it stays.
+      if (kept?.port === port && !(await answers(connection))) {
+        update(null, 'The VEX device stopped answering during the transfer. Check that the Brain is on, then connect again.');
+      }
+      throw error;
+    }
     if (restoreRadio) {
       const restored = await changeChannel(RadioChannelType.PIT);
       if (restored.isErr()) throw new Error(`Transfer finished, but restoring the Controller radio channel failed: ${restored.error.message}`);
@@ -104,6 +214,50 @@ async function withSelectedPort<T>(
   }
 }
 
+
+/** Connect without a transfer, and list what each slot holds. False if no port was chosen. */
+export async function connectV5(serial: Serial, progress: (message: string) => void): Promise<boolean> {
+  const listed = await withV5(serial, progress, async (connection, route) => {
+    progress(`Listing the Brain's programs ${route}…`);
+    try {
+      setListing(await listSlots(connection));
+    } catch (error) {
+      // An old list would be out of date, and offer to delete programs that may have changed: show none.
+      setSlots(null);
+      throw error;
+    }
+    return true;
+  });
+  return listed === true;
+}
+
+/** Delete a slot's program and its settings file from the Brain. False if no port was chosen. */
+export async function eraseSlotV5(serial: Serial, slot: ZerobaseSlotNumber, progress: (message: string) => void): Promise<boolean> {
+  const erased = await withV5(serial, progress, async (connection, route) => {
+    progress(`Deleting slot ${slot + 1} ${route}…`);
+    // Delete only the program the person was shown. If another tool changed the slot since it was listed, list
+    // the slots again so they can see what it holds now, and delete nothing.
+    const listed = identities[slot] ?? null;
+    if (!listed || (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity !== listed) {
+      setListing(await listSlots(connection));
+      throw new Error(`Slot ${slot + 1} changed since the list was read, so nothing was deleted. ` +
+        'The list now shows what each slot holds: check it, then delete again if you still mean to.');
+    }
+    // The settings first: if a delete fails, the program is still listed and deleting again finishes the job.
+    // A Brain erases a slot's .bin along with its .ini, and refuses to erase a file that is gone, so each file
+    // is checked before its erase, and a refused erase counts only if the file is still there.
+    for (const [file, what] of [[`slot_${slot + 1}.ini`, 'settings file'], [`slot_${slot + 1}.bin`, 'program']]) {
+      if (!(await listUserFiles(connection)).has(file)) continue;
+      const removed = await connection.removeFile(file);
+      if (removed.isErr() && (await listUserFiles(connection)).has(file)) {
+        throw new Error(`Could not delete slot ${slot + 1}'s ${what}: ${removed.error.message}. Try deleting it again.`);
+      }
+    }
+    setSlot(slot, null, null);
+    return true;
+  }, true);
+  return erased === true;
+}
 
 export async function uploadV5(
   serial: Serial,
@@ -131,8 +285,18 @@ export async function uploadV5(
     });
     if (result.isErr()) throw result.error;
     if (!result.value) throw new Error('The Brain rejected the upload.');
+    // The name as the .ini file stores it, which cuts it to 32 characters, so the list matches a refresh.
+    const stored = iniProgramName(config.createIni()) ?? name;
+    // Its identity lets it be deleted without listing again. Without one, a delete lists the slots first.
+    let identity: string | null = null;
+    try {
+      identity = (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity ?? null;
+    } catch {
+      // The upload still succeeded.
+    }
+    setSlot(slot, stored, identity);
     return true;
-  });
+  }, true);
   return transferred === true;
 }
 

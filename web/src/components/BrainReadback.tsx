@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ZerobaseSlotNumber } from '@v5x/serial';
-import { readV5 } from '../transfer/v5';
+import { brainConnection, readV5 } from '../transfer/v5';
 import type { SlotPayload } from '../packaging/v5';
+import { useBrainConnection } from './BrainConnection';
+import SlotPicker from './SlotPicker';
 import TransferProgress from './TransferProgress';
 
-export default function BrainReadback({ title, button, onStart, onRead, collapsible = true }: {
+export default function BrainReadback({ title, button, onStart, onRead, collapsible = true, opened }: {
   title: string;
   button: string;
   onStart?: () => void;
@@ -12,18 +14,34 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
   onRead: (payload: SlotPayload, slot: number) => string;
   /** Without it the controls are always shown, and the surrounding panel supplies the title. */
   collapsible?: boolean;
+  /** Changes each time the surrounding panel opens, which clears a finished read's result. */
+  opened?: number;
 }) {
   const [slot, setSlot] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ message: string; percent?: number } | null>(null);
   const [error, setError] = useState('');
+  const brain = useBrainConnection();
+  // A slot whose program was deleted cannot be read any more.
+  const chosen = slot !== '' && brain.slots?.[Number(slot)] === null ? '' : slot;
+  useEffect(() => {
+    if (busy) return;
+    setStatus(null);
+    setError('');
+  }, [opened]); // Only on opening, never as a transfer ends.
+  useEffect(() => {
+    // Another Brain action, such as a delete or refresh, makes the last download's result out of date.
+    if (!brain.busy || busy) return;
+    setStatus(null);
+    setError('');
+  }, [brain.busy]);
   if (!window.isSecureContext || !('serial' in navigator)) return null;
 
   async function read() {
-    if (busy || slot === '') return;
+    if (busy || chosen === '' || !brainConnection().connected) return;
     setError('');
     onStart?.();
-    setStatus({ message: 'Choose a VEX device…' });
+    setStatus({ message: 'Connecting to VEX…' });
     setBusy(true);
     try {
       const payload = await readV5(navigator.serial, Number(slot) as ZerobaseSlotNumber, (message, percent) => setStatus({ message, percent }));
@@ -41,16 +59,17 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
     }
   }
 
-  const controls = <>
-    <label htmlFor="read-slot">Slot to read</label>
-    <select id="read-slot" disabled={busy} value={slot} onChange={event => setSlot(event.target.value)}>
-      <option value="">Choose a slot</option>
-      {Array.from({ length: 8 }, (_, index) => <option key={index} value={index}>Slot {index + 1}</option>)}
-    </select>
-    <button onClick={read} disabled={busy || slot === ''}>{button}</button>
+  const controls = <div className={brain.connected ? undefined : 'needs-connection'}>
+    <p className="note">Choose a slot to open the program.</p>
+    <SlotPicker legend="Slot to read" slots={brain.slots} value={chosen === '' ? null : Number(chosen)} disabled={busy || !brain.connected} requireProgram
+      onChange={index => setSlot(String(index))} />
+    <button onClick={read} disabled={busy || brain.busy || !brain.connected || chosen === ''}>{button}</button>
+  </div>;
+  // Results stay clear of the grayed controls, as when the connection is lost during a read.
+  const results = <>
     {status && <TransferProgress label="VEX download" message={status.message} percent={status.percent} />}
     {error && <p role="alert" className="error">{error}</p>}
   </>;
-  return collapsible ? <details className="brain-readback"><summary>{title}</summary>{controls}</details> :
-    <div className="brain-readback">{controls}</div>;
+  return collapsible ? <details className="brain-readback"><summary>{title}</summary>{controls}{results}</details> :
+    <div className="brain-readback">{controls}{results}</div>;
 }
