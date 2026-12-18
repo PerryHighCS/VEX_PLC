@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { LeafType } from '../project/types';
 import { LeafSymbol, shortNames } from './LadderCanvas';
+import { placeList } from './placement';
 
 /**
  * A split button: the main part adds the type it shows, and the arrow lists
@@ -28,14 +29,12 @@ export default function AddSplit<T extends LeafType>({ kind, types, current, onA
         window.removeEventListener('resize', close);
         return;
       }
-      // Open below the button, or above it when there is more room there; scroll inside when neither fits.
-      const at = arrow.current!.closest('.split')!.getBoundingClientRect();
-      const below = window.innerHeight - at.bottom - 8, above = at.top - 8;
       panel.style.maxHeight = '';
-      const room = panel.offsetHeight <= below || below >= above ? below : above;
-      panel.style.maxHeight = `${Math.max(room, 80)}px`;
-      panel.style.top = room === below ? `${at.bottom + 4}px` : `${Math.max(4, at.top - 4 - panel.offsetHeight)}px`;
-      panel.style.left = `${Math.max(4, Math.min(at.left, window.innerWidth - panel.offsetWidth - 4))}px`;
+      const spot = placeList(arrow.current!.closest('.split')!.getBoundingClientRect(),
+        { width: panel.offsetWidth, height: panel.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+      panel.style.maxHeight = `${spot.maxHeight}px`;
+      panel.style.top = `${spot.top}px`;
+      panel.style.left = `${spot.left}px`;
       window.addEventListener('scroll', close, true);
       window.addEventListener('resize', close);
     };
