@@ -19,6 +19,36 @@ const A = () => leaf('no', 1, 'A'), B = () => leaf('no', 2, 'B'), C = () => leaf
 const at = (...trail: number[]) => ({ rung: 0, trail });
 
 describe('inserting', () => {
+  it('adds a parallel path beside an element alone on its path, instead of nesting a branch', () => {
+    // A coil on its own path: Branch adds a path to the same branch, below it, and selects it.
+    let edit = branchSelected(one(A(), branch([Q()], [leaf('coil', 5, 'Q1')])), at(1, 1, 0));
+    expect(text(edit)).toEqual(['A [(Q0), (Q1), ]']);
+    expect(edit.sel).toEqual(at(1, 2));
+    edit = insertCoil(edit.project, edit.sel, 'Q2');
+    expect(text(edit)).toEqual(['A [(Q0), (Q1), (Q2)]']);
+    // The same for a contact alone on its path.
+    edit = branchSelected(one(branch([A()], [B()]), Q()), at(0, 0, 0));
+    expect(text(edit)).toEqual(['[A, , B] (Q0)']);
+    expect(edit.sel).toEqual(at(0, 1));
+  });
+  it('merges a branch drawn alone inside another path at the next edit, keeping the selection', () => {
+    // Saved by an earlier editor: Q1, Q2 nested inside the second path of the coil branch.
+    const nested = one(A(), branch([Q()], [branch([leaf('coil', 5, 'Q1')], [leaf('coil', 6, 'Q2')])]));
+    expect(text(insertContact(nested, at(0), 'no', 'B'))).toEqual(['A B [(Q0), (Q1), (Q2)]']);
+    // A selection inside the merged branch follows its element; one on the merged branch moves to the outer one.
+    const renamed = insertContact(nested, at(1, 1, 0, 1, 0), 'no', 'B');
+    expect(text(renamed)).toEqual(['A [(Q0), (Q1), B (Q2)]']);
+    expect(renamed.sel).toEqual(at(1, 2, 0));
+  });
+  it('opens a project saved with a branch nested alone inside another path as one level', () => {
+    const nested = one(A(), branch([Q()], [branch([leaf('coil', 5, 'Q1')], [leaf('coil', 6, 'Q2')])]));
+    const opened = openProject(saveProject(nested));
+    expect(opened.ok && text(opened.project)).toEqual(['A [(Q0), (Q1), (Q2)]']);
+    // A branch after a contact on its path is a real nesting, and stays.
+    const gated = one(A(), branch([Q()], [B(), branch([leaf('coil', 5, 'Q1')], [leaf('coil', 6, 'Q2')])]));
+    const kept = openProject(saveProject(gated));
+    expect(kept.ok && text(kept.project)).toEqual(['A [(Q0), B [(Q1), (Q2)]]']);
+  });
   it('builds the latch the way a student would, and it compiles', () => {
     expect(text(latchExample())).toEqual(['[Start, Motor] /Stop (Motor)']);
     expect(compileProject(latchExample()).ok).toBe(true);

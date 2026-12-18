@@ -1,3 +1,4 @@
+import { flattenBranches } from './branches';
 import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
 import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from '../ir/strict';
@@ -61,7 +62,9 @@ export function openProject(text: string): OpenedProject {
     let data: unknown;
     try { data = JSON.parse(text); } catch { throw new Error('This file is not valid JSON.'); }
     rejectDuplicateKeys(text);
-    const project = readProject(data);
+    const read = readProject(data);
+    // Older editors could nest a branch alone inside another branch's path: open it as one level.
+    const project = { ...read, rungs: read.rungs.map(rung => ({ ...rung, elements: flattenBranches(rung.elements, null).series })) };
     // The editor keeps projects laid out as Save writes them, so a compact file must still fit once laid out.
     requireValid(bytes(saveProject(project)) <= projectLimits.bytes,
       'The project would exceed the 1 MiB file limit once saved by this editor. Shorten some comments.');
