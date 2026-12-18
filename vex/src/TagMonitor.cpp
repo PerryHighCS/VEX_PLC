@@ -4,7 +4,7 @@
 namespace plc_vex {
 namespace {
 std::string role_heading(plc::Role role, bool continued) {
-  const char* name = role == plc::Role::input ? "Inputs" : role == plc::Role::output ? "Outputs" : "Internal bits";
+  const char* name = role == plc::Role::input ? "Inputs" : role == plc::Role::output ? "Outputs" : "Internal";
   return continued ? std::string(name) + " (cont.)" : name;
 }
 // Text sits 19 pixels below the top of its 26-pixel row, leaving room for descenders.
@@ -21,9 +21,18 @@ std::string TagMonitor::fit(const std::string& name, std::size_t chars) {
   return name.substr(0, starts[chars - 1]) + ".";
 }
 
+TagMonitor::Label TagMonitor::label(const std::string& name, std::int32_t value) {
+  const auto number = std::to_string(value);
+  // One space between the name and the value; a name needs two characters, so a cut one is not just ".".
+  const auto room = number.size() + 1 < name_chars ? name_chars - number.size() - 1 : 0;
+  return {room >= 2 ? fit(name, room) : std::string(), number};
+}
+
 void TagMonitor::show(const plc::LoadedProgram& program) {
   name_ = program.name;
   names_ = program.tag_names;
+  types_ = program.program.types;
+  types_.resize(names_.size(), plc::TagType::boolean);
   cells_.clear(); headings_.clear();
   // Each role starts on a new row with its heading; a heading never ends a page.
   std::size_t page = 0, row = 0, column = 0;
@@ -91,12 +100,13 @@ void TagMonitor::draw_page() {
   for (const auto& heading : headings_) {
     if (heading.page == page_) screen_.text(heading.area.x + 2, heading.area.y + baseline, role_heading(heading.role, heading.continued), Ink::green, Ink::black);
   }
-  drawn_.assign(names_.size(), -1);
+  drawn_.assign(names_.size(), not_drawn);
   has_drawn_ = false;  // A new page fills in at the next update, without waiting out redraw_ms.
   behind_ = false; next_cell_ = 0;
 }
 
-void TagMonitor::draw_cell(const Cell& cell, bool on) {
+void TagMonitor::draw_cell(const Cell& cell, std::int64_t value) {
+  const bool integer = types_[cell.tag] == plc::TagType::integer, on = !integer && value != 0;
   const Rect box{cell.area.x + 2, cell.area.y + 2, cell.area.width - 4, cell.area.height - 4};
   const Ink back = on ? Ink::white : Ink::black, ink = on ? Ink::black : Ink::white;
   screen_.fill(box, back);
@@ -107,10 +117,18 @@ void TagMonitor::draw_cell(const Cell& cell, bool on) {
     screen_.fill({box.x, box.y, 1, box.height}, Ink::gray);
     screen_.fill({box.x + box.width - 1, box.y, 1, box.height}, Ink::gray);
   }
-  screen_.text(cell.area.x + inset, cell.area.y + baseline, fit(names_[cell.tag], name_chars), ink, back);
+  if (!integer) {
+    screen_.text(cell.area.x + inset, cell.area.y + baseline, fit(names_[cell.tag], name_chars), ink, back);
+    return;
+  }
+  const auto text = label(names_[cell.tag], static_cast<std::int32_t>(value));
+  if (!text.name.empty()) screen_.text(cell.area.x + inset, cell.area.y + baseline, text.name, ink, back);
+  // The value is right-aligned; the longest, -2147483648, still starts inside the outline.
+  const int right = cell.area.x + cell.area.width - inset;
+  screen_.text(right - static_cast<int>(text.value.size()) * 10, cell.area.y + baseline, text.value, ink, back);
 }
 
-std::size_t TagMonitor::update(const plc::Values& values, std::uint64_t now_ms, std::uint64_t scans) {
+std::size_t TagMonitor::update(const plc::Values& values, const plc::Integers& integers, std::uint64_t now_ms, std::uint64_t scans) {
   if (!shown_) return 0;
   if (!has_rate_start_) { rate_start_ = now_ms; rate_scans_ = scans; has_rate_start_ = true; }
   else if (now_ms - rate_start_ >= rate_ms) {
@@ -136,10 +154,10 @@ std::size_t TagMonitor::update(const plc::Values& values, std::uint64_t now_ms, 
   for (; next_cell_ < cells_.size(); ++next_cell_) {
     const Cell& cell = cells_[next_cell_];
     if (cell.page != page_) continue;
-    const signed char value = values[cell.tag] ? 1 : 0;
+    const std::int64_t value = types_[cell.tag] == plc::TagType::integer ? integers[cell.tag] : values[cell.tag] ? 1 : 0;
     if (drawn_[cell.tag] == value) continue;
     if (drawn == cells_per_update) { behind_ = true; break; }
-    draw_cell(cell, value != 0);
+    draw_cell(cell, value);
     drawn_[cell.tag] = value;
     ++drawn;
   }

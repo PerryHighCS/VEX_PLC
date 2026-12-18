@@ -160,6 +160,28 @@ int main(int argc, char** argv) {
   check(bool(hardware.write(outputs)) && driver.events.back().op=="run", "the run tag still runs it");
   driver.events.clear(); hardware.shutdown();
   check(driver.events.back().op=="stop" && driver.events.back().stop==StopMode::coast, "fault coasts despite the stop tag");
+  {
+    // A direction or stop mode from an integer tag is refused before any device attaches, even when a caller
+    // skips the loader. A program without types is all Boolean.
+    auto typed = program;
+    typed.program.tags.push_back(Role::internal);
+    typed.program.types.resize(typed.program.tags.size() - 1, TagType::boolean);
+    typed.program.types.push_back(TagType::integer);
+    typed.program.initial.resize(typed.program.tags.size(), 0);
+    typed.hardware.push_back({});
+    const auto integer = static_cast<std::uint16_t>(typed.program.tags.size() - 1);
+    auto& motor = typed.hardware[2];
+    motor.stop_tag = no_tag; motor.direction_tag = integer;
+    auto before = driver.attaches;
+    check(!hardware.configure(typed) && driver.attaches == before, "direction from an integer tag rejected before attach");
+    motor.direction_tag = no_tag; motor.stop_tag = integer;
+    check(!hardware.configure(typed) && driver.attaches == before, "stop mode from an integer tag rejected before attach");
+    motor.stop_tag = 0;
+    check(bool(hardware.configure(typed)), "a Boolean stop tag beside an integer tag configures");
+    auto untyped = program;
+    untyped.program.types.clear(); untyped.program.initial.clear();
+    check(bool(hardware.configure(untyped)), "no types means Boolean selector tags");
+  }
   binding.stop_tag=2;
   check(!hardware.configure(program), "a motor cannot take its stop mode from its own tag");
   binding.stop_tag=max_tags;
@@ -215,6 +237,8 @@ int main(int argc, char** argv) {
   check(!hardware.configure(program), "unknown typed device rejected");
   program.hardware[2] = {Device::digital_output,8};
   program.program.tags.push_back(Role::output);
+  program.program.types.push_back(TagType::boolean);
+  program.program.initial.push_back(0);
   program.program.networks.push_back({{{Opcode::constant,0,7},{Opcode::write,3,7}},7});
   program.hardware.push_back({Device::servo,7});
   check(bool(hardware.configure(program)), "multiple outputs configure");

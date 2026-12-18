@@ -1,5 +1,7 @@
 #pragma once
 #include "plc/loader.hpp"
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -23,7 +25,8 @@ public:
 };
 
 // The running program's tags on the Brain screen, grouped by role in declaration order: a tag that is
-// OFF is white on black, and one that is ON is black on white. It reads values only from the caller,
+// OFF is white on black, and one that is ON is black on white. An integer tag is white on black, with its
+// value at the right of the cell and its name cut to fit beside it. It reads values only from the caller,
 // after a scan, and redraws only tags that changed, at most every redraw_ms. Each update draws at most
 // cells_per_update tags, and a page change draws its frame in one update and its tags in later ones, so
 // the screen work after a scan stays short and bounded; the rest waits for the next scan.
@@ -53,7 +56,9 @@ public:
   void show(const plc::LoadedProgram& program);
   // After a scan: redraw tags on this page whose value changed, and the scan rate once a second.
   // Returns how many tags were drawn.
-  std::size_t update(const plc::Values& values, std::uint64_t now_ms, std::uint64_t scans);
+  std::size_t update(const plc::Values& values, const plc::Integers& integers, std::uint64_t now_ms, std::uint64_t scans);
+  // For a program with no integer tags.
+  std::size_t update(const plc::Values& values, std::uint64_t now_ms, std::uint64_t scans) { return update(values, plc::Integers{}, now_ms, scans); }
   // The touch screen's state, polled. A press on an arrow pages at the next update; Test fault acts only once held long enough.
   Action touch(bool pressing, int x, int y, std::uint64_t now_ms);
 
@@ -63,18 +68,24 @@ public:
   const std::vector<Heading>& headings() const { return headings_; }
   // A name cut to fit its cell, ending in "." when cut. Counts UTF-8 characters, never splitting one.
   static std::string fit(const std::string& name, std::size_t chars);
+  // An integer tag's cell text: its name cut to fit beside the value, or the value alone when the name has
+  // no room for two characters. The value is never cut.
+  struct Label { std::string name, value; };
+  static Label label(const std::string& name, std::int32_t value);
 
 private:
   void draw_page();
   void draw_header(std::uint64_t rate, bool has_rate);
-  void draw_cell(const Cell& cell, bool on);
+  void draw_cell(const Cell& cell, std::int64_t value);
   void draw_test_button(bool held);
   Screen& screen_;
   std::string name_;
   std::vector<std::string> names_;
+  std::vector<plc::TagType> types_;
   std::vector<Cell> cells_;
   std::vector<Heading> headings_;
-  std::vector<signed char> drawn_;  // -1 until drawn on this page, else the value shown.
+  std::vector<std::int64_t> drawn_;  // not_drawn until drawn on this page, else the value shown.
+  static constexpr std::int64_t not_drawn = std::numeric_limits<std::int64_t>::min();
   std::size_t page_ = 0, pages_ = 1;
   bool shown_ = false, has_drawn_ = false, pressed_ = false, holding_ = false, faulted_ = false;
   // page_pending_: a page was chosen and its frame not yet drawn. behind_: a redraw pass hit its limit and

@@ -10,14 +10,29 @@ constexpr std::size_t max_networks = 256;
 constexpr std::size_t max_instructions = 8192;
 constexpr std::size_t max_stack_depth = 128;
 
+constexpr std::uint16_t no_tag = 0xFFFF;
+
 enum class Role { input, output, internal };
-enum class Opcode { read, constant, logical_not, logical_and, logical_or, duplicate, write, set, reset, rise, fall };
+// Boolean tags hold ON or OFF; integer tags hold a whole number in 32 bits.
+enum class TagType : std::uint8_t { boolean, integer };
+enum class Opcode {
+  read, constant, logical_not, logical_and, logical_or, duplicate, write, set, reset, rise, fall,
+  // Integer compares push a Boolean; MOVE pops one and, if it is true, stores a number in an integer tag.
+  equal, not_equal, greater, greater_equal, less, less_equal, move
+};
+// An integer value: an integer tag's, or a fixed number when tag is no_tag.
+struct Operand {
+  std::uint16_t tag = no_tag;
+  std::int32_t number = 0;
+};
 struct Instruction {
   Opcode opcode;
-  // Tag index for READ/WRITE/SET/RESET; 0/1 for CONST; for RISE/FALL, the edge
+  // Tag index for READ/WRITE/SET/RESET and MOVE's destination; 0/1 for CONST; for RISE/FALL, the edge
   // memory slot, numbered 0, 1, 2... in program order.
   std::uint16_t operand = 0;
   std::int64_t source_node_id = -1;
+  // A compare's two sides; MOVE's value is left.
+  Operand left{}, right{};
 };
 struct Network {
   std::vector<Instruction> evaluate;
@@ -27,5 +42,9 @@ struct Network {
 struct Program {
   std::vector<Role> tags;
   std::vector<Network> networks;
+  // One per tag, or empty when every tag is Boolean.
+  std::vector<TagType> types;
+  // Each tag's start value, one per tag, or empty when every tag starts at 0. Boolean tags start at 0 (OFF).
+  std::vector<std::int32_t> initial;
 };
 } // namespace plc
