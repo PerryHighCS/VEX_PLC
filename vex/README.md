@@ -56,9 +56,9 @@ On fault or explicit stop, every configured Smart/MC29 motor receives a coast/st
 
 ## Brain screen
 
-While a program runs, the screen shows its name, `Running` with the scans completed per second, and every tag by name: inputs, then outputs, then internal bits, each in declaration order. A tag that is OFF is white on black; one that is ON is black on white. Names longer than ten characters are cut, ending in a dot. When the tags do not fit, the page number shows at the top right and the arrows above the PLC badge page through them. The monitor reads tag values only between scans and redraws only tags that changed, at most ten times a second.
+While a program runs, the screen shows its name, `Running` with the scans completed per second, and every tag by name: inputs, then outputs, then internal bits, each in declaration order. A tag that is OFF is white on black; one that is ON is black on white. Names longer than ten characters are cut, ending in a dot. When the tags do not fit, the page number shows at the top right and the arrows above the PLC badge page through them. The monitor reads tag values only between scans and redraws only tags that changed, at most ten times a second. It draws right after a scan, at most eight tags at a time, and a new page's frame and tags over the next few scans, so the screen work between scans stays short. Measure the scan rate on the Brain to confirm it.
 
-Hold **Test fault** for two seconds to stop the program as a fault would: every output gets its fault shutdown, and the screen says `PLC stopped: Test fault` until the program is restarted. A shorter touch, or sliding off the button, does nothing. This allows fault checks with 3-wire devices, which have no fault to provoke. The tag monitor shows bits only; integer tags come with phase 3.
+Hold **Test fault** for two seconds to stop the program as a fault would: the controller sends every output its fault shutdown, and the screen says `PLC stopped: Test fault` until the program is restarted. The screen cannot confirm that each device received its command: check that each one stopped. A shorter touch, or sliding off the button, does nothing. This allows fault checks with 3-wire devices, which have no fault to provoke. The tag monitor shows bits only; integer tags come with phase 3.
 
 ## Bench test
 

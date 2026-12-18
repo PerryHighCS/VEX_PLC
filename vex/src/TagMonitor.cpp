@@ -12,8 +12,13 @@ constexpr int baseline = 19, inset = 6;
 } // namespace
 
 std::string TagMonitor::fit(const std::string& name, std::size_t chars) {
-  if (name.size() <= chars) return name;
-  return name.substr(0, chars - 1) + ".";
+  // The byte where each character starts: a UTF-8 continuation byte is 10xxxxxx.
+  std::vector<std::size_t> starts;
+  for (std::size_t i = 0; i < name.size(); ++i) {
+    if ((static_cast<unsigned char>(name[i]) & 0xC0) != 0x80) starts.push_back(i);
+  }
+  if (starts.size() <= chars) return name;
+  return name.substr(0, starts[chars - 1]) + ".";
 }
 
 void TagMonitor::show(const plc::LoadedProgram& program) {
@@ -46,6 +51,7 @@ void TagMonitor::show(const plc::LoadedProgram& program) {
   pages_ = cells_.empty() ? 1 : cells_.back().page + 1;
   page_ = 0;
   shown_ = true; has_drawn_ = false; pressed_ = holding_ = faulted_ = false; has_rate_start_ = false;
+  page_pending_ = behind_ = false;
   screen_.fill({0, 0, screen_width, screen_height}, Ink::black);
   draw_header(0, false);
   draw_test_button(false);
@@ -110,17 +116,27 @@ std::size_t TagMonitor::update(const plc::Values& values, std::uint64_t now_ms, 
     draw_header((scans - rate_scans_) * 1000 / (now_ms - rate_start_), true);
     rate_start_ = now_ms; rate_scans_ = scans;
   }
-  if (has_drawn_ && now_ms - last_draw_ < redraw_ms) return 0;
+  // A new page: its frame now, its tags from the next update.
+  if (page_pending_) {
+    page_pending_ = false;
+    draw_header(0, false); has_rate_start_ = false;
+    draw_page();
+    return 0;
+  }
+  if (has_drawn_ && !behind_ && now_ms - last_draw_ < redraw_ms) return 0;
+  if (!behind_) last_draw_ = now_ms;
   std::size_t drawn = 0;
+  behind_ = false;
   for (const auto& cell : cells_) {
     if (cell.page != page_) continue;
     const signed char value = values[cell.tag] ? 1 : 0;
     if (drawn_[cell.tag] == value) continue;
+    if (drawn == cells_per_update) { behind_ = true; break; }
     draw_cell(cell, value != 0);
     drawn_[cell.tag] = value;
     ++drawn;
   }
-  has_drawn_ = true; last_draw_ = now_ms;
+  has_drawn_ = true;
   return drawn;
 }
 
@@ -130,8 +146,8 @@ TagMonitor::Action TagMonitor::touch(bool pressing, int x, int y, std::uint64_t 
   pressed_ = pressing;
   if (began) {
     if (test_button.contains(x, y)) { holding_ = true; faulted_ = false; hold_start_ = now_ms; draw_test_button(true); }
-    else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; draw_header(0, false); has_rate_start_ = false; draw_page(); }
-    else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; draw_header(0, false); has_rate_start_ = false; draw_page(); }
+    else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; page_pending_ = true; }
+    else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; page_pending_ = true; }
     return Action::none;
   }
   if (!holding_) return Action::none;

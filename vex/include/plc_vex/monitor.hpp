@@ -24,7 +24,9 @@ public:
 
 // The running program's tags on the Brain screen, grouped by role in declaration order: a tag that is
 // OFF is white on black, and one that is ON is black on white. It reads values only from the caller,
-// after a scan, and redraws only tags that changed, at most every redraw_ms, so drawing never delays scans.
+// after a scan, and redraws only tags that changed, at most every redraw_ms. Each update draws at most
+// cells_per_update tags, and a page change draws its frame in one update and its tags in later ones, so
+// the screen work after a scan stays short and bounded; the rest waits for the next scan.
 // A Test fault button, held for test_fault_hold_ms, asks the caller to stop the program as a fault would.
 class TagMonitor {
 public:
@@ -37,6 +39,7 @@ public:
   static constexpr Rect next_button{424, 84, 52, 50};
   static constexpr int columns = 3, rows = 8, cell_width = 120, cell_height = 26, grid_top = 30;
   static constexpr std::uint64_t redraw_ms = 100, rate_ms = 1000, test_fault_hold_ms = 2000;
+  static constexpr std::size_t cells_per_update = 8;
   // Characters that fit in a tag's cell.
   static constexpr std::size_t name_chars = 10;
 
@@ -51,14 +54,14 @@ public:
   // After a scan: redraw tags on this page whose value changed, and the scan rate once a second.
   // Returns how many tags were drawn.
   std::size_t update(const plc::Values& values, std::uint64_t now_ms, std::uint64_t scans);
-  // The touch screen's state, polled. Paging acts on a press; Test fault only once held long enough.
+  // The touch screen's state, polled. A press on an arrow pages at the next update; Test fault acts only once held long enough.
   Action touch(bool pressing, int x, int y, std::uint64_t now_ms);
 
   std::size_t page() const { return page_; }
   std::size_t pages() const { return pages_; }
   const std::vector<Cell>& cells() const { return cells_; }
   const std::vector<Heading>& headings() const { return headings_; }
-  // A name cut to fit its cell, ending in "." when cut.
+  // A name cut to fit its cell, ending in "." when cut. Counts UTF-8 characters, never splitting one.
   static std::string fit(const std::string& name, std::size_t chars);
 
 private:
@@ -74,6 +77,8 @@ private:
   std::vector<signed char> drawn_;  // -1 until drawn on this page, else the value shown.
   std::size_t page_ = 0, pages_ = 1;
   bool shown_ = false, has_drawn_ = false, pressed_ = false, holding_ = false, faulted_ = false;
+  // page_pending_: a page was chosen and its frame not yet drawn. behind_: the last update hit its limit.
+  bool page_pending_ = false, behind_ = false;
   std::uint64_t last_draw_ = 0, rate_start_ = 0, rate_scans_ = 0, hold_start_ = 0;
   bool has_rate_start_ = false;
 };
