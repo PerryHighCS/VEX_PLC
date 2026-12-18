@@ -29,6 +29,8 @@ static EmbeddedStorage storage;
 class BrainScreen final : public plc_vex::Screen {
 public:
   void fill(const plc_vex::Rect& area, plc_vex::Ink ink) override {
+    // drawRectangle fills with its color but outlines with the pen, so both are set: the whole area is one ink.
+    brain.Screen.setPenColor(color(ink));
     brain.Screen.drawRectangle(area.x, area.y, area.width, area.height, color(ink));
   }
   void text(int x, int baseline, const std::string& text, plc_vex::Ink ink, plc_vex::Ink background) override {

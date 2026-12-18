@@ -77,8 +77,10 @@ private:
   std::vector<signed char> drawn_;  // -1 until drawn on this page, else the value shown.
   std::size_t page_ = 0, pages_ = 1;
   bool shown_ = false, has_drawn_ = false, pressed_ = false, holding_ = false, faulted_ = false;
-  // page_pending_: a page was chosen and its frame not yet drawn. behind_: the last update hit its limit.
+  // page_pending_: a page was chosen and its frame not yet drawn. behind_: a redraw pass hit its limit and
+  // continues from next_cell_ at the next update, before any earlier cell is revisited.
   bool page_pending_ = false, behind_ = false;
+  std::size_t next_cell_ = 0;
   std::uint64_t last_draw_ = 0, rate_start_ = 0, rate_scans_ = 0, hold_start_ = 0;
   bool has_rate_start_ = false;
 };
