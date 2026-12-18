@@ -28,6 +28,16 @@ export function rungSlotAt(ladder: HTMLElement, y: number): number {
   }).length;
 }
 
+/** Where a branch end lands after taking in `by` neighbours (> 0) or giving back `-by` of its own (< 0). */
+export function stretchEdge(branch: HTMLElement, side: 'left' | 'right', by: number): number {
+  const siblings = cells(branch.parentElement);
+  const at = siblings.indexOf(branch);
+  const span = cells(branch.querySelector('[data-series]'));
+  const box = (cell: globalThis.Element | undefined) => cell?.getBoundingClientRect() ?? branch.getBoundingClientRect();
+  if (side === 'right') return box(by > 0 ? siblings[at + by] : by < 0 ? span[span.length - 1 + by] : undefined).right;
+  return box(by > 0 ? siblings[at - by] : by < 0 ? span[-by] : undefined).left;
+}
+
 /** How many neighbours a branch end dragged to x takes in (> 0) or gives back (< 0). */
 export function stretchBy(branch: HTMLElement, side: 'left' | 'right', x: number): number {
   const siblings = cells(branch.parentElement);

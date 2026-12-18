@@ -162,6 +162,9 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .editor .empty-path { margin-top: calc(var(--row) + 1px); height: 30px; padding: 0 10px; border: 1px dashed #87998e; background: white; color: #536258; font-size: .8rem; font-weight: 400; white-space: nowrap; }
 .editor .empty-path[aria-pressed="true"] { border: 2px solid var(--sel); color: #7c4612; }
 .branch-handle { position: absolute; z-index: 2; top: calc(var(--row) + 9px); width: 14px; height: 14px; border-radius: 50%; background: var(--sel); border: 2px solid white; cursor: ew-resize; touch-action: none; }
+/* The dot slides between the places it can reach while dragged, and lands without sliding when dropped. */
+.branch-handle.is-pulled { transition: transform 90ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .branch-handle.is-pulled { transition: none; } }
 .branch-handle.left { left: -6px; }
 .branch-handle.right { right: -6px; }
 .drop-marker { flex: none; width: 4px; height: 56px; border-radius: 2px; background: var(--sel); }

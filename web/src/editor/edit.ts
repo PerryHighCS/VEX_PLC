@@ -129,6 +129,19 @@ export function canResize(project: Project, sel: Selection, side: Side, by: 1 | 
   if (by < 0) return branch.paths[0].length > 1;
   return side === 'left' ? index > 0 : index + 1 < outer.length && !hasCoil(outer[index + 1]);
 }
+/** How far one end of the selected branch can move: `min` gives back that many elements, `max` takes in that many. */
+export function resizeRange(project: Project, sel: Selection, side: Side): { min: number; max: number } {
+  const trail = sel && branchOf(project.rungs, sel);
+  if (!sel || !trail) return { min: 0, max: 0 };
+  const branch = elementAt(project.rungs, { rung: sel.rung, trail }) as Branch;
+  const outer = seriesAt(project.rungs, sel.rung, trail.slice(0, -1))!;
+  const index = trail[trail.length - 1];
+  if (side === 'right' && hasCoil(branch)) return { min: 0, max: 0 };
+  let max = 0;
+  if (side === 'left') max = index;
+  else while (index + 1 + max < outer.length && !hasCoil(outer[index + 1 + max])) ++max;
+  return { min: 1 - branch.paths[0].length, max };
+}
 export function resize(project: Project, sel: LadderSel, side: Side, by: number): Edit {
   let edit: Edit = { project, sel };
   const step = by < 0 ? -1 : 1;
