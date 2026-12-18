@@ -203,5 +203,23 @@ int main() {
   screen.clear();
   monitor.update(bits, numbers, 40600, 30);
   check(screen.find("1") && screen.find("Count") && screen.find("1")->ink == Ink::white, "a value of 1 is a number, not ON");
-  std::cout << "Monitor checks passed: layout, paging, change detection, integers, Test fault hold\n";
+
+  // Timers and counters show their value like an integer, black on white while their done bit is ON, and
+  // redraw when either changes. A negative count keeps its done bit apart from its value.
+  auto blocks = program({{"Start", Role::input}, {"Delay", Role::internal}, {"Parts", Role::internal}});
+  blocks.program.types = {TagType::boolean, TagType::timer, TagType::counter};
+  screen.clear();
+  monitor.show(blocks);
+  bits = {}; numbers = {};
+  numbers[1] = 1500; numbers[2] = -3; bits[2] = true;
+  monitor.update(bits, numbers, 50000, 0);
+  check(screen.find("1500") && screen.find("1500")->ink == Ink::white && screen.find("Delay"), "a timing timer shows its value, white on black");
+  check(screen.find("-3") && screen.find("-3")->ink == Ink::black && screen.find("-3")->background == Ink::white, "a done counter is black on white");
+  screen.clear();
+  bits[1] = true;
+  check(monitor.update(bits, numbers, 50200, 10) == 1 && screen.find("1500")->ink == Ink::black, "a done bit turning ON redraws, value unchanged");
+  screen.clear();
+  bits[2] = false;
+  check(monitor.update(bits, numbers, 50400, 20) == 1 && screen.find("-3")->ink == Ink::white, "a done bit turning OFF redraws a negative count");
+  std::cout << "Monitor checks passed: layout, paging, change detection, integers, timers and counters, Test fault hold\n";
 }

@@ -176,6 +176,15 @@ int main(int argc, char** argv) {
     check(!hardware.configure(typed) && driver.attaches == before, "direction from an integer tag rejected before attach");
     motor.direction_tag = no_tag; motor.stop_tag = integer;
     check(!hardware.configure(typed) && driver.attaches == before, "stop mode from an integer tag rejected before attach");
+    // A timer's or counter's done bit is not a Boolean tag either.
+    for (const auto kind : {TagType::timer, TagType::counter}) {
+      typed.program.types.back() = kind;
+      motor.stop_tag = no_tag; motor.direction_tag = integer;
+      check(!hardware.configure(typed) && driver.attaches == before, "direction from a timer or counter rejected before attach");
+      motor.direction_tag = no_tag; motor.stop_tag = integer;
+      check(!hardware.configure(typed) && driver.attaches == before, "stop mode from a timer or counter rejected before attach");
+    }
+    typed.program.types.back() = TagType::integer;
     motor.stop_tag = 0;
     check(bool(hardware.configure(typed)), "a Boolean stop tag beside an integer tag configures");
     auto untyped = program;

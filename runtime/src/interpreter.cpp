@@ -1,4 +1,5 @@
 #include "plc/interpreter.hpp"
+#include <limits>
 
 namespace plc {
 Result validate(const Program& program) {
@@ -9,25 +10,34 @@ Result validate(const Program& program) {
   const auto count = program.tags.size();
   if ((!program.types.empty() && program.types.size() != count) || (!program.initial.empty() && program.initial.size() != count))
     return {Error::invalid_program};
-  const auto integer = [&](std::size_t tag) { return !program.types.empty() && program.types[tag] == TagType::integer; };
+  const auto type = [&](std::size_t tag) { return program.types.empty() ? TagType::boolean : program.types[tag]; };
+  const auto integer = [&](std::size_t tag) { return type(tag) == TagType::integer; };
   for (std::size_t i = 0; i < count; ++i) {
     const auto role = program.tags[i];
     if (role != Role::input && role != Role::output && role != Role::internal)
       return {Error::invalid_program};
-    if (!program.types.empty() && program.types[i] != TagType::boolean && program.types[i] != TagType::integer)
+    const auto kind = type(i);
+    if (kind != TagType::boolean && kind != TagType::integer && kind != TagType::timer && kind != TagType::counter)
       return {Error::invalid_program};
-    // Integer tags are internal for now; Boolean tags start OFF.
-    if (integer(i) ? role != Role::internal : !program.initial.empty() && program.initial[i] != 0)
-      return {Error::invalid_program};
+    // Integer, timer, and counter tags are internal for now; only integer tags have a start value.
+    if (kind != TagType::boolean && role != Role::internal) return {Error::invalid_program};
+    if (!integer(i) && !program.initial.empty() && program.initial[i] != 0) return {Error::invalid_program};
   }
-  const auto value = [&](const Operand& operand) { return operand.tag == no_tag || (operand.tag < count && integer(operand.tag)); };
+  // A number, or a tag with a value: an integer tag, or a timer's or counter's value.
+  const auto value = [&](const Operand& operand) {
+    return operand.tag == no_tag || (operand.tag < count && type(operand.tag) != TagType::boolean);
+  };
   // Each non-input Boolean tag has exactly one WRITE, or any number of SET and RESET. Integer tags
-  // take any number of MOVEs, or none, keeping their start value.
-  enum class Writer : std::uint8_t { none, write, latch, move };
+  // take any number of MOVEs, or none, keeping their start value. Each timer and counter is run by
+  // exactly one instruction of its kind; RES does not count.
+  enum class Writer : std::uint8_t { none, write, latch, move, timer, counter };
   std::array<Writer, max_tags> writers{};
   const auto claim = [&](std::uint16_t tag, Writer kind) {
-    if (tag >= count || program.tags[tag] == Role::input || integer(tag) != (kind == Writer::move)) return false;
-    if (writers[tag] != Writer::none && (kind == Writer::write || writers[tag] != kind)) return false;
+    if (tag >= count || program.tags[tag] == Role::input) return false;
+    const auto needed = kind == Writer::move ? TagType::integer : kind == Writer::timer ? TagType::timer :
+      kind == Writer::counter ? TagType::counter : TagType::boolean;
+    if (type(tag) != needed) return false;
+    if (writers[tag] != Writer::none && ((kind != Writer::latch && kind != Writer::move) || writers[tag] != kind)) return false;
     writers[tag] = kind;
     return true;
   };
@@ -89,23 +99,44 @@ Result validate(const Program& program) {
         --depth;
         writes = true;
         break;
+      case Opcode::on_delay:
+      case Opcode::off_delay:
+      case Opcode::pulse:
+      case Opcode::count_up:
+      case Opcode::count_down: {
+        const bool timer = instruction.opcode == Opcode::on_delay || instruction.opcode == Opcode::off_delay || instruction.opcode == Opcode::pulse;
+        if (depth < 1 || !value(instruction.left) || !claim(instruction.operand, timer ? Writer::timer : Writer::counter)) return invalid;
+        --depth;
+        writes = true;
+        break;
+      }
+      case Opcode::reset_block:
+        if (depth < 1 || instruction.operand >= count || (type(instruction.operand) != TagType::timer && type(instruction.operand) != TagType::counter))
+          return invalid;
+        --depth;
+        writes = true;
+        break;
       default: return invalid;
       }
       if (depth > max_stack_depth) return invalid;
     }
     if (depth != 0 || !writes) return {Error::invalid_program, network.source_node_id};
   }
+  // Integer tags need no writer; every other tag that is not an input does, including each timer and counter.
   for (std::size_t i = 0; i < count; ++i) {
     if (program.tags[i] != Role::input && !integer(i) && writers[i] == Writer::none) return {Error::invalid_program};
   }
   return {};
 }
 
-// Every value off or zero, and no edge memory.
+// Every value off or zero, no edge memory, and every timer and counter at rest.
 void Interpreter::clear() {
   values_.fill(false);
   integers_.fill(0);
   edges_.reset();
+  timing_.reset();
+  before_.reset();
+  started_.fill(0);
 }
 
 void Interpreter::unload() {
@@ -127,6 +158,18 @@ Result Interpreter::load(const Program& program) {
   status_ = validate(program);
   if (!status_) { program_ = {}; return status_; }
   program_ = program;
+  // Each timer's or counter's own instruction, so RES knows its kind and preset.
+  for (const auto& network : program_.networks) {
+    for (const auto& instruction : network.evaluate) {
+      switch (instruction.opcode) {
+      case Opcode::on_delay: case Opcode::off_delay: case Opcode::pulse: case Opcode::count_up: case Opcode::count_down:
+        blocks_[instruction.operand] = instruction.opcode;
+        presets_[instruction.operand] = instruction.left;
+        break;
+      default: break;
+      }
+    }
+  }
   loaded_ = true;
   return reset();
 }
@@ -163,6 +206,14 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
   auto next = snapshot;
   auto numbers = integers_;
   const auto value = [&](const Operand& operand) { return operand.tag == no_tag ? operand.number : numbers[operand.tag]; };
+  // A negative preset counts as 0.
+  const auto preset = [&](const Operand& operand) { const auto p = value(operand); return p < 0 ? 0 : p; };
+  // A running timer's value: the time since it started, never past its preset. Reaching it ends the timing.
+  const auto elapse = [&](std::uint16_t tag, std::int32_t limit) {
+    const auto since = now_ms - started_[tag];
+    numbers[tag] = since >= static_cast<std::uint64_t>(limit) ? limit : static_cast<std::int32_t>(since);
+    if (numbers[tag] >= limit) timing_[tag] = false;
+  };
   std::array<bool, max_stack_depth> stack{};
   for (const auto& network : program_.networks) {
     std::size_t depth = 0;
@@ -188,6 +239,69 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       case Opcode::less: stack[depth++] = value(instruction.left) < value(instruction.right); break;
       case Opcode::less_equal: stack[depth++] = value(instruction.left) <= value(instruction.right); break;
       case Opcode::move: if (stack[--depth]) numbers[instruction.operand] = value(instruction.left); break;
+      case Opcode::on_delay: {
+        const auto tag = instruction.operand;
+        if (!stack[--depth]) { timing_[tag] = false; numbers[tag] = 0; next[tag] = false; break; }
+        if (!timing_[tag]) { timing_[tag] = true; started_[tag] = now_ms; }
+        // Timing continues while the input stays on, so a preset raised meanwhile is still reached.
+        const auto limit = preset(instruction.left);
+        const auto since = now_ms - started_[tag];
+        numbers[tag] = since >= static_cast<std::uint64_t>(limit) ? limit : static_cast<std::int32_t>(since);
+        next[tag] = numbers[tag] >= limit;
+        break;
+      }
+      case Opcode::off_delay: {
+        const auto tag = instruction.operand;
+        const auto limit = preset(instruction.left);
+        if (stack[--depth]) { timing_[tag] = false; numbers[tag] = 0; next[tag] = true; break; }
+        if (next[tag] && !timing_[tag]) { timing_[tag] = true; started_[tag] = now_ms; }
+        if (timing_[tag]) {
+          elapse(tag, limit);
+          if (!timing_[tag]) next[tag] = false;
+        }
+        break;
+      }
+      case Opcode::pulse: {
+        const auto tag = instruction.operand;
+        const bool in = stack[--depth];
+        // The first scan only records the input, so nothing pulses at start.
+        const bool rising = scans_ != 0 && in && !before_[tag];
+        before_[tag] = in;
+        if (rising && !timing_[tag]) { timing_[tag] = true; started_[tag] = now_ms; next[tag] = true; }
+        if (timing_[tag]) {
+          elapse(tag, preset(instruction.left));
+          if (!timing_[tag]) next[tag] = false;
+        }
+        if (!timing_[tag] && !in) numbers[tag] = 0;
+        break;
+      }
+      case Opcode::count_up:
+      case Opcode::count_down: {
+        const auto tag = instruction.operand;
+        const bool in = stack[--depth];
+        const bool rising = scans_ != 0 && in && !before_[tag];
+        before_[tag] = in;
+        auto& count = numbers[tag];
+        if (instruction.opcode == Opcode::count_up) {
+          if (rising && count < std::numeric_limits<std::int32_t>::max()) ++count;
+          next[tag] = count >= value(instruction.left);
+        } else {
+          if (rising && count > std::numeric_limits<std::int32_t>::min()) --count;
+          next[tag] = count <= 0;
+        }
+        break;
+      }
+      case Opcode::reset_block: {
+        if (!stack[--depth]) break;
+        const auto tag = instruction.operand;
+        timing_[tag] = false;
+        switch (blocks_[tag]) {
+        case Opcode::count_up: numbers[tag] = 0; next[tag] = 0 >= value(presets_[tag]); break;
+        case Opcode::count_down: numbers[tag] = value(presets_[tag]); next[tag] = numbers[tag] <= 0; break;
+        default: numbers[tag] = 0; next[tag] = false; break;
+        }
+        break;
+      }
       case Opcode::rise:
       case Opcode::fall: {
         // The first scan only records the value, so nothing pulses at start.

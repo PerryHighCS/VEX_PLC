@@ -165,7 +165,8 @@ int main() {
       at = end + 1; ++listed;
       auto d = fixture();
       Json tuple = Json::array({op});
-      if (op == "READ" || op == "WRITE" || op == "SET" || op == "RESET") tuple.push_back("Q0");
+      if (op == "READ" || op == "WRITE" || op == "SET" || op == "RESET" || op == "RES") tuple.push_back("Q0");
+      else if (op == "TON" || op == "TOF" || op == "TP" || op == "CTU" || op == "CTD") { tuple.push_back("Q0"); tuple.push_back(1); }
       else if (op == "CONST") tuple.push_back(true);
       else if (op == "MOVE") { tuple.push_back(1); tuple.push_back("Q0"); }
       else if (op == "EQ" || op == "NE" || op == "GT" || op == "GE" || op == "LT" || op == "LE") { tuple.push_back(1); tuple.push_back(2); }
@@ -174,8 +175,8 @@ int main() {
       const auto status = load_program(d.dump(), ignored);
       check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
     }
-    check(listed == 18, "marker lists every opcode");
-    auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"TON"});
+    check(listed == 24, "marker lists every opcode");
+    auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"ADD"});
     LoadedProgram ignored;
     check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
   }
@@ -299,7 +300,8 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG;", "feature marker lists direction tags, motor pairs, stop tags, and integer tags");
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER;",
+      "feature marker lists direction tags, motor pairs, stop tags, integer tags, and timers and counters");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
   for (const char* stop : {"coast", "brake", "hold"}) { json = fixture(); json["hardware"]["Q0"]["stopMode"] = stop; accept(json, "stop mode"); }
@@ -368,6 +370,52 @@ int main() {
   reject_counting("WRITE to an integer tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"WRITE", "Count"}); });
   reject_counting("direction from an integer tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Count"}}; });
   reject_counting("stop mode from an integer tag", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = {{"tag", "Count"}}; });
+
+  // Timers and counters: a timer run by TON from I0 and reset by I1, its done bit read, and a counter whose
+  // preset comes from an integer tag, its value compared.
+  const auto timing = [] {
+    auto d = fixture();
+    d["tags"].push_back({{"name", "Delay"}, {"type", "timer"}, {"role", "internal"}});
+    d["tags"].push_back({{"name", "Parts"}, {"type", "counter"}, {"role", "internal"}});
+    d["tags"].push_back({{"name", "Limit"}, {"type", "int"}, {"role", "internal"}, {"initial", 5}});
+    d["networks"].push_back({{"sourceNodeId", 7}, {"evaluate", Json::parse(R"([["READ","I0"],["TON","Delay",1500]])")}, {"instructionSourceNodeIds", {7, 8}}});
+    d["networks"].push_back({{"sourceNodeId", 9}, {"evaluate", Json::parse(R"([["READ","I1"],["RES","Delay"]])")}, {"instructionSourceNodeIds", {9, 10}}});
+    d["networks"].push_back({{"sourceNodeId", 11}, {"evaluate", Json::parse(R"([["READ","Delay"],["CTU","Parts","Limit"]])")}, {"instructionSourceNodeIds", {11, 12}}});
+    d["networks"][0]["evaluate"][3] = Json::array({"GE", "Parts", "Delay"});
+    return d;
+  };
+  loaded = accept(timing(), "timer, counter, and RES");
+  check(loaded.program.types[3] == TagType::timer && loaded.program.types[4] == TagType::counter, "timer and counter types resolve");
+  const auto& ton = loaded.program.networks[1].evaluate[1];
+  check(ton.opcode == Opcode::on_delay && ton.operand == 3 && ton.left.number == 1500 && ton.source_node_id == 8, "TON resolves");
+  const auto& res = loaded.program.networks[2].evaluate[1];
+  check(res.opcode == Opcode::reset_block && res.operand == 3 && res.source_node_id == 10, "RES resolves");
+  const auto& ctu = loaded.program.networks[3].evaluate[1];
+  check(ctu.opcode == Opcode::count_up && ctu.operand == 4 && ctu.left.tag == 5, "CTU resolves, with a preset from a tag");
+  for (const char* opcode : {"TOF", "TP"}) {
+    json = timing(); json["networks"][1]["evaluate"][1][0] = opcode; accept(json, opcode);
+  }
+  json = timing(); json["networks"][3]["evaluate"][1][0] = "CTD"; accept(json, "CTD");
+  const auto reject_timing = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = timing(); change(d);
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), label + " is rejected");
+    ++cases;
+  };
+  reject_timing("timer input tag", [](Json& d) { d["tags"][3]["role"] = "input"; d["hardware"]["Delay"] = {{"device", "digitalInput"}, {"port", "C"}}; });
+  reject_timing("counter output tag", [](Json& d) { d["tags"][4]["role"] = "output"; d["hardware"]["Parts"] = {{"device", "led"}, {"port", "C"}}; });
+  reject_timing("timer with a start value", [](Json& d) { d["tags"][3]["initial"] = 0; });
+  reject_timing("TON with no preset", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay"}); });
+  reject_timing("TON on an undeclared tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Nope", 1}); });
+  reject_timing("TON with a Boolean preset", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay", true}); });
+  reject_timing("TON with a preset out of range", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay", 2147483648LL}); });
+  reject_timing("TON with a Boolean tag preset", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay", "I0"}); });
+  reject_timing("TON on a counter", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Parts", 1}); });
+  reject_timing("a second timer instruction", [](Json& d) { d["networks"][2]["evaluate"][1] = Json::array({"TP", "Delay", 1}); });
+  reject_timing("RES with a preset", [](Json& d) { d["networks"][2]["evaluate"][1] = Json::array({"RES", "Delay", 1}); });
+  reject_timing("RES on a Boolean tag", [](Json& d) { d["networks"][2]["evaluate"][1] = Json::array({"RES", "I0"}); });
+  reject_timing("direction from a timer", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Delay"}}; });
+  reject_timing("stop mode from a counter", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = {{"tag", "Parts"}}; });
 
   // Only the ladder editor's ordered format (version 2) is supported.
   json = fixture(); json["version"] = 1;
