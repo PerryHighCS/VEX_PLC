@@ -51,7 +51,7 @@ test('reads a downloaded binary file, and refuses an oversized one', async () =>
 
 test('refuses a program the Brain application file cannot run', () => {
   const uses = (...ops: string[]) => JSON.stringify({ networks: [{ evaluate: ops.map(op => [op]) }] });
-  const all = ['READ', 'CONST', 'NOT', 'AND', 'OR', 'DUP', 'WRITE', 'SET', 'RESET', 'RISE', 'FALL'];
+  const all = ['READ', 'CONST', 'NOT', 'AND', 'OR', 'DUP', 'WRITE', 'SET', 'RESET', 'RISE', 'FALL', 'EQ', 'NE', 'GT', 'GE', 'LT', 'LE', 'MOVE'];
   expect(() => checkTemplateSupports(template, uses(...all))).not.toThrow();
   const older = new TextEncoder().encode('\0VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE;\0').buffer;
   expect(() => checkTemplateSupports(older, uses('READ', 'WRITE'))).not.toThrow();
@@ -71,6 +71,11 @@ test('refuses motor settings the Brain application file cannot run', () => {
   expect(() => checkTemplateSupports(older, motors(forward, reverse))).toThrow('cannot run MOTOR_PAIR');
   expect(() => checkTemplateSupports(template, motors({ ...forward, stopMode: { tag: 'Brake' } }))).not.toThrow();
   expect(() => checkTemplateSupports(older, motors({ ...forward, stopMode: { tag: 'Brake' } }))).toThrow('cannot run STOP_TAG');
+  // An integer tag needs a Brain application that knows them, even when no instruction uses it.
+  const declares = (type: string) => JSON.stringify({ tags: [{ name: 'N', type, role: 'internal' }], networks: [{ evaluate: [['READ', 'Q']] }] });
+  expect(() => checkTemplateSupports(template, declares('int'))).not.toThrow();
+  expect(() => checkTemplateSupports(older, declares('bool'))).not.toThrow();
+  expect(() => checkTemplateSupports(older, declares('int'))).toThrow('cannot run INT_TAG');
   // A Smart Port and a 3-wire port with the same name are different ports.
   expect(() => checkTemplateSupports(older, motors({ device: 'led', port: 'A' }, { device: 'button', port: 'A' }))).toThrow('MOTOR_PAIR');
 });

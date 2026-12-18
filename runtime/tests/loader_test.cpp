@@ -299,7 +299,7 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG;", "feature marker lists direction tags, motor pairs, and stop tags");
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG;", "feature marker lists direction tags, motor pairs, stop tags, and integer tags");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
   for (const char* stop : {"coast", "brake", "hold"}) { json = fixture(); json["hardware"]["Q0"]["stopMode"] = stop; accept(json, "stop mode"); }

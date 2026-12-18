@@ -104,10 +104,13 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   for (const network of (JSON.parse(json) as { networks: { evaluate: [string, ...unknown[]][] }[] }).networks) {
     for (const [op] of network.evaluate) used.add(op);
   }
-  // Hardware features: a direction or stop mode from a tag, and two motor tags sharing one port.
+  // Features: a direction or stop mode from a tag, two motor tags sharing one port, and integer tags, which a
+  // program may declare without any instruction that uses them.
   const features = listed(text, 'VEXPLC_FEATURES ');
-  const hardware = Object.values((JSON.parse(json) as { hardware?: Record<string, { device: string; port: unknown; direction?: unknown; stopMode?: unknown }> }).hardware ?? {});
+  const parsed = JSON.parse(json) as { tags?: { type?: unknown }[]; hardware?: Record<string, { device: string; port: unknown; direction?: unknown; stopMode?: unknown }> };
+  const hardware = Object.values(parsed.hardware ?? {});
   const needs = new Set<string>();
+  if (parsed.tags?.some(tag => tag.type === 'int')) needs.add('INT_TAG');
   const ports = new Set<string>();
   for (const binding of hardware) {
     if (typeof binding.direction === 'object' && binding.direction !== null) needs.add('DIRECTION_TAG');
