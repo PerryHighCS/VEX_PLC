@@ -24,6 +24,12 @@ async function menu(page: Page, ...items: string[]) {
   await page.getByRole('button', { name: 'Program menu' }).click();
   for (const name of items) await page.getByRole('button', { name, exact: true }).click();
 }
+/** Choose a menu item that replaces changed work, and discard the changes when asked. */
+async function discardFor(page: Page, ...items: string[]) {
+  await menu(page, items[0]);
+  await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+  for (const name of items.slice(1)) await page.getByRole('button', { name, exact: true }).click();
+}
 const tagField = (page: Page) => page.getByRole('combobox', { name: 'Tag', exact: true });
 /** Enter takes the first choice: a matching tag, or else a new one of the element's usual type. */
 async function useTag(page: Page, name: string, newType?: string) {
@@ -680,7 +686,7 @@ test('switches between Ladder and Tags and marks the tab that needs fixing', asy
   await expect(page.locator('.tab-warning')).toHaveCount(0);
 
   // A newly opened program starts on its ladder.
-  await menu(page, 'New');
+  await discardFor(page, 'New');
   await expect(ladder).toBeVisible();
 });
 
@@ -982,7 +988,7 @@ test('lists what needs fixing when pointing at a tab warning', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(ladderList).toBeHidden();
 
-  await menu(page, 'Load example', 'Motor latch');
+  await discardFor(page, 'Load example', 'Motor latch');
   await icon('Tags').hover();
   const tagList = page.getByRole('list', { name: /^Tags: \d+ to set up$/ });
   await page.screenshot({ path: test.info().outputPath('tab-problems.png') });
@@ -1262,4 +1268,46 @@ test('sets a motor direction from a tag, and pairs two motor tags on one port', 
   await page.keyboard.press('Escape');
   const pair = JSON.parse((await downloadBinary(page)).program).hardware;
   expect([pair.Ahead, pair.Astern]).toMatchObject([{ port: 4, direction: 'forward' }, { port: 4, direction: 'reverse' }]);
+});
+
+test('asks before replacing changes that are not in a file', async ({ page }) => {
+  await page.goto('./');
+  const ask = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  // The untouched example is nobody's work.
+  await menu(page, 'Load example', 'Motor latch');
+  await menu(page, 'New');
+  await expect(ask).toBeHidden();
+  await expect(elements(page)).toHaveCount(0);
+
+  await menu(page, 'Load example', 'Motor latch');
+  await page.getByLabel('Program name').fill('Conveyor');
+  await page.getByLabel('Program name').press('Enter');
+  for (const [item, action] of [['New', 'Starting a new program'], ['Open', 'Opening a file'], ['Load example', 'Loading an example'],
+    ['Import VEX binary', 'Importing a VEX binary'], ['Download from Brain', 'Downloading from the Brain']]) {
+    await menu(page, item);
+    await expect(ask).toContainText(`${action} replaces Conveyor, which has changes that are not in a file.`);
+    await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeHidden();
+  }
+  await expect(page.getByLabel('Program name')).toHaveValue('Conveyor');
+  await expect(elements(page)).toHaveCount(4);
+
+  // Discarding goes on with the choice: the file chooser here.
+  const chooser = page.waitForEvent('filechooser');
+  await menu(page, 'Open');
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await (await chooser).setFiles([]);
+  await menu(page, 'Load example');
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await page.getByRole('dialog', { name: 'Examples' }).getByRole('button', { name: /^Edge test/ }).click();
+  await expect(page.getByLabel('Program name')).toHaveValue('Edge test');
+
+  // Nothing to lose once saved.
+  await page.getByLabel('Program name').fill('Saved');
+  await page.getByLabel('Program name').press('Enter');
+  await downloaded(page, 'Save');
+  await menu(page, 'New');
+  await expect(ask).toBeHidden();
+  await expect(elements(page)).toHaveCount(0);
 });

@@ -12,6 +12,7 @@ import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
 import CommitField from './CommitField';
+import ConfirmDialog from './ConfirmDialog';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
@@ -94,6 +95,12 @@ export default function EditorApp() {
     setError('');
     dispatch({ type: 'edit', change: edit, merge });
   };
+  /** Changes that are in no file would be lost by replacing the program, so ask first. */
+  const [discarding, setDiscarding] = useState<{ action: string; go: () => void } | null>(null);
+  function unlessUnsaved(action: string, go: () => void) {
+    if (unsaved) setDiscarding({ action, go });
+    else go();
+  }
   function replace(next: Project, what: string) {
     ++opening.current;
     change(() => ({ project: next, sel: next.rungs.length ? { rung: 0, trail: [] } : null }));
@@ -240,17 +247,17 @@ export default function EditorApp() {
           <div className="file-bar">
             <ProgramMenu groups={[
               { label: 'File', items: [
-                { label: 'New', icon: 'new', onSelect: () => replace(blankProject(), 'Started a new program.') },
-                { label: 'Open', icon: 'open', onSelect: () => fileInput.current!.click() },
-                { label: 'Load example', icon: 'example', onSelect: () => setExamplesOpen(true) },
+                { label: 'New', icon: 'new', onSelect: () => unlessUnsaved('Starting a new program', () => replace(blankProject(), 'Started a new program.')) },
+                { label: 'Open', icon: 'open', onSelect: () => unlessUnsaved('Opening a file', () => fileInput.current!.click()) },
+                { label: 'Load example', icon: 'example', onSelect: () => unlessUnsaved('Loading an example', () => setExamplesOpen(true)) },
                 { label: 'Save', icon: 'save', shortcut: saveShortcut, onSelect: saveFile },
               ] },
               { label: 'Brain', items: [
                 { label: 'Upload to Brain', icon: 'upload', blocked: uploadBlocked, onSelect: () => showBrain('upload') },
-                { label: 'Download from Brain', icon: 'download', onSelect: () => showBrain('download') },
+                { label: 'Download from Brain', icon: 'download', onSelect: () => unlessUnsaved('Downloading from the Brain', () => showBrain('download')) },
               ] },
               { label: 'VEX binary', items: [
-                { label: 'Import VEX binary', icon: 'import', onSelect: () => binaryInput.current!.click() },
+                { label: 'Import VEX binary', icon: 'import', onSelect: () => unlessUnsaved('Importing a VEX binary', () => binaryInput.current!.click()) },
                 { label: 'Export VEX binary', icon: 'export', blocked: uploadBlocked, onSelect: () => void exportBinary() },
               ] },
             ]} />
@@ -329,6 +336,10 @@ export default function EditorApp() {
         setBrainOpen(false);
         return '';
       }} />
+    <ConfirmDialog open={discarding !== null} title="Discard unsaved changes?" confirm="Discard changes"
+      onCancel={() => setDiscarding(null)} onConfirm={() => { const { go } = discarding!; setDiscarding(null); go(); }}>
+      {discarding?.action} replaces {project.name === untitled ? 'this program' : project.name}, which has changes that are not in a file.
+      To keep them, cancel and use Save.</ConfirmDialog>
     <Toast notice={notice} onDone={dismiss} />
     <footer>Perry High CS · <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a></footer>
   </main>;

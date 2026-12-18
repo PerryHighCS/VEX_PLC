@@ -13,7 +13,7 @@ Rungs run top to bottom, and later rungs see new values in the same scan. **Load
 
 Use the browser's Print command for a paper copy with the logo and program name, the whole ladder, and a list of the tags. Rungs wider than the page are shrunk to fit.
 
-The browser keeps one draft automatically, and asks before you leave with changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. **Export VEX binary** saves a file to upload to a Brain yourself, and **Import VEX binary** restores the diagram from it. The [plan](docs/ladder-editor-plan.md) lists what comes next: set/reset, edges, timers, counters, and sensors.
+The browser keeps one draft automatically. It asks before you leave the page, or before **New**, **Open**, **Load example**, **Import VEX binary**, or **Download from Brain** replaces the program, while it has changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. **Export VEX binary** saves a file to upload to a Brain yourself, and **Import VEX binary** restores the diagram from it. The [plan](docs/ladder-editor-plan.md) lists what comes next: set/reset, edges, timers, counters, and sensors.
 
 ## Current status
 
