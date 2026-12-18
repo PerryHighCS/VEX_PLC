@@ -302,7 +302,7 @@ export default function EditorApp() {
                 if (!problem) change(current => ({ ...current, name }));
                 return problem || null;
               }} />
-              <CommitField label="Description" hideLabel placeholder="Description, shown with the program on the Brain" value={project.description ?? ''}
+              <CommitField label="Description" hideLabel placeholder="Description" value={project.description ?? ''}
                 onCommit={entered => {
                   if (Array.from(entered).length > descriptionLength) return `Use a description of at most ${descriptionLength} characters.`;
                   change(current => setDescription(current, entered));
