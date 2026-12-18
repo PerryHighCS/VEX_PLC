@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { isCoilType, projectLimits, type Element, type Leaf, type LeafType, type Project } from '../project/types';
@@ -35,7 +35,11 @@ const hasCoil = (element: Element): boolean =>
   isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : isCoilType(element.type);
 
 type Drag = ({ kind: 'element'; from: LadderSel; x: number; y: number; moved: boolean } |
-  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean; cells?: StretchCells; reach?: Reach } |
+  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean; cells?: StretchCells; reach?: Reach;
+    /** The stretch the rung last showed. */
+    by?: number;
+    /** The rung's scroll the drag goes by, and the scroll last seen: only the user's scrolling moves the first. */
+    scroll?: number; seen?: number } |
   { kind: 'rung'; from: number; x: number; y: number; moved: boolean }) & { pointer?: number; last?: { x: number; y: number } };
 
 /** Where a dragged branch end can go: `min` to `max` stretches found so far, built one step at a time. */
@@ -99,6 +103,11 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   // While a branch end is dragged, the drawing shows the rung as the drop will leave it.
   const [pull, setPull] = useState<{ side: Side; preview: Edit } | null>(null);
   const shown = pull?.preview ?? { project, sel };
+  // A preview that narrows the rung can pull its scroll back. The user did not scroll, so the drag does not follow.
+  useLayoutEffect(() => {
+    const active = drag.current;
+    if (active?.kind === 'branch' && active.seen !== undefined) active.seen = lineOf(active.branch.rung)?.scrollLeft ?? active.seen;
+  }, [pull]);
   const selected = shown.sel ? keyOf(shown.sel) : '';
   const branchTrail = shown.sel && branchOf(shown.project.rungs, shown.sel);
   const activeBranch = shown.sel && branchTrail ? keyOf({ rung: shown.sel.rung, trail: branchTrail }) : '';
@@ -208,7 +217,10 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
       }
       // The rung shows the nearest result the end can reach, so the dot sits where the branch will end.
       const stretch = stretchTo(active, event.clientX);
-      if (stretch) setPull({ side: active.side, preview: active.reach!.edit(stretch.by) });
+      if (stretch) {
+        active.by = stretch.by;
+        setPull({ side: active.side, preview: active.reach!.edit(stretch.by) });
+      }
     }
   }
   const lineOf = (rung: number) => root.current?.querySelectorAll(':scope > .rung')[rung]?.querySelector('.rung-line');
@@ -217,7 +229,10 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     const line = lineOf(active.branch.rung);
     if (!line) return null;
     // Positions are in the rung's content, from its start whatever it is scrolled to, so scrolling changes nothing.
-    const origin = line.getBoundingClientRect().left - line.scrollLeft;
+    // The scroll followed is the user's: what the preview's own redraw did to it is left out.
+    active.scroll = (active.scroll ?? line.scrollLeft) + line.scrollLeft - (active.seen ?? line.scrollLeft);
+    active.seen = line.scrollLeft;
+    const origin = line.getBoundingClientRect().left - active.scroll;
     if (!active.cells) {
       const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(active.branch)}"]`);
       if (!element) return null;
@@ -326,7 +341,8 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
       onChange(current => dropRung(current, active.from, slot));
       return;
     }
-    const by = stretchTo(active, event.clientX)?.by;
+    // Released where the pointer last moved: the stretch the rung showed. Elsewhere, judge it there.
+    const by = active.by !== undefined && event.clientX === active.last?.x ? active.by : stretchTo(active, event.clientX)?.by;
     active.reach?.close();
     if (by) onResize(active.branch, active.side, by);
   }

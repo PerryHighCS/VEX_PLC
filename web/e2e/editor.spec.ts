@@ -477,6 +477,9 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     [branch([], [no('T')]), no('U'), coil('Q7')],
     // Scrolled fully right, a rung that narrows after the merge scrolls back with it; it also scrolls mid-drag.
     [...Array.from({ length: 16 }, (_, n) => no(`K${n}`)), branch([branch([no('V')], [no('W')]), no('X')], [no('Y')]), coil('Q8')],
+    // The same, where the merge leaves more that could be given back: the narrower preview pulls the scroll back,
+    // and a release without moving still gives back only what the rung showed.
+    [...Array.from({ length: 16 }, (_, n) => no(`P${n}`)), branch([branch([no('A2'), no('B2'), no('C2')], [no('D2')]), no('E2')], [no('F2')]), coil('Q9')],
   ];
   const names = new Set<string>();
   const collect = (element: unknown): void => { if (Array.isArray(element)) element.forEach(collect);
@@ -488,7 +491,9 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
   await page.goto('./');
   await page.getByLabel('Open a ladder project').setInputFiles({ name: 'ends.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
   const contact = (line: Locator, tag: string) => line.getByRole('button', { name: new RegExp(`contact, ${tag}(\\.|$)`) });
-  type Case = { rung: number; select: (line: Locator) => Locator; side: 'left' | 'right'; over: string; to: (box: { x: number; width: number }) => number; scroll?: boolean };
+  type Case = { rung: number; select: (line: Locator) => Locator; side: 'left' | 'right'; over: string; to: (box: { x: number; width: number }) => number;
+    /** Scrolled fully right first; true scrolls back a little mid-drag too. */
+    scroll?: boolean | 'right' };
   const cases: Case[] = [
     { rung: 0, select: line => contact(line, 'B'), side: 'left', over: 'A', to: box => box.x + box.width * 0.3 },
     { rung: 1, select: line => contact(line, 'F'), side: 'right', over: 'E', to: box => box.x + box.width * 0.2 },
@@ -497,6 +502,7 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     { rung: 4, select: line => contact(line, 'S'), side: 'right', over: late, to: box => box.x + box.width * 0.7 },
     { rung: 6, select: line => line.getByRole('button', { name: 'Empty branch', exact: true }), side: 'right', over: 'U', to: box => box.x + box.width * 0.7 },
     { rung: 7, select: line => contact(line, 'Y'), side: 'right', over: 'X', to: box => box.x + box.width * 0.2, scroll: true },
+    { rung: 8, select: line => contact(line, 'F2'), side: 'right', over: 'E2', to: box => box.x + box.width * 0.2, scroll: 'right' },
   ];
   await expect(contact(rungs(page).nth(4), late)).toHaveClass(/has-warning/);
   for (const { rung, select, side, over, to, scroll } of cases) {
@@ -506,7 +512,7 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     const handle = line.locator(`.branch-handle.${side}`).first();
     const start = (await handle.boundingBox())!;
     await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
-    if (scroll) {
+    if (scroll === true) {
       // Scrolled while dragging, too: the drag has begun, then the rung scrolls back a little.
       await page.mouse.move(start.x + 17, start.y + 7, { steps: 2 });
       await line.locator('.rung-line').evaluate(element => { element.scrollLeft -= 100; });
@@ -535,6 +541,7 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
     [late],
     [[['U'], ['T']], 'Q7'],
     [...Array.from({ length: 16 }, (_, n) => `K${n}`), [['V'], ['W'], ['Y']], 'X', 'Q8'],
+    [...Array.from({ length: 16 }, (_, n) => `P${n}`), [['A2', 'B2', 'C2'], ['D2'], ['F2']], 'E2', 'Q9'],
   ]);
 });
 
