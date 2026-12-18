@@ -161,6 +161,15 @@ Requested 2026-12-18: while a program runs, the Brain screen shows its tags, so 
 - [x] Test the layout and change detection natively with a fake screen.
 - [ ] Check readability, paging, scan timing, and **Test fault** on the Brain, and record them in the [hardware checklist](hardware-acceptance.md).
 
+### 2c. Upgrade programs on the Brain
+
+Requested 2026-12-18: after the Brain application changes, bring programs already on a Brain up to date without finding their project files.
+
+- [x] Mark the Brain application's version in its binary (`VEXPLC_RUNTIME` in `runtime/include/plc/loader.hpp`), matched by `runtimeVersion` in `web/src/packaging/v5.ts` and checked by a unit test against the committed template. Raise both whenever a change to `runtime/` or `vex/` changes the application.
+- [x] Stamp every upload's `.ini` file with the version of the application it used (`description = "VEX PLC runtime N"`), and read it while listing slots.
+- [x] In the slot list, a dashed up arrow on a program with an older stamp, or none, reads the program, packages the same program and diagram with the current application, and writes it back to the same slot under the same name. Like delete, it first checks the slot still holds the listed program. A slot that turns out not to hold a VEX PLC program is left unchanged and stops offering the upgrade.
+- [ ] Check on hardware: upgrade a program uploaded before this change, then confirm it runs, keeps its name, and opens the same diagram; a fresh upload shows no arrow.
+
 ### 3. Integer tags, timers, and counters
 
 Decided 2026-12-17: integer tags come in this phase, because timers and counters produce numbers that students should be able to store, compare, and later send to devices.

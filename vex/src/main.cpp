@@ -153,6 +153,7 @@ int main() {
   // Keep the opcode list in the binary for the editor to read (see plc::opcode_marker).
   asm volatile("" : : "r"(plc::opcode_marker) : "memory");
   asm volatile("" : : "r"(plc::feature_marker) : "memory");
+  asm volatile("" : : "r"(plc::runtime_marker) : "memory");
   // The official SDK disables exceptions. OOM cannot recover, but outputs must
   // still receive shutdown commands before this task remains halted.
   std::set_new_handler([] {

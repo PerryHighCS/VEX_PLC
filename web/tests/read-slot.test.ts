@@ -55,3 +55,20 @@ test('reads the program name from a VEX program .ini file', async () => {
   config.program.name = 'A program name that is much longer than thirty-two';
   expect(iniProgramName(config.createIni())).toBe('A program name that is much long');
 });
+
+test('stamps and reads the Brain application version in the .ini file, matching the committed template', async () => {
+  const { iniRuntime, runtimeStamp } = await import('../src/transfer/read-slot');
+  const { runtimeOf, runtimeVersion } = await import('../src/packaging/v5');
+  const { ProgramIniConfig } = await import('@v5x/serial');
+  const { readFileSync } = await import('node:fs');
+  // The editor's version is the one the Brain application it ships marks in its binary.
+  expect(runtimeOf(readFileSync(new URL('../public/vex/plc-template.bin', import.meta.url)))).toBe(runtimeVersion);
+  expect(runtimeOf(new TextEncoder().encode('no mark here'))).toBeNull();
+  const config = new ProgramIniConfig();
+  config.program.name = 'Latch';
+  config.program.description = runtimeStamp(runtimeVersion);
+  expect(iniRuntime(config.createIni())).toBe(runtimeVersion);
+  // A program from before the stamp, or from VEXcode, has none.
+  expect(iniRuntime(new ProgramIniConfig().createIni())).toBeNull();
+  expect(iniRuntime('[program]\ndescription = "My robot"\n')).toBeNull();
+});

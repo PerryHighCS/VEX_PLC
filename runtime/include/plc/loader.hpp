@@ -17,6 +17,10 @@ constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE
 // Hardware binding features, read the same way: a direction from a tag, forward/reverse pairs,
 // and a Smart Motor stop mode from a tag.
 constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG;";
+// The Brain application's version. Uploads stamp it into the slot's .ini file, so the editor can offer to
+// upgrade programs packaged with an older application. Raise it, and the editor's runtimeVersion in
+// web/src/packaging/v5.ts, whenever a change to runtime/ or vex/ changes the application.
+constexpr char runtime_marker[] = "VEXPLC_RUNTIME 2;";
 constexpr std::uint16_t no_tag = 0xFFFF;
 
 enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor };
