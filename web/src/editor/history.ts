@@ -3,6 +3,8 @@ import type { Project } from '../project/types';
 import type { Edit, Selection } from './edit';
 
 const historyLimit = 100;
+/** Whether the editor keeps a project: Save and autosave must be able to open it again. */
+export const keepable = (project: Project) => openProject(saveProject(project)).ok;
 interface Snapshot { project: Project; text: string; sel: Selection }
 export interface EditorState extends Snapshot {
   past: Snapshot[];

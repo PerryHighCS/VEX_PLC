@@ -6,6 +6,7 @@ import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_part
 import ConfirmDialog from './ConfirmDialog';
 import { dropSlotAt, rungSlotAt, stretchBy, stretchCells, type StretchCells } from './drag';
 import { canResize, dropRung, remove, resize, shiftRung, type Edit, type Selection, type Side } from './edit';
+import { keepable } from './history';
 
 export const leafNames: Record<LeafType, string> = {
   no: 'Normally open contact', nc: 'Normally closed contact', rising: 'Rising edge contact', falling: 'Falling edge contact',
@@ -304,7 +305,10 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
         const last = step > 0 ? reach.max : reach.min;
         const from = edits.get(last)!;
         if (Math.abs(last) >= projectLimits.elements || !canResize(from.project, from.sel, side, step)) return null;
-        edits.set(last + step, resize(from.project, from.sel!, side, step));
+        const next = resize(from.project, from.sel!, side, step);
+        // A result the editor would refuse to keep, such as branches nested past the limit, is not offered.
+        if (!keepable(next.project)) return null;
+        edits.set(last + step, next);
         if (step > 0) reach.max = last + step; else reach.min = last + step;
         return last + step;
       },

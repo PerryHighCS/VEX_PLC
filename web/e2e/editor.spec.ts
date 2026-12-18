@@ -595,6 +595,34 @@ test('a branch-end drag acts only on what it showed: undo cancels it, the previe
   await expect(stopIn).toBeVisible();
 });
 
+test('a branch end stops where the editor would refuse the result, such as nesting past the limit', async ({ page }) => {
+  let id = 0;
+  const no = (tag: string) => ({ id: ++id, type: 'no', tag });
+  // Branches 16 deep, the most a project may nest: each level holds the next beside a contact, so none merges.
+  const deep = (level: number): unknown => level === 0 ? no('In') : { type: 'branch', paths: [[deep(level - 1), no('In')], [no('In')]] };
+  const project = { format: 'vex-plc-project', version: 1, name: 'Deep', hardware: {},
+    tags: [{ name: 'In', role: 'input', comment: '' }, { name: 'A', role: 'input', comment: '' }, { name: 'B', role: 'input', comment: '' },
+      { name: 'Q', role: 'output', comment: '' }],
+    rungs: [{ id: 1000, comment: '', elements: [deep(16), { type: 'branch', paths: [[no('A')], [no('B')]] }, { id: ++id, type: 'coil', tag: 'Q' }] }] };
+  await page.goto('./');
+  await page.getByLabel('Open a ladder project').setInputFiles({ name: 'deep.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await expect(rungs(page).getByRole('button', { name: /contact, A$/ })).toBeVisible();
+  const before = readFileSync(await downloaded(page, 'Save'), 'utf8');
+  // Taking the deep branch into [A] would nest it one level too far: the end does not go there.
+  await rungs(page).getByRole('button', { name: /contact, B$/ }).click();
+  const handle = page.locator('.branch-handle.left');
+  const start = (await handle.boundingBox())!;
+  await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+  const outer = (await page.locator('.rung-line > .series > .branch').first().boundingBox())!;
+  await page.mouse.move(outer.x + 10, start.y + 7, { steps: 6 });
+  await expect(handle).toHaveClass(/is-pulled/);
+  await page.waitForTimeout(150);
+  expect((await handle.boundingBox())!.x).toBeCloseTo(start.x, 0);
+  await page.mouse.up();
+  await expect(page.getByRole('alert').filter({ hasText: /nested|could not|refused/i })).toHaveCount(0);
+  expect(readFileSync(await downloaded(page, 'Save'), 'utf8')).toBe(before);
+});
+
 test('a branch end dragged and released where the drawing cannot see still lands where its dot showed', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
