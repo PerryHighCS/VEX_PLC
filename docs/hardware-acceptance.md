@@ -48,7 +48,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] Fault with a latched output: with **Set and reset latch** holding a Smart Motor (port 1) on, unplug the motor. The program stops with a fault and the motor does not move again. Reconnect it and restart: Motor stays off until Start. Record the screen message.
 - [ ] Unplug a Smart Motor during a scan with other outputs ON: every output gets its shutdown command (motors coast, LEDs off, digital outputs low, servos released) and the program stays stopped.
 - [ ] A program whose Smart Motor is missing at start never moves anything and the screen says which tag and port.
-- [ ] LED dark on a fault, digital output low on a fault, MC29 stopped on a fault, and servo pulses stopped on a fault. A program that uses only 3-wire devices cannot be faulted on the bench yet.
+- [ ] LED dark on a fault, digital output low on a fault, MC29 stopped on a fault, and servo pulses stopped on a fault. A program that uses only 3-wire devices cannot be faulted on the bench until the **Test fault** button planned in phase 2b of the [plan](ladder-editor-plan.md).
 - [ ] Out-of-memory shutdown and an abrupt end of the application: record what the software cannot control.
 
 ## Limits
