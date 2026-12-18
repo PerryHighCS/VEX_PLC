@@ -1,3 +1,4 @@
+#include "plc_vex/monitor.hpp"
 #include "plc_vex/sdk.hpp"
 #include <cstdio>
 #include <new>
@@ -7,9 +8,6 @@ static vex::brain brain;
 static plc_vex::VEXDriver driver(brain);
 static plc_vex::VEXHardware hardware(driver);
 static plc_vex::PLCController controller(hardware);
-#if defined(PLC_PROGRAM_FROM_SD)
-static plc_vex::VEXStorage storage(brain);
-#else
 extern "C" {
 extern const char plc_embedded_program[];
 extern const std::uint32_t plc_embedded_program_size;
@@ -26,7 +24,33 @@ public:
 };
 
 static EmbeddedStorage storage;
-#endif
+
+// The Brain screen, for the tag monitor.
+class BrainScreen final : public plc_vex::Screen {
+public:
+  void fill(const plc_vex::Rect& area, plc_vex::Ink ink) override {
+    // drawRectangle fills with its color but outlines with the pen, so both are set: the whole area is one ink.
+    brain.Screen.setPenColor(color(ink));
+    brain.Screen.drawRectangle(area.x, area.y, area.width, area.height, color(ink));
+  }
+  void text(int x, int baseline, const std::string& text, plc_vex::Ink ink, plc_vex::Ink background) override {
+    brain.Screen.setFont(vex::fontType::mono20);
+    brain.Screen.setPenColor(color(ink));
+    brain.Screen.setFillColor(color(background));
+    brain.Screen.printAt(x, baseline, true, "%s", text.c_str());
+  }
+private:
+  static vex::color color(plc_vex::Ink ink) {
+    switch (ink) {
+    case plc_vex::Ink::white: return vex::color::white;
+    case plc_vex::Ink::gray: return vex::color(0x4a5550);
+    case plc_vex::Ink::green: return vex::color(0x7fcf9f);
+    default: return vex::color::black;
+    }
+  }
+};
+static BrainScreen screen;
+static plc_vex::TagMonitor monitor(screen);
 
 // Draw the PLC badge in the running application. The VEXos slot icon is separate.
 // Coordinates are those of web/public/plc-brain.svg, whose 96 x 96 box sits in the bottom right corner.
@@ -86,41 +110,34 @@ static void drawPlcBadge() {
 
 static void display() {
   brain.Screen.clearScreen(); brain.Screen.setCursor(1, 1);
+  brain.Screen.setFont(vex::fontType::mono20);
+  brain.Screen.setPenColor(vex::color::white);
+  brain.Screen.setFillColor(vex::color::black);
   if (controller.running()) {
-    brain.Screen.print("PLC running: %s", controller.program().name.c_str());
-#if !defined(PLC_PROGRAM_FROM_SD)
-    brain.Screen.newLine(); brain.Screen.print("Source: embedded");
-#endif
-    brain.Screen.newLine(); brain.Screen.print("Scan interval: %lu ms", static_cast<unsigned long>(controller.program().scan_interval_ms));
+    monitor.show(controller.program());
     drawPlcBadge();
   } else {
     const auto& status = controller.status();
     const char* reason = "Stopped";
     switch (status.error) {
-    case plc_vex::ControllerError::file:
-#if defined(PLC_PROGRAM_FROM_SD)
-      reason = "SD file error";
-#else
-      reason = "Embedded program error";
-#endif
-      break;
+    case plc_vex::ControllerError::file: reason = "Embedded program error"; break;
     case plc_vex::ControllerError::program: reason = "Invalid program"; break;
     case plc_vex::ControllerError::hardware: reason = "Hardware error"; break;
     case plc_vex::ControllerError::clock: reason = "Clock regressed"; break;
     case plc_vex::ControllerError::scan: reason = "Scan failed"; break;
+    case plc_vex::ControllerError::test: reason = "Test fault"; break;
     default: break;
     }
     brain.Screen.print("PLC stopped: %s", reason);
     brain.Screen.newLine();
     if (!status.load) brain.Screen.print("%s", status.load.message.c_str());
     else if (status.error == plc_vex::ControllerError::file) {
-#if defined(PLC_PROGRAM_FROM_SD)
-      const char* detail = status.file == plc_vex::FileError::missing ? "SD card or program file missing" :
-        status.file == plc_vex::FileError::oversized ? "Program exceeds 1 MiB" : "SD read failed; check card";
-      brain.Screen.print("%s", detail);
-#else
       brain.Screen.print("Embedded program exceeds 1 MiB.");
-#endif
+    } else if (status.error == plc_vex::ControllerError::test) {
+      brain.Screen.print("The Test fault button was held.");
+      // The controller sends each output its shutdown; it cannot confirm a device received it.
+      brain.Screen.newLine(); brain.Screen.print("Sent the fault shutdown to every output.");
+      brain.Screen.newLine(); brain.Screen.print("Check that each device stopped.");
     } else if (status.io.tag < controller.program().tag_names.size()) {
       brain.Screen.print("Check tag %s (I/O error %d)", controller.program().tag_names[status.io.tag].c_str(), static_cast<int>(status.io.error));
     }
@@ -128,13 +145,15 @@ static void display() {
     if (source >= 0) {
       brain.Screen.newLine(); brain.Screen.print("Source: %lld", static_cast<long long>(source));
     }
-    brain.Screen.newLine(); brain.Screen.print("Fix the issue and restart.");
+    brain.Screen.newLine();
+    brain.Screen.print(status.error == plc_vex::ControllerError::test ? "Restart the program to run again." : "Fix the issue and restart.");
   }
 }
 int main() {
   // Keep the opcode list in the binary for the editor to read (see plc::opcode_marker).
   asm volatile("" : : "r"(plc::opcode_marker) : "memory");
   asm volatile("" : : "r"(plc::feature_marker) : "memory");
+  asm volatile("" : : "r"(plc::runtime_marker) : "memory");
   // The official SDK disables exceptions. OOM cannot recover, but outputs must
   // still receive shutdown commands before this task remains halted.
   std::set_new_handler([] {
@@ -155,6 +174,20 @@ int main() {
       if (now < previous) epoch += (std::uint64_t{1} << 32);
       previous = now;
       controller.poll(epoch + now);
+      // Read the tags only between scans, through the controller's read-only view, and draw right after a
+      // scan, so the bounded screen work uses the time before the next one.
+      static std::uint64_t drawn_after = 0;
+      if (controller.running() && controller.scans() != drawn_after) {
+        drawn_after = controller.scans();
+        monitor.update(controller.values(), epoch + now, controller.scans());
+      }
+      if (controller.running()) {
+        const bool pressing = brain.Screen.pressing();
+        if (monitor.touch(pressing, pressing ? brain.Screen.xPosition() : 0, pressing ? brain.Screen.yPosition() : 0, epoch + now) ==
+            plc_vex::TagMonitor::Action::test_fault) {
+          controller.test_fault();
+        }
+      }
     }
     if (was_running != controller.running()) { display(); was_running = controller.running(); }
     vex::this_thread::sleep_for(1);

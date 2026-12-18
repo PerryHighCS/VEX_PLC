@@ -152,13 +152,23 @@ Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload 
 
 Requested 2026-12-18: while a program runs, the Brain screen shows its tags, so students can watch the logic without the editor.
 
-- [ ] Show every tag of the running program by name on the Brain screen. A tag that is OFF is white text on black; a tag that is ON is black text on white. Integer tags (phase 3) show their value beside the name, in the same style.
-- [ ] Drop the "Source: embedded" line: programs are always embedded now. Keep the program name, the running or stopped state, and fault messages, including the rung or element a fault names.
-- [ ] Add a **Test fault** button on the Brain screen for bench checks. Holding it for about two seconds, so a stray touch does nothing, stops the program through the same path as a real fault: every output gets its fault shutdown and the fault latches until restart. The screen says it was a test fault. This makes fault checks possible with 3-wire devices, which have no fault to provoke. Test it natively through the controller, and record the device results in the [hardware checklist](hardware-acceptance.md).
-- [ ] Remove the legacy SD card build, which the editor's upload replaced: the SD reader (`vex/src/VEXStorage.cpp`), the `PLC_PROGRAM_FROM_SD` branch in `vex/src/main.cpp`, the `--sd` option in `scripts/build-vex.mjs`, and the SD sections of `README.md`, `vex/README.md`, `DESIGN.md`, and `docs/ir-v2.md`. Keep the `ProgramStorage` interface, which the embedded build and the controller tests use.
-- [ ] Group tags by role (inputs, outputs, internal bits) in declaration order. When they do not fit, page or scroll by touch. Keep the PLC badge clear.
-- [ ] Read values only through the interpreter's read-only inspection after a scan; never from inside the scan. Redraw only tags that changed, at most about 10 times a second, so drawing never delays scans. Measure the scan time with the monitor on.
-- [ ] Test the layout and change detection natively with a fake screen, and check readability, paging, and scan timing on the Brain.
+- [x] Show every tag of the running program by name on the Brain screen. A tag that is OFF is white text on black; a tag that is ON is black text on white. Integer tags (phase 3) show their value beside the name, in the same style.
+- [x] Drop the "Source: embedded" line: programs are always embedded now. Keep the program name, the running or stopped state, and fault messages, including the rung or element a fault names.
+- [x] Add a **Test fault** button on the Brain screen for bench checks. Holding it for about two seconds, so a stray touch does nothing, stops the program through the same path as a real fault: every output gets its fault shutdown and the fault latches until restart. The screen says it was a test fault. This makes fault checks possible with 3-wire devices, which have no fault to provoke. Test it natively through the controller, and record the device results in the [hardware checklist](hardware-acceptance.md).
+- [x] Remove the legacy SD card build, which the editor's upload replaced: the SD reader (`vex/src/VEXStorage.cpp`), the `PLC_PROGRAM_FROM_SD` branch in `vex/src/main.cpp`, the `--sd` option in `scripts/build-vex.mjs`, and the SD sections of `README.md`, `vex/README.md`, `DESIGN.md`, and `docs/ir-v2.md`. Keep the `ProgramStorage` interface, which the embedded build and the controller tests use.
+- [x] Group tags by role (inputs, outputs, internal bits) in declaration order. When they do not fit, page or scroll by touch. Keep the PLC badge clear.
+- [x] Read values only through the interpreter's read-only inspection after a scan; never from inside the scan. Redraw only tags that changed, at most about 10 times a second, so drawing never delays scans. Measure the scan time with the monitor on.
+- [x] Test the layout and change detection natively with a fake screen.
+- [ ] Check readability, paging, scan timing, and **Test fault** on the Brain, and record them in the [hardware checklist](hardware-acceptance.md).
+
+### 2c. Upgrade programs on the Brain
+
+Requested 2026-12-18: after the Brain application changes, bring programs already on a Brain up to date without finding their project files.
+
+- [x] Mark the Brain application's version in its binary (`VEXPLC_RUNTIME` in `runtime/include/plc/loader.hpp`), matched by `runtimeVersion` in `web/src/packaging/v5.ts` and checked by a unit test against the committed template. Raise both whenever a change to `runtime/` or `vex/` changes the application.
+- [x] Stamp every upload's `.ini` file with the version of the application it used (`description = "VEX PLC runtime N"`), and read it while listing slots.
+- [x] In the slot list, a dashed up arrow on a program with an older stamp, or none, reads the program, packages the same program and diagram with the current application, and writes it back to the same slot under the same name. Like delete, it first checks the slot still holds the listed program. A slot that turns out not to hold a VEX PLC program is left unchanged and stops offering the upgrade.
+- [ ] Check on hardware: upgrade a program uploaded before this change, then confirm it runs, keeps its name, and opens the same diagram; a fresh upload shows no arrow.
 
 ### 3. Integer tags, timers, and counters
 

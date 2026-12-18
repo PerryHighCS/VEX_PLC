@@ -6,13 +6,6 @@
 #include <type_traits>
 
 namespace plc_vex {
-class VEXStorage final : public ProgramStorage {
-public:
-  explicit VEXStorage(vex::brain& brain) : brain_(brain) {}
-  FileError read(const char*, std::size_t, std::string&) override;
-private:
-  vex::brain& brain_;
-};
 class VEXDriver final : public DeviceDriver {
 public:
   explicit VEXDriver(vex::brain& brain) : brain_(brain) {}

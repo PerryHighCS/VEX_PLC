@@ -1,5 +1,4 @@
 #include "plc_vex/hardware.hpp"
-#include "plc_vex/storage.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -18,21 +17,8 @@ struct Storage : ProgramStorage {
   FileError result = FileError::none;
   std::size_t limit = 0;
   FileError read(const char* name, std::size_t bound, std::string& target) override {
-    check(std::string(name) == program_filename, "SD filename");
+    check(std::string(name) == program_filename, "program filename");
     limit = bound; target = bytes; return result;
-  }
-};
-struct Card {
-  bool inserted = true, exists_flag = true, remove_on_read = false;
-  int reported_size = 4, size_after_read = 4, returned = 4, calls = 0, requested = 0;
-  bool isInserted() { return inserted; }
-  bool exists(const char*) { return exists_flag; }
-  int size(const char*) { return calls ? size_after_read : reported_size; }
-  int loadfile(const char*, std::uint8_t* buffer, int length) {
-    ++calls; requested=length;
-    std::fill(buffer,buffer+length,static_cast<std::uint8_t>('x'));
-    if (remove_on_read) inserted=false;
-    return returned;
   }
 };
 struct Event { std::string op; std::size_t tag; double value; StopMode stop = StopMode::coast; };
@@ -238,28 +224,22 @@ int main(int argc, char** argv) {
   hardware.release(); driver.events.clear(); hardware.shutdown();
   check(driver.events.empty(), "release leaves no stale device commands");
 
-  // Actual SD read algorithm with controlled card responses.
-  std::string bytes="old"; Card card;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::none && bytes=="xxxx" && card.requested==5, "bounded SD read");
-  card={}; card.inserted=false;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::missing && bytes.empty() && card.calls==0, "missing SD card");
-  card={}; card.exists_flag=false;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::missing && card.calls==0, "missing SD file");
-  card={}; card.reported_size=-1;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed, "bad file size");
-  card={}; card.reported_size=max_program_bytes+1;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::oversized && card.calls==0 && bytes.empty(), "reject oversize before allocating or reading");
-  card={}; card.reported_size=card.size_after_read=card.returned=max_program_bytes;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::none && bytes.size()==max_program_bytes && card.requested==max_program_bytes+1, "exact SD limit");
-  for (int returned : {-1,0,3,5}) {
-    card={}; card.returned=returned;
-    check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed && bytes.empty(), "short/failed/grown SD read");
+  // The Test fault button stops a program through the fault path, and it stays stopped until loaded again.
+  {
+    storage.bytes = valid; storage.result = FileError::none;
+    Driver bench; VEXHardware bench_hardware(bench); PLCController bench_controller(bench_hardware);
+    check(bench_controller.load(storage), "load for the test fault");
+    bench.inputs[0] = true;
+    check(bench_controller.poll(0) && bench_controller.poll(settle) && bench_controller.values()[2], "running before the test fault");
+    const auto commands = bench.events.size();
+    bench_controller.test_fault();
+    check(!bench_controller.running() && bench_controller.status().error == ControllerError::test, "test fault stops the program");
+    check(bench.events.size() > commands && bench.events.back().op != "release", "test fault sends every output its fault shutdown");
+    check(!bench_controller.values()[2], "test fault leaves outputs off");
+    check(!bench_controller.poll(settle + 20) && !bench_controller.running(), "test fault latches");
+    bench_controller.test_fault();
+    check(bench_controller.status().error == ControllerError::test, "a second test fault changes nothing");
+    check(bench_controller.load(storage) && bench_controller.running(), "loading again restarts after a test fault");
   }
-  card={}; card.size_after_read=5;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed, "changed SD size");
-  card={}; card.remove_on_read=true;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::read_failed, "card removed during read");
-  card={}; card.reported_size=card.size_after_read=card.returned=0;
-  check(read_sd_program(card,program_filename,max_program_bytes,bytes)==FileError::none && bytes.empty(), "empty file passes to schema validation");
   std::cout << "Controller/adapter checks passed: latch, scheduling, reloads, faults, command policies\n";
 }
