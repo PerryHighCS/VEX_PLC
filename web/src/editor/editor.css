@@ -53,6 +53,9 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; background: white; border-bottom: 1px solid #d9dfd7; }
 .toolbar button { display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 2px; font-size: .85rem; }
 .leaf-symbol { display: block; fill: none; stroke: currentColor; stroke-width: var(--line); flex: none; }
+/* The symbol draws its wire centred at y 16; the rung's wires run from --row + 15px, var(--line) thick. This moves the
+   symbol's wire onto theirs, so the two meet level and at the same weight. */
+.leaf .leaf-symbol { translate: 0 calc(var(--line) / 2 - 1px); }
 .leaf-symbol .leaf-letter { stroke-width: calc(var(--line) * .75); stroke-linecap: round; stroke-linejoin: round; }
 .split { display: flex; }
 .editor .split .split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
