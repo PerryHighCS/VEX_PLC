@@ -104,6 +104,15 @@ async function withV5<T>(
   }
 }
 
+/** Whether the device still answers a status request. */
+async function answers(connection: V5SerialConnection): Promise<boolean> {
+  try {
+    return connection.isConnected && !(await connection.getSystemStatus()).isErr();
+  } catch {
+    return false;
+  }
+}
+
 async function withSelectedPort<T>(
   serial: Serial,
   progress: (message: string) => void,
@@ -179,7 +188,17 @@ async function withSelectedPort<T>(
     if (status.value.romBootloaderActive || status.value.ramBootloaderActive) {
       throw new Error('The Brain is in bootloader mode. Restart it normally before uploading.');
     }
-    const result = await operation(connection, route);
+    let result: T;
+    try {
+      result = await operation(connection, route);
+    } catch (error) {
+      // A Brain that turns off mid-transfer, as through a Controller whose USB port stays, sends no unplug.
+      // Ask once more: if it does not answer, let it go; if it does, this was an ordinary refusal and it stays.
+      if (kept?.port === port && !(await answers(connection))) {
+        update(null, 'The VEX device stopped answering during the transfer. Check that the Brain is on, then connect again.');
+      }
+      throw error;
+    }
     if (restoreRadio) {
       const restored = await changeChannel(RadioChannelType.PIT);
       if (restored.isErr()) throw new Error(`Transfer finished, but restoring the Controller radio channel failed: ${restored.error.message}`);

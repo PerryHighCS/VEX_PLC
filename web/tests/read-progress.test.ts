@@ -19,6 +19,12 @@ vi.mock('@v5x/serial', () => {
 });
 vi.mock('../src/transfer/read-slot', () => ({
   readSlotBinary: async (_connection: unknown, _slot: number, progress: (current: number, total: number) => void) => {
+    // A read that fails, after which the Brain may or may not answer.
+    const fail = (globalThis as { readFails?: 'silent' | 'answering' }).readFails;
+    if (fail) {
+      (globalThis as { brainSilent?: boolean }).brainSilent = fail === 'silent';
+      throw new Error('AckType.TIMEOUT (256)');
+    }
     for (const current of [0, 333, 1000]) progress(current, 1000);
     return new Uint8Array(4);
   },
@@ -108,4 +114,24 @@ it('stays disconnected when Disconnect comes during a transfer, and deletes or u
   expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, busy: false });
   await readV5(serial, 0, () => {});
   expect(prompts).toBe(2);
+});
+
+it('lets the Brain go when it stops answering during a transfer, and keeps it after an ordinary refusal', async () => {
+  const { brainConnection, disconnectBrain, readV5 } = await import('../src/transfer/v5');
+  disconnectBrain();
+  const serial = { requestPort: async () => Object.assign(new EventTarget(), { getInfo: () => ({ usbProductId: 1281 }) }) } as unknown as Serial;
+  const flags = globalThis as { readFails?: 'silent' | 'answering'; brainSilent?: boolean };
+  await readV5(serial, 0, () => {});
+  expect(brainConnection().connected).toBe('V5 Brain via USB');
+  try {
+    flags.readFails = 'answering';
+    await expect(readV5(serial, 0, () => {})).rejects.toThrow('TIMEOUT');
+    expect(brainConnection().connected).toBe('V5 Brain via USB');
+    flags.readFails = 'silent';
+    await expect(readV5(serial, 0, () => {})).rejects.toThrow('TIMEOUT');
+    expect(brainConnection()).toMatchObject({ connected: null, notice: expect.stringContaining('stopped answering during the transfer') });
+  } finally {
+    delete flags.readFails;
+    flags.brainSilent = false;
+  }
 });
