@@ -1149,6 +1149,26 @@ for (const replaced of [false, true]) {
   });
 }
 
+test('keeps edits made while a Brain download runs', async ({ page }) => {
+  const release = await fakeBrain(page, JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
+    rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} }));
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
+  await page.getByRole('button', { name: 'Download program' }).click();
+  await expect(panel.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
+  // The download had nothing to replace when it started; these edits came later.
+  await panel.getByRole('button', { name: 'Close' }).click();
+  const name = page.getByLabel('Program name');
+  await name.fill('Conveyor'); await name.press('Enter');
+  await release();
+  await expect(page.locator('.toast')).toContainText('The program from slot 3 was not opened, because the ladder changed while it was downloading.');
+  await expect(name).toHaveValue('Conveyor');
+  await expect(elements(page)).toHaveCount(4);
+});
+
 test('points to the other port when the Brain does not answer', async ({ page }) => {
   await fakeBrain(page, '{}', true);
   await page.goto('./');
@@ -1280,6 +1300,10 @@ test('sets a motor direction from a tag, and pairs two motor tags on one port', 
   await expect(setup.getByText('Brakes while this tag is ON, and coasts while it is OFF.')).toBeVisible();
   await setup.getByLabel('Motor action', { exact: true }).selectOption('position');
   await expect(setup.getByText('A motor moving to a position needs a fixed stop mode.')).toBeVisible();
+  // The stop tag list is gone, so the stop mode select carries the error.
+  await expect(setup.getByLabel('Motor stop mode', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await expect(setup.getByLabel('Motor stop mode', { exact: true }))
+    .toHaveAccessibleDescription('A motor moving to a position needs a fixed stop mode.');
   await setup.getByLabel('Motor action', { exact: true }).selectOption('run');
   await setup.getByLabel('Motor port', { exact: true }).selectOption('2');
   await expect(page.getByRole('button', { name: /^Motor: / })).toContainText('✓');

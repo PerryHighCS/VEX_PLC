@@ -13,6 +13,8 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
 }) {
   const id = useId();
   const smartMotor = draft.device === 'motor';
+  /** The stop-mode tag list, shown only in run mode. While hidden, the stop-mode select carries its error. */
+  const stopTagShown = draft.stopMode === 'tag' && draft.mode === 'run';
   const motor = smartMotor || draft.device === 'threeWireMotor';
   function numeric(field: NumericField, label: string, min?: number, max?: number) {
     return <div>
@@ -84,13 +86,13 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
     {smartMotor && <>
       <label htmlFor={`${id}-stop`}>When OFF</label>
       <select id={`${id}-stop`} aria-label={`${tag.name} stop mode`} value={draft.stopMode}
-        aria-invalid={Boolean(errors.stopMode) && draft.stopMode !== 'tag'}
-        aria-describedby={errors.stopMode && draft.stopMode !== 'tag' ? `${id}-stop-error` : undefined}
+        aria-invalid={Boolean(errors.stopMode) && !stopTagShown}
+        aria-describedby={errors.stopMode && !stopTagShown ? `${id}-stop-error` : undefined}
         onChange={event => onChange({ ...draft, stopMode: event.target.value as AssignmentDraft['stopMode'] })}>
         <option value="coast">Coast</option><option value="brake">Brake</option><option value="hold">Hold position</option>
         {(draft.mode === 'run' || draft.stopMode === 'tag') && <option value="tag">From tag</option>}
       </select>
-      {draft.stopMode === 'tag' && draft.mode === 'run' && <>
+      {stopTagShown && <>
         <label htmlFor={`${id}-stop-tag`}>Stop tag</label>
         <select id={`${id}-stop-tag`} aria-label={`${tag.name} stop tag`} value={draft.stopTag}
           aria-invalid={Boolean(errors.stopMode)} aria-describedby={`${id}-stop-help${errors.stopMode ? ` ${id}-stop-error` : ''}`}

@@ -133,6 +133,10 @@ export default function EditorApp() {
   }
   const latestSave = useRef(saveFile);
   useLayoutEffect(() => { latestSave.current = saveFile; });
+  // The program when a Brain download started, and now, so a download cannot replace edits made while it ran.
+  const downloadFrom = useRef('');
+  const current = useRef({ text, unsaved });
+  useLayoutEffect(() => { current.current = { text, unsaved }; });
   /** Save from the keyboard. Name fields apply when left, so leave the focused one first, as choosing Save from the menu does. */
   function saveFromKeyboard() {
     const field = document.activeElement;
@@ -320,11 +324,18 @@ export default function EditorApp() {
     <ExamplesDialog open={examplesOpen} onClose={() => setExamplesOpen(false)}
       onLoad={(example, name) => { setExamplesOpen(false); replace(example, `Loaded the example ${name}.`); }} />
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
-      onReadStart={() => { downloading.current = ++opening.current; }}
+      onReadStart={() => { downloading.current = ++opening.current; downloadFrom.current = current.current.text; }}
       onRead={({ project: stored }, slot) => {
         if (downloading.current !== opening.current) {
           // Closing the panel does not stop the download, so say what became of it outside the panel too.
           const message = `The program from slot ${slot} was not opened, because you chose another one while it was downloading.`;
+          setNotice({ text: message });
+          return message;
+        }
+        if (current.current.unsaved && current.current.text !== downloadFrom.current) {
+          // The confirmation came before these edits, so it does not cover them.
+          const message = `The program from slot ${slot} was not opened, because the ladder changed while it was downloading. ` +
+            'Save your changes, or download it again to replace them.';
           setNotice({ text: message });
           return message;
         }
