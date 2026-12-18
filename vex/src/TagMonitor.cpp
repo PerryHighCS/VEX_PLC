@@ -1,0 +1,145 @@
+#include "plc_vex/monitor.hpp"
+#include <cstdio>
+
+namespace plc_vex {
+namespace {
+const char* role_heading(plc::Role role) {
+  switch (role) {
+  case plc::Role::input: return "Inputs";
+  case plc::Role::output: return "Outputs";
+  default: return "Internal bits";
+  }
+}
+// Text sits 19 pixels below the top of its 26-pixel row, leaving room for descenders.
+constexpr int baseline = 19, inset = 6;
+} // namespace
+
+std::string TagMonitor::fit(const std::string& name, std::size_t chars) {
+  if (name.size() <= chars) return name;
+  return name.substr(0, chars - 1) + ".";
+}
+
+void TagMonitor::show(const plc::LoadedProgram& program) {
+  name_ = program.name;
+  names_ = program.tag_names;
+  cells_.clear(); headings_.clear();
+  // Each role starts on a new row with its heading; a heading never ends a page.
+  std::size_t page = 0, row = 0, column = 0;
+  const auto next_row = [&] { column = 0; if (++row == rows) { row = 0; ++page; } };
+  for (const auto role : {plc::Role::input, plc::Role::output, plc::Role::internal}) {
+    bool any = false;
+    for (std::size_t tag = 0; tag < program.program.tags.size(); ++tag) {
+      if (program.program.tags[tag] != role) continue;
+      if (!any) {
+        if (column) next_row();
+        if (row == rows - 1) next_row();
+        headings_.push_back({role, page, {0, grid_top + static_cast<int>(row) * cell_height, columns * cell_width, cell_height}});
+        next_row();
+        any = true;
+      }
+      cells_.push_back({tag, page, {static_cast<int>(column) * cell_width, grid_top + static_cast<int>(row) * cell_height, cell_width, cell_height}});
+      if (++column == columns) next_row();
+    }
+  }
+  pages_ = cells_.empty() ? 1 : cells_.back().page + 1;
+  page_ = 0;
+  shown_ = true; has_drawn_ = false; pressed_ = holding_ = faulted_ = false; has_rate_start_ = false;
+  screen_.fill({0, 0, screen_width, screen_height}, Ink::black);
+  draw_header(0, false);
+  draw_test_button(false);
+  draw_page();
+}
+
+void TagMonitor::draw_header(std::uint64_t rate, bool has_rate) {
+  screen_.fill(header, Ink::black);
+  screen_.text(4, baseline, fit(name_, 20), Ink::white, Ink::black);
+  char status[32];
+  if (has_rate) std::snprintf(status, sizeof status, "Running %llu/s", static_cast<unsigned long long>(rate));
+  else std::snprintf(status, sizeof status, "Running");
+  screen_.text(214, baseline, status, Ink::green, Ink::black);
+  if (pages_ > 1) {
+    char where[16];
+    std::snprintf(where, sizeof where, "%u/%u", static_cast<unsigned>(page_ + 1), static_cast<unsigned>(pages_));
+    screen_.text(476 - 10 * static_cast<int>(std::string(where).size()), baseline, where, Ink::white, Ink::black);
+  }
+}
+
+void TagMonitor::draw_test_button(bool held) {
+  screen_.fill(test_button, held ? Ink::white : Ink::gray);
+  const Ink ink = held ? Ink::black : Ink::white, back = held ? Ink::white : Ink::gray;
+  if (held) screen_.text(test_button.x + 14, test_button.y + 28, "Holding", ink, back);
+  else screen_.text(test_button.x + 4, test_button.y + 28, "Test fault", ink, back);
+}
+
+void TagMonitor::draw_page() {
+  // The grid, and the page buttons above the badge.
+  screen_.fill({0, grid_top, columns * cell_width, screen_height - grid_top}, Ink::black);
+  screen_.fill({previous_button.x, previous_button.y, next_button.x + next_button.width - previous_button.x, previous_button.height}, Ink::black);
+  if (pages_ > 1) {
+    for (const auto& button : {previous_button, next_button}) screen_.fill(button, Ink::gray);
+    screen_.text(previous_button.x + 21, previous_button.y + 32, "<", Ink::white, Ink::gray);
+    screen_.text(next_button.x + 21, next_button.y + 32, ">", Ink::white, Ink::gray);
+  }
+  for (const auto& heading : headings_) {
+    if (heading.page == page_) screen_.text(heading.area.x + 2, heading.area.y + baseline, role_heading(heading.role), Ink::green, Ink::black);
+  }
+  drawn_.assign(names_.size(), -1);
+  has_drawn_ = false;  // A new page fills in at the next update, without waiting out redraw_ms.
+}
+
+void TagMonitor::draw_cell(const Cell& cell, bool on) {
+  const Rect box{cell.area.x + 2, cell.area.y + 2, cell.area.width - 4, cell.area.height - 4};
+  const Ink back = on ? Ink::white : Ink::black, ink = on ? Ink::black : Ink::white;
+  screen_.fill(box, back);
+  // An OFF tag keeps a gray outline, so it reads as a cell on the black screen.
+  if (!on) {
+    screen_.fill({box.x, box.y, box.width, 1}, Ink::gray);
+    screen_.fill({box.x, box.y + box.height - 1, box.width, 1}, Ink::gray);
+    screen_.fill({box.x, box.y, 1, box.height}, Ink::gray);
+    screen_.fill({box.x + box.width - 1, box.y, 1, box.height}, Ink::gray);
+  }
+  screen_.text(cell.area.x + inset, cell.area.y + baseline, fit(names_[cell.tag], name_chars), ink, back);
+}
+
+std::size_t TagMonitor::update(const plc::Values& values, std::uint64_t now_ms, std::uint64_t scans) {
+  if (!shown_) return 0;
+  if (!has_rate_start_) { rate_start_ = now_ms; rate_scans_ = scans; has_rate_start_ = true; }
+  else if (now_ms - rate_start_ >= rate_ms) {
+    draw_header((scans - rate_scans_) * 1000 / (now_ms - rate_start_), true);
+    rate_start_ = now_ms; rate_scans_ = scans;
+  }
+  if (has_drawn_ && now_ms - last_draw_ < redraw_ms) return 0;
+  std::size_t drawn = 0;
+  for (const auto& cell : cells_) {
+    if (cell.page != page_) continue;
+    const signed char value = values[cell.tag] ? 1 : 0;
+    if (drawn_[cell.tag] == value) continue;
+    draw_cell(cell, value != 0);
+    drawn_[cell.tag] = value;
+    ++drawn;
+  }
+  has_drawn_ = true; last_draw_ = now_ms;
+  return drawn;
+}
+
+TagMonitor::Action TagMonitor::touch(bool pressing, int x, int y, std::uint64_t now_ms) {
+  if (!shown_) return Action::none;
+  const bool began = pressing && !pressed_;
+  pressed_ = pressing;
+  if (began) {
+    if (test_button.contains(x, y)) { holding_ = true; faulted_ = false; hold_start_ = now_ms; draw_test_button(true); }
+    else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; draw_header(0, false); has_rate_start_ = false; draw_page(); }
+    else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; draw_header(0, false); has_rate_start_ = false; draw_page(); }
+    return Action::none;
+  }
+  if (!holding_) return Action::none;
+  // Lifting the finger, or sliding it off the button, cancels the hold.
+  if (!pressing || !test_button.contains(x, y)) {
+    holding_ = false;
+    draw_test_button(false);
+    return Action::none;
+  }
+  if (!faulted_ && now_ms - hold_start_ >= test_fault_hold_ms) { faulted_ = true; return Action::test_fault; }
+  return Action::none;
+}
+} // namespace plc_vex

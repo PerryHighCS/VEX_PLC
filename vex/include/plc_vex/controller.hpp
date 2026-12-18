@@ -26,7 +26,8 @@ public:
   virtual void shutdown() = 0;
   virtual void release() = 0;
 };
-enum class ControllerError { none, file, program, hardware, clock, scan, stopped };
+// test: stopped from the Brain's Test fault button, through the same path as a real fault.
+enum class ControllerError { none, file, program, hardware, clock, scan, stopped, test };
 struct ControllerStatus {
   ControllerError error = ControllerError::stopped;
   FileError file = FileError::none;
@@ -47,6 +48,9 @@ public:
   // One scan at most; caller supplies monotonic ms and owns sleeping/scheduling.
   bool poll(std::uint64_t now_ms);
   void stop();
+  // Stop a running program as a fault does: every output gets its fault shutdown, and it stays
+  // stopped until the program is loaded again. Does nothing when stopped.
+  void test_fault();
   bool running() const { return running_; }
   const ControllerStatus& status() const { return status_; }
   const plc::LoadedProgram& program() const { return loaded_; }

@@ -9,10 +9,9 @@ if (!existsSync(path.join(project, 'makefile'))) {
   process.exit(1);
 }
 const args = process.argv.slice(2);
-const sd = args.includes('--sd');
 const webTemplate = args.includes('--web-template');
-if (args.some(arg => arg !== '--sd' && arg !== '--web-template') || (sd && webTemplate)) {
-  console.error('Usage: npm run build:vex -- [--sd | --web-template]');
+if (args.some(arg => arg !== '--web-template')) {
+  console.error('Usage: npm run build:vex -- [--web-template]');
   process.exit(1);
 }
 
@@ -36,7 +35,7 @@ if (missing.length) {
 }
 const bundledMake = path.join(tools, 'tools', 'bin', executable('make'));
 const result = spawnSync(process.env.MAKE_BIN || (existsSync(bundledMake) ? bundledMake : 'make'), [
-  'P=vex-plc', ...(sd ? ['PROGRAM_SOURCE=sd'] : []), `T=${sdk}`, `OS=${process.platform === 'win32' ? 'Windows_NT' : process.platform === 'darwin' ? 'Darwin' : 'Linux'}`,
+  'P=vex-plc', `T=${sdk}`, `OS=${process.platform === 'win32' ? 'Windows_NT' : process.platform === 'darwin' ? 'Darwin' : 'Linux'}`,
 ], {
   cwd: project, stdio: 'inherit', shell: false,
   env: { ...process.env, PATH: [path.join(tools, 'clang', 'bin'), path.join(tools, 'gcc', 'bin'), process.env.PATH || ''].join(path.delimiter) },

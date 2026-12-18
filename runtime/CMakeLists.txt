@@ -35,7 +35,7 @@ if(BUILD_TESTING)
 endif()
 
 # SDK-independent controller and command policy; the VEX driver builds separately.
-add_library(plc_controller ../vex/src/PLCController.cpp ../vex/src/VEXHardware.cpp)
+add_library(plc_controller ../vex/src/PLCController.cpp ../vex/src/VEXHardware.cpp ../vex/src/TagMonitor.cpp)
 target_include_directories(plc_controller PUBLIC ../vex/include)
 target_link_libraries(plc_controller PUBLIC plc_loader)
 target_compile_features(plc_controller PUBLIC cxx_std_17)
@@ -50,4 +50,7 @@ if(BUILD_TESTING)
   target_link_libraries(plc_controller_tests PRIVATE plc_controller)
   add_test(NAME plc_controller_tests COMMAND plc_controller_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../vex/tests/fixtures/latch.vex-plc.json)
+  add_executable(plc_monitor_tests ../vex/tests/monitor_test.cpp)
+  target_link_libraries(plc_monitor_tests PRIVATE plc_controller)
+  add_test(NAME plc_monitor_tests COMMAND plc_monitor_tests)
 endif()

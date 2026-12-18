@@ -1,0 +1,122 @@
+// The Brain's tag monitor against a fake screen: layout, paging, change detection, and the Test fault hold.
+#include "plc_vex/monitor.hpp"
+#include <cstdlib>
+#include <iostream>
+using namespace plc;
+using namespace plc_vex;
+namespace {
+void check(bool condition, const char* label) {
+  if (!condition) { std::cerr << "FAIL: " << label << '\n'; std::exit(1); }
+}
+struct Drawn { std::string text; Ink ink, background; int x, y; };
+struct FakeScreen : Screen {
+  std::vector<Rect> fills;
+  std::vector<Drawn> texts;
+  void fill(const Rect& area, Ink) override {
+    check(area.x >= 0 && area.y >= 0 && area.x + area.width <= TagMonitor::screen_width &&
+      area.y + area.height <= TagMonitor::screen_height, "drawing stays on the screen");
+    check(!area.overlaps(TagMonitor::badge) || (area.width == TagMonitor::screen_width && area.height == TagMonitor::screen_height),
+      "only clearing the whole screen touches the PLC badge");
+    fills.push_back(area);
+  }
+  void text(int x, int y, const std::string& text, Ink ink, Ink background) override {
+    check(!Rect{x, y - 20, 10 * static_cast<int>(text.size()), 20}.overlaps(TagMonitor::badge), "text stays off the PLC badge");
+    check(x + 10 * static_cast<int>(text.size()) <= TagMonitor::screen_width, "text fits on the screen");
+    texts.push_back({text, ink, background, x, y});
+  }
+  const Drawn* find(const std::string& text) const {
+    for (auto it = texts.rbegin(); it != texts.rend(); ++it) if (it->text == text) return &*it;
+    return nullptr;
+  }
+  void clear() { fills.clear(); texts.clear(); }
+};
+LoadedProgram program(const std::vector<std::pair<std::string, Role>>& tags) {
+  LoadedProgram loaded;
+  loaded.name = "Monitor test";
+  for (const auto& tag : tags) { loaded.tag_names.push_back(tag.first); loaded.program.tags.push_back(tag.second); }
+  return loaded;
+}
+} // namespace
+
+int main() {
+  // Grouped by role in declaration order, whatever order the tags were declared in.
+  FakeScreen screen; TagMonitor monitor(screen);
+  const auto latch = program({{"Motor", Role::output}, {"Start", Role::input}, {"Run", Role::internal}, {"Stop", Role::input}});
+  monitor.show(latch);
+  check(monitor.pages() == 1 && monitor.headings().size() == 3, "one page, a heading per role");
+  check(monitor.headings()[0].role == Role::input && monitor.headings()[1].role == Role::output && monitor.headings()[2].role == Role::internal,
+    "inputs, then outputs, then internal bits");
+  std::vector<std::size_t> order;
+  for (const auto& cell : monitor.cells()) order.push_back(cell.tag);
+  check((order == std::vector<std::size_t>{1, 3, 0, 2}), "tags in declaration order within each role");
+  check(monitor.cells()[0].area.y > monitor.headings()[0].area.y && monitor.cells()[2].area.y > monitor.headings()[1].area.y,
+    "each role's tags sit below its heading");
+  check(screen.find("Monitor test") && screen.find("Running") && screen.find("Test fault"), "name, state, and the Test fault button");
+  check(!screen.find("Source: embedded"), "no source line");
+  for (const auto& cell : monitor.cells()) check(!cell.area.overlaps(TagMonitor::badge), "cells keep the badge clear");
+
+  // OFF is white on black, ON is black on white; only changes are drawn, at most every redraw_ms.
+  Values values{};
+  screen.clear();
+  check(monitor.update(values, 1000, 0) == 4, "first update draws every tag");
+  check(screen.find("Start")->ink == Ink::white && screen.find("Start")->background == Ink::black, "OFF is white on black");
+  values[1] = true;
+  check(monitor.update(values, 1050, 2) == 0, "no redraw within redraw_ms");
+  screen.clear();
+  check(monitor.update(values, 1100, 5) == 1, "only the changed tag is redrawn");
+  check(screen.texts.size() == 1 && screen.find("Start")->ink == Ink::black && screen.find("Start")->background == Ink::white, "ON is black on white");
+  check(monitor.update(values, 1300, 15) == 0, "nothing changed, nothing drawn");
+  screen.clear();
+  monitor.update(values, 2000, 50);
+  check(screen.find("Running 50/s"), "scan rate once a second");
+
+  // Long names are cut to fit their cell.
+  check(TagMonitor::fit("OutOfOrder", 10) == "OutOfOrder" && TagMonitor::fit("ConveyorBelt", 10) == "ConveyorB.", "names cut with a dot");
+
+  // A short touch on Test fault does nothing; holding it for two seconds asks for the fault, once.
+  const auto& test = TagMonitor::test_button;
+  const int tx = test.x + 5, ty = test.y + 5;
+  check(monitor.touch(true, tx, ty, 3000) == TagMonitor::Action::none && screen.find("Holding"), "press shows the hold");
+  check(monitor.touch(true, tx, ty, 4000) == TagMonitor::Action::none, "not yet");
+  check(monitor.touch(false, tx, ty, 4100) == TagMonitor::Action::none && screen.find("Test fault"), "an early release cancels");
+  check(monitor.touch(true, tx, ty, 5000) == TagMonitor::Action::none, "press again");
+  check(monitor.touch(true, 10, 200, 6000) == TagMonitor::Action::none, "sliding off cancels");
+  check(monitor.touch(true, tx, ty, 7500) == TagMonitor::Action::none, "sliding back does not resume a hold");
+  check(monitor.touch(false, 0, 0, 7600) == TagMonitor::Action::none, "release");
+  check(monitor.touch(true, tx, ty, 8000) == TagMonitor::Action::none, "press");
+  check(monitor.touch(true, tx, ty, 9999) == TagMonitor::Action::none, "just short of two seconds");
+  check(monitor.touch(true, tx, ty, 10000) == TagMonitor::Action::test_fault, "held for two seconds");
+  check(monitor.touch(true, tx, ty, 10500) == TagMonitor::Action::none, "asks once per hold");
+  check(monitor.touch(false, tx, ty, 10600) == TagMonitor::Action::none, "release after the fault");
+
+  // Many tags page; a heading never ends a page; touching the arrows pages and redraws.
+  std::vector<std::pair<std::string, Role>> many;
+  for (int i = 0; i < 40; ++i) many.push_back({"In" + std::to_string(i), Role::input});
+  for (int i = 0; i < 2; ++i) many.push_back({"Out" + std::to_string(i), Role::output});
+  for (int i = 0; i < 30; ++i) many.push_back({"Bit" + std::to_string(i), Role::internal});
+  monitor.show(program(many));
+  check(monitor.pages() == 4, "72 tags with headings take four pages");
+  for (const auto& heading : monitor.headings()) {
+    check(heading.area.y < TagMonitor::grid_top + (TagMonitor::rows - 1) * TagMonitor::cell_height, "a heading never ends a page");
+  }
+  for (const auto& cell : monitor.cells()) check(!cell.area.overlaps(TagMonitor::badge), "every page keeps the badge clear");
+  check(screen.find("1/4") && screen.find(">"), "page number and arrows");
+  Values none{};
+  check(monitor.update(none, 20000, 0) == 21, "first page: 21 inputs");
+  const auto& next = TagMonitor::next_button;
+  monitor.touch(true, next.x + 5, next.y + 5, 20010); monitor.touch(false, 0, 0, 20020);
+  check(monitor.page() == 1 && screen.find("2/4"), "next page");
+  check(monitor.update(none, 20030, 0) > 0 && screen.find("In21"), "the new page draws at once");
+  const auto& previous = TagMonitor::previous_button;
+  monitor.touch(true, previous.x + 5, previous.y + 5, 20100); monitor.touch(false, 0, 0, 20110);
+  monitor.touch(true, previous.x + 5, previous.y + 5, 20200);
+  check(monitor.page() == 3, "previous wraps to the last page");
+  check(monitor.touch(true, previous.x + 5, previous.y + 5, 20300) == TagMonitor::Action::none && monitor.page() == 3,
+    "holding an arrow pages once");
+
+  // One page has no arrows, and they do nothing.
+  monitor.show(latch);
+  monitor.touch(true, next.x + 5, next.y + 5, 30000);
+  check(monitor.page() == 0, "no paging with one page");
+  std::cout << "Monitor checks passed: layout, paging, change detection, Test fault hold\n";
+}

@@ -11,6 +11,7 @@ bool PLCController::fail(ControllerError error) {
   return false;
 }
 void PLCController::stop() { fail(ControllerError::stopped); }
+void PLCController::test_fault() { if (running_) fail(ControllerError::test); }
 bool PLCController::load(ProgramStorage& storage) {
   stop();
   hardware_.release();

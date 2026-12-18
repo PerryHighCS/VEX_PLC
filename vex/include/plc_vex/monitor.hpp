@@ -1,0 +1,79 @@
+#pragma once
+#include "plc/loader.hpp"
+#include <string>
+#include <vector>
+
+namespace plc_vex {
+struct Rect {
+  int x = 0, y = 0, width = 0, height = 0;
+  bool contains(int px, int py) const { return px >= x && px < x + width && py >= y && py < y + height; }
+  bool overlaps(const Rect& other) const {
+    return x < other.x + other.width && other.x < x + width && y < other.y + other.height && other.y < y + height;
+  }
+};
+enum class Ink { black, white, gray, green };
+
+// The drawing the monitor needs, so it can be tested with a fake screen. Text uses a 10 x 20 pixel
+// monospaced font, drawn opaque on its background; y is the text's baseline.
+class Screen {
+public:
+  virtual ~Screen() = default;
+  virtual void fill(const Rect& area, Ink ink) = 0;
+  virtual void text(int x, int baseline, const std::string& text, Ink ink, Ink background) = 0;
+};
+
+// The running program's tags on the Brain screen, grouped by role in declaration order: a tag that is
+// OFF is white on black, and one that is ON is black on white. It reads values only from the caller,
+// after a scan, and redraws only tags that changed, at most every redraw_ms, so drawing never delays scans.
+// A Test fault button, held for test_fault_hold_ms, asks the caller to stop the program as a fault would.
+class TagMonitor {
+public:
+  static constexpr int screen_width = 480, screen_height = 240;
+  // The PLC badge, drawn by the caller in the bottom right corner; nothing here draws over it.
+  static constexpr Rect badge{380, 142, 96, 96};
+  static constexpr Rect header{0, 0, screen_width, 28};
+  static constexpr Rect test_button{368, 32, 108, 44};
+  static constexpr Rect previous_button{368, 84, 52, 50};
+  static constexpr Rect next_button{424, 84, 52, 50};
+  static constexpr int columns = 3, rows = 8, cell_width = 120, cell_height = 26, grid_top = 30;
+  static constexpr std::uint64_t redraw_ms = 100, rate_ms = 1000, test_fault_hold_ms = 2000;
+  // Characters that fit in a tag's cell.
+  static constexpr std::size_t name_chars = 10;
+
+  struct Cell { std::size_t tag; std::size_t page; Rect area; };
+  struct Heading { plc::Role role; std::size_t page; Rect area; };
+  enum class Action { none, test_fault };
+
+  explicit TagMonitor(Screen& screen) : screen_(screen) {}
+  // Lay out the program's tags and draw the first page. The caller draws the badge afterwards.
+  void show(const plc::LoadedProgram& program);
+  // After a scan: redraw tags on this page whose value changed, and the scan rate once a second.
+  // Returns how many tags were drawn.
+  std::size_t update(const plc::Values& values, std::uint64_t now_ms, std::uint64_t scans);
+  // The touch screen's state, polled. Paging acts on a press; Test fault only once held long enough.
+  Action touch(bool pressing, int x, int y, std::uint64_t now_ms);
+
+  std::size_t page() const { return page_; }
+  std::size_t pages() const { return pages_; }
+  const std::vector<Cell>& cells() const { return cells_; }
+  const std::vector<Heading>& headings() const { return headings_; }
+  // A name cut to fit its cell, ending in "." when cut.
+  static std::string fit(const std::string& name, std::size_t chars);
+
+private:
+  void draw_page();
+  void draw_header(std::uint64_t rate, bool has_rate);
+  void draw_cell(const Cell& cell, bool on);
+  void draw_test_button(bool held);
+  Screen& screen_;
+  std::string name_;
+  std::vector<std::string> names_;
+  std::vector<Cell> cells_;
+  std::vector<Heading> headings_;
+  std::vector<signed char> drawn_;  // -1 until drawn on this page, else the value shown.
+  std::size_t page_ = 0, pages_ = 1;
+  bool shown_ = false, has_drawn_ = false, pressed_ = false, holding_ = false, faulted_ = false;
+  std::uint64_t last_draw_ = 0, rate_start_ = 0, rate_scans_ = 0, hold_start_ = 0;
+  bool has_rate_start_ = false;
+};
+} // namespace plc_vex

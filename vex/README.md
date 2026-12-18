@@ -1,6 +1,6 @@
 # VEX V5 Brain application
 
-By default, the Brain application loads the embedded motor-latch bench program. The optional SD build loads `program.vex-plc.json` from the SD root. Either build validates it with the portable JSON loader, configures hardware, and runs the shared C++ interpreter. SD access, controller scheduling, and device commands live here; `runtime/` has no VEX dependencies.
+The Brain application runs the program embedded in it: the motor-latch bench program in a development build, or a student's program when the editor uploads it. It validates the program with the portable JSON loader, configures hardware, and runs the shared C++ interpreter. Controller scheduling, the Brain screen, and device commands live here; `runtime/` has no VEX dependencies.
 
 The official V5 target compiles and links. **No physical Brain acceptance has been performed.** Treat the application and wiring procedure as development instructions until the checklist below is recorded.
 
@@ -33,9 +33,9 @@ SDK/toolchain verification copies were downloaded into `/tmp`; install persisten
 
 ## Controller and hardware contract
 
-`PLCController` owns load/validate/configure, input sampling, scan timing, output commits, and fault shutdown through `ProgramStorage` and `Hardware` interfaces. `VEXHardware` validates typed bindings and manages command edges; `VEXDriver` isolates SDK calls. Native tests exercise the production controller, command policy, and bounded SD read algorithm with injected devices/cards, without a second PLC engine.
+`PLCController` owns load/validate/configure, input sampling, scan timing, output commits, and fault shutdown through `ProgramStorage` and `Hardware` interfaces. `VEXHardware` validates typed bindings and manages command edges; `VEXDriver` isolates SDK calls. `TagMonitor` draws the Brain screen through a small `Screen` interface. Native tests exercise the production controller, command policy, and tag monitor with injected devices and a fake screen, without a second PLC engine.
 
-Loading stops and releases the previous configuration before reading. Files are limited to 1 MiB, with a one-byte bounded growth probe. Missing cards/files, invalid sizes, short reads, changed sizes, and invalid programs leave execution stopped. The embedded build bypasses SD access. File I/O in the SD build and JSON parsing in either build occur only at startup. The first scan waits `PLCController::input_settle_ms` (100 ms) after the first poll, so that 3-wire inputs have been sampled; until then polls neither sample inputs nor drive outputs. Subsequent scans occur no sooner than the configured interval. Delayed polls execute one scan rather than a catch-up burst. Regressing timestamps fault, including between scan deadlines. The Brain loop extends the SDK's 32-bit system clock across wrap and sleeps outside the interpreter.
+Loading stops and releases the previous configuration before reading. Programs are limited to 1 MiB, and an oversized or invalid program leaves execution stopped. JSON parsing occurs only at startup. The first scan waits `PLCController::input_settle_ms` (100 ms) after the first poll, so that 3-wire inputs have been sampled; until then polls neither sample inputs nor drive outputs. Subsequent scans occur no sooner than the configured interval. Delayed polls execute one scan rather than a catch-up burst. Regressing timestamps fault, including between scan deadlines. The Brain loop extends the SDK's 32-bit system clock across wrap and sleeps outside the interpreter.
 
 The Brain screen reports startup/run status and latched faults, with affected tag names or source IDs when available. Fix the cause and restart the application to reload; no automatic recovery, touchscreen reset, or hot reload is exposed. Read-only controller values and diagnostic status remain available through the C++ interface.
 
@@ -54,13 +54,17 @@ All bindings are checked before creating devices. Smart Motor availability is ch
 
 On fault or explicit stop, every configured Smart/MC29 motor receives a coast/stop command, digital outputs go low, LEDs turn off, and servo PWM is disabled. Shutdown continues across all outputs even after a reported write failure. Fault coast behavior is independent of ordinary OFF's configured brake/hold. Software state clears and execution stays stopped. The Brain installs an allocation-failure handler that attempts this shutdown and halts until restart; it does not recover or resume allocation. SDK-internal allocation, servo pulse cessation, motor shutdown, and abrupt program termination all still need physical acceptance. A software stop is not a physical safety-rated emergency stop.
 
-## Bench test without an SD card
+## Brain screen
 
-Use **Build/Download** in the VEX VS Code toolbar with the `vex/` folder open and the Brain selected. The default build embeds the exact bytes of [the synthetic latch fixture](tests/fixtures/latch.vex-plc.json) into the application. Remove the SD card and start the downloaded slot. The screen should show `PLC running: synthetic-controller-latch` and `Source: embedded`.
+While a program runs, the screen shows its name, `Running` with the scans completed per second, and every tag by name: inputs, then outputs, then internal bits, each in declaration order. A tag that is OFF is white on black; one that is ON is black on white. Names longer than ten characters are cut, ending in a dot. When the tags do not fit, the page number shows at the top right and the arrows above the PLC badge page through them. The monitor reads tag values only between scans and redraws only tags that changed, at most ten times a second.
+
+Hold **Test fault** for two seconds to stop the program as a fault would: every output gets its fault shutdown, and the screen says `PLC stopped: Test fault` until the program is restarted. A shorter touch, or sliding off the button, does nothing. This allows fault checks with 3-wire devices, which have no fault to provoke. The tag monitor shows bits only; integer tags come with phase 3.
+
+## Bench test
+
+Use **Build/Download** in the VEX VS Code toolbar with the `vex/` folder open and the Brain selected. The default build embeds the exact bytes of [the synthetic latch fixture](tests/fixtures/latch.vex-plc.json) into the application. Start the downloaded slot. The screen should show `synthetic-controller-latch`, `Running`, and the tags Start, Stop, and Motor.
 
 Connect normally-open Start and Stop buttons to A and B and a standard 18:1 Smart Motor to port 1. With the motor unloaded, check initial OFF, Start ON, release held ON, Stop OFF, and simultaneous Start/Stop (Stop wins). The fixture commands 50% forward speed and brake on ordinary OFF.
-
-To build the legacy SD version from the terminal, run `npm run build:vex -- --sd` with the same SDK environment. It writes `vex/build/sd/vex-plc.bin`. VS Code Build/Download uses the default embedded build.
 
 ## Development transfer and acceptance
 
@@ -73,9 +77,7 @@ cp vex/vex_project_settings.example.json vex/.vscode/vex_project_settings.json
 
 Open `vex/` as the VS Code project folder, select its SDK and download slot in the official extension, then build/download the application. The example uses the inspected official settings schema and contains no local SDK paths. The extension's discovery/upload flow and device connection are not verified here. Do not substitute the program JSON for the executable.
 
-For the legacy SD bench check, use normally-open Start and Stop switches on A and B and a standard 18:1 Smart Motor on port 1. Copy `vex/tests/fixtures/latch.vex-plc.json`, which uses those ports, to the SD card's root directory as **`program.vex-plc.json`**. Other programs must follow [IR v2](../docs/ir-v2.md). The [official SD API](https://api.vex.com/v5/home/cpp/Brain/SDcard.html) documents FAT32 cards up to 32 GB and case-sensitive filenames. Keep mechanical loads controlled during initial testing. Start the application and inspect its screen.
-
-Record device/firmware versions, actual wiring, date, operator, and results in [hardware acceptance](../docs/hardware-acceptance.md). Required checks include the physical latch sequence, simultaneous Start/Stop, startup, program replacement without recompiling, missing/malformed/oversized files, unavailable Smart Motors, and all device-specific OFF/fault behaviors. Memory use and scan timing at configured resource limits also remain release gates. Passing compilation and native tests does not mark these checks complete.
+Record device/firmware versions, actual wiring, date, operator, and results in [hardware acceptance](../docs/hardware-acceptance.md). Required checks include the physical latch sequence, simultaneous Start/Stop, startup, program replacement by upload, the tag monitor and Test fault, unavailable Smart Motors, and all device-specific OFF/fault behaviors. Memory use and scan timing at configured resource limits also remain release gates. Passing compilation and native tests does not mark these checks complete.
 
 ## Export a packaged application from the editor
 
