@@ -8,6 +8,10 @@ export const limits = {
   stackDepth: 128,
 } as const;
 
+/** An integer value: an integer tag's name, or a whole number from -2,147,483,648 to 2,147,483,647. */
+export type Value = string | number;
+export type Compare = 'EQ' | 'NE' | 'GT' | 'GE' | 'LT' | 'LE';
+
 export type Instruction =
   | ['READ', string]
   | ['CONST', boolean]
@@ -19,14 +23,14 @@ export type Instruction =
   | ['FALL']
   | ['WRITE', string]
   | ['SET', string]
-  | ['RESET', string];
+  | ['RESET', string]
+  | [Compare, Value, Value]
+  | ['MOVE', Value, string];
 
-export interface Tag {
-  name: string;
-  type: 'bool';
-  role: 'input' | 'output' | 'internal';
-  initial?: false;
-}
+export type Tag =
+  | { name: string; type: 'bool'; role: 'input' | 'output' | 'internal'; initial?: false }
+  /** Integer tags are internal until sensors bring integer inputs. */
+  | { name: string; type: 'int'; role: 'internal'; initial?: number };
 
 /** Networks run in order, and WRITE is visible to every later READ. */
 export interface Network {

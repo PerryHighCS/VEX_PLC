@@ -179,7 +179,7 @@ int main() {
       static std::uint64_t drawn_after = 0;
       if (controller.running() && controller.scans() != drawn_after) {
         drawn_after = controller.scans();
-        monitor.update(controller.values(), epoch + now, controller.scans());
+        monitor.update(controller.values(), controller.integers(), epoch + now, controller.scans());
       }
       if (controller.running()) {
         const bool pressing = brain.Screen.pressing();

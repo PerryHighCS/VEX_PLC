@@ -215,6 +215,8 @@ int main(int argc, char** argv) {
   check(!hardware.configure(program), "unknown typed device rejected");
   program.hardware[2] = {Device::digital_output,8};
   program.program.tags.push_back(Role::output);
+  program.program.types.push_back(TagType::boolean);
+  program.program.initial.push_back(0);
   program.program.networks.push_back({{{Opcode::constant,0,7},{Opcode::write,3,7}},7});
   program.hardware.push_back({Device::servo,7});
   check(bool(hardware.configure(program)), "multiple outputs configure");

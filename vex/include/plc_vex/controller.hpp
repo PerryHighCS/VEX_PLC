@@ -55,6 +55,7 @@ public:
   const ControllerStatus& status() const { return status_; }
   const plc::LoadedProgram& program() const { return loaded_; }
   const plc::Values& values() const { return interpreter_.values(); }
+  const plc::Integers& integers() const { return interpreter_.integers(); }
   std::uint64_t scans() const { return interpreter_.scans(); }
 private:
   bool fail(ControllerError error);

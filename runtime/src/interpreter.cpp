@@ -6,15 +6,27 @@ Result validate(const Program& program) {
       program.networks.empty() || program.networks.size() > max_networks) {
     return {Error::invalid_program};
   }
-  for (auto role : program.tags) {
+  const auto count = program.tags.size();
+  if ((!program.types.empty() && program.types.size() != count) || (!program.initial.empty() && program.initial.size() != count))
+    return {Error::invalid_program};
+  const auto integer = [&](std::size_t tag) { return !program.types.empty() && program.types[tag] == TagType::integer; };
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto role = program.tags[i];
     if (role != Role::input && role != Role::output && role != Role::internal)
       return {Error::invalid_program};
+    if (!program.types.empty() && program.types[i] != TagType::boolean && program.types[i] != TagType::integer)
+      return {Error::invalid_program};
+    // Integer tags are internal for now; Boolean tags start OFF.
+    if (integer(i) ? role != Role::internal : !program.initial.empty() && program.initial[i] != 0)
+      return {Error::invalid_program};
   }
-  // Each non-input tag has exactly one WRITE, or any number of SET and RESET.
-  enum class Writer : std::uint8_t { none, write, latch };
+  const auto value = [&](const Operand& operand) { return operand.tag == no_tag || (operand.tag < count && integer(operand.tag)); };
+  // Each non-input Boolean tag has exactly one WRITE, or any number of SET and RESET. Integer tags
+  // take any number of MOVEs, or none, keeping their start value.
+  enum class Writer : std::uint8_t { none, write, latch, move };
   std::array<Writer, max_tags> writers{};
   const auto claim = [&](std::uint16_t tag, Writer kind) {
-    if (tag >= program.tags.size() || program.tags[tag] == Role::input) return false;
+    if (tag >= count || program.tags[tag] == Role::input || integer(tag) != (kind == Writer::move)) return false;
     if (writers[tag] != Writer::none && (kind == Writer::write || writers[tag] != kind)) return false;
     writers[tag] = kind;
     return true;
@@ -31,8 +43,22 @@ Result validate(const Program& program) {
       const Result invalid{Error::invalid_program, instruction.source_node_id};
       switch (instruction.opcode) {
       case Opcode::read:
-        if (instruction.operand >= program.tags.size()) return invalid;
+        if (instruction.operand >= count || integer(instruction.operand)) return invalid;
         ++depth;
+        break;
+      case Opcode::equal:
+      case Opcode::not_equal:
+      case Opcode::greater:
+      case Opcode::greater_equal:
+      case Opcode::less:
+      case Opcode::less_equal:
+        if (!value(instruction.left) || !value(instruction.right)) return invalid;
+        ++depth;
+        break;
+      case Opcode::move:
+        if (depth < 1 || !value(instruction.left) || !claim(instruction.operand, Writer::move)) return invalid;
+        --depth;
+        writes = true;
         break;
       case Opcode::constant:
         if (instruction.operand > 1) return invalid;
@@ -69,17 +95,23 @@ Result validate(const Program& program) {
     }
     if (depth != 0 || !writes) return {Error::invalid_program, network.source_node_id};
   }
-  for (std::size_t i = 0; i < program.tags.size(); ++i) {
-    if (program.tags[i] != Role::input && writers[i] == Writer::none) return {Error::invalid_program};
+  for (std::size_t i = 0; i < count; ++i) {
+    if (program.tags[i] != Role::input && !integer(i) && writers[i] == Writer::none) return {Error::invalid_program};
   }
   return {};
+}
+
+// Every value off or zero, and no edge memory.
+void Interpreter::clear() {
+  values_.fill(false);
+  integers_.fill(0);
+  edges_.reset();
 }
 
 void Interpreter::unload() {
   loaded_ = false;
   program_ = {};
-  values_.fill(false);
-  edges_.reset();
+  clear();
   scans_ = 0;
   has_timestamp_ = false;
   timestamp_ = 0;
@@ -89,7 +121,7 @@ void Interpreter::unload() {
 Result Interpreter::load(const Program& program) {
   // Preserve load(program) for a caller's independent in-memory program.
   loaded_ = false;
-  values_.fill(false);
+  clear();
   scans_ = 0;
   has_timestamp_ = false;
   status_ = validate(program);
@@ -100,8 +132,11 @@ Result Interpreter::load(const Program& program) {
 }
 
 Result Interpreter::reset() {
-  values_.fill(false);
-  edges_.reset();
+  clear();
+  // Integer tags start at their start values.
+  if (loaded_) {
+    for (std::size_t i = 0; i < program_.initial.size(); ++i) integers_[i] = program_.initial[i];
+  }
   scans_ = 0;
   has_timestamp_ = false;
   timestamp_ = 0;
@@ -110,8 +145,7 @@ Result Interpreter::reset() {
 }
 
 Result Interpreter::fail(Error error) {
-  values_.fill(false);
-  edges_.reset();
+  clear();
   status_ = {error};
   return status_;
 }
@@ -127,6 +161,8 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
   }
   // Reads see earlier writes of this scan; values commit together at the end.
   auto next = snapshot;
+  auto numbers = integers_;
+  const auto value = [&](const Operand& operand) { return operand.tag == no_tag ? operand.number : numbers[operand.tag]; };
   std::array<bool, max_stack_depth> stack{};
   for (const auto& network : program_.networks) {
     std::size_t depth = 0;
@@ -145,6 +181,13 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       case Opcode::write: next[instruction.operand] = stack[--depth]; break;
       case Opcode::set: if (stack[--depth]) next[instruction.operand] = true; break;
       case Opcode::reset: if (stack[--depth]) next[instruction.operand] = false; break;
+      case Opcode::equal: stack[depth++] = value(instruction.left) == value(instruction.right); break;
+      case Opcode::not_equal: stack[depth++] = value(instruction.left) != value(instruction.right); break;
+      case Opcode::greater: stack[depth++] = value(instruction.left) > value(instruction.right); break;
+      case Opcode::greater_equal: stack[depth++] = value(instruction.left) >= value(instruction.right); break;
+      case Opcode::less: stack[depth++] = value(instruction.left) < value(instruction.right); break;
+      case Opcode::less_equal: stack[depth++] = value(instruction.left) <= value(instruction.right); break;
+      case Opcode::move: if (stack[--depth]) numbers[instruction.operand] = value(instruction.left); break;
       case Opcode::rise:
       case Opcode::fall: {
         // The first scan only records the value, so nothing pulses at start.
@@ -158,6 +201,7 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
     }
   }
   values_ = next;
+  integers_ = numbers;
   timestamp_ = now_ms;
   has_timestamp_ = true;
   ++scans_;

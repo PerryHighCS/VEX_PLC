@@ -15,6 +15,8 @@ Result validate(const Program& program);
 
 // The caller supplies one slot per declared tag; only input slots are sampled.
 using Values = std::array<bool, max_tags>;
+// Integer tags' values, by tag index; Boolean tags' slots stay 0.
+using Integers = std::array<std::int32_t, max_tags>;
 class Interpreter {
 public:
   void unload();
@@ -22,12 +24,15 @@ public:
   Result reset();
   Result scan(const Values& inputs, std::size_t tag_count, std::uint64_t now_ms);
   const Values& values() const { return values_; }
+  const Integers& integers() const { return integers_; }
   Result status() const { return status_; }
   std::uint64_t scans() const { return scans_; }
 private:
   Result fail(Error error);
+  void clear();
   Program program_;
   Values values_{};
+  Integers integers_{};
   // One bit per RISE/FALL: the value it saw on the previous scan.
   std::bitset<max_instructions> edges_{};
   bool loaded_ = false;

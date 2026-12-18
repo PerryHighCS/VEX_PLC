@@ -157,6 +157,35 @@ class Validator {
     if (!integer(value, number, max_source_id, path)) return false;
     target = static_cast<std::int64_t>(number); return true;
   }
+  // A whole number from -2,147,483,648 to 2,147,483,647: an integer tag's value.
+  bool number32(const Json& value, std::int32_t& target, const std::string& path) {
+    constexpr auto low = std::numeric_limits<std::int32_t>::min(), high = std::numeric_limits<std::int32_t>::max();
+    if (value.is_number_unsigned()) {
+      if (value.get<std::uint64_t>() <= static_cast<std::uint64_t>(high)) { target = static_cast<std::int32_t>(value.get<std::uint64_t>()); return true; }
+    } else if (value.is_number_integer()) {
+      const auto number = value.get<std::int64_t>();
+      if (number >= low && number <= high) { target = static_cast<std::int32_t>(number); return true; }
+    } else if (value.is_number_float()) {
+      const double number = value.get<double>();
+      if (std::isfinite(number) && number >= low && number <= high && std::floor(number) == number) {
+        target = static_cast<std::int32_t>(number); return true;
+      }
+    }
+    return fail(path + ": expected a whole number from -2147483648 to 2147483647.");
+  }
+  // An integer value: a whole number, or the name of an integer tag. The core checks the tag's type.
+  bool operand(const Json& value, Operand& target, const std::string& path) {
+    if (!value.is_string()) return number32(value, target.number, path);
+    const auto tag = indices_.find(value.get_ref<const std::string&>());
+    if (tag == indices_.end()) return fail(path + ": undeclared tag.");
+    target.tag = tag->second;
+    return true;
+  }
+  // A tag that sets a motor's direction or stop mode is ON or OFF.
+  bool boolean_tag(std::uint16_t tag, const std::string& path) {
+    if (output_.program.types[tag] == TagType::boolean) return true;
+    return fail(path + ": " + output_.tag_names[tag] + " is an integer tag; a motor setting needs a Boolean tag.");
+  }
   bool numeric(const Json& value, const char* key, double& target, double minimum, double maximum, const std::string& path) {
     const auto* item = field(value, key, path);
     if (!item) return false;
@@ -174,15 +203,23 @@ class Validator {
       if (!object(value, {"name", "type", "role", "initial"}, "tag") ||
           !text(value, "name", name, "tag") || !text(value, "type", type, "tag") || !text(value, "role", role, "tag")) return false;
       if (name.empty() || name.size() > max_name_bytes || trimmed(name).size() != name.size()) return fail("tag: invalid name.");
-      if (type != "bool") return fail("tag " + name + ": only Boolean tags are supported.");
-      if (value.contains("initial") && (!value["initial"].is_boolean() || value["initial"].get<bool>())) return fail("tag " + name + ": initial must be false.");
       Role resolved;
       if (role == "input") resolved = Role::input;
       else if (role == "output") resolved = Role::output;
       else if (role == "internal") resolved = Role::internal;
       else return fail("tag " + name + ": unknown role.");
+      std::int32_t start = 0;
+      if (type == "bool") {
+        if (value.contains("initial") && (!value["initial"].is_boolean() || value["initial"].get<bool>())) return fail("tag " + name + ": initial must be false.");
+      } else if (type == "int") {
+        // Integer inputs come with sensors; until then integer tags are internal.
+        if (resolved != Role::internal) return fail("tag " + name + ": integer tags must be internal.");
+        if (value.contains("initial") && !number32(value["initial"], start, "tag " + name + ".initial")) return false;
+      } else return fail("tag " + name + ": type must be bool or int.");
       if (!indices_.emplace(name, static_cast<std::uint16_t>(output_.tag_names.size())).second) return fail("tag " + name + ": duplicate declaration.");
       output_.tag_names.push_back(name); output_.program.tags.push_back(resolved);
+      output_.program.types.push_back(type == "int" ? TagType::integer : TagType::boolean);
+      output_.program.initial.push_back(start);
     }
     output_.hardware.resize(output_.tag_names.size()); return true;
   }
@@ -219,6 +256,18 @@ class Validator {
           else if (opcode == "SET") resolved.opcode = Opcode::set;
           else if (opcode == "RESET") resolved.opcode = Opcode::reset;
           resolved.operand = tag->second;
+        } else if (opcode == "EQ" || opcode == "NE" || opcode == "GT" || opcode == "GE" || opcode == "LT" || opcode == "LE") {
+          if (instruction.size() != 3) return fail(opcode + ": expected two values.");
+          resolved.opcode = opcode == "EQ" ? Opcode::equal : opcode == "NE" ? Opcode::not_equal : opcode == "GT" ? Opcode::greater :
+            opcode == "GE" ? Opcode::greater_equal : opcode == "LT" ? Opcode::less : Opcode::less_equal;
+          if (!operand(instruction[1], resolved.left, opcode) || !operand(instruction[2], resolved.right, opcode)) return false;
+        } else if (opcode == "MOVE") {
+          if (instruction.size() != 3 || !instruction[2].is_string()) return fail("MOVE: expected a value and an integer tag.");
+          const auto tag = indices_.find(instruction[2].get_ref<const std::string&>());
+          if (tag == indices_.end()) return fail("MOVE: undeclared tag.");
+          resolved.opcode = Opcode::move;
+          resolved.operand = tag->second;
+          if (!operand(instruction[1], resolved.left, opcode)) return false;
         } else if (opcode == "CONST") {
           if (instruction.size() != 2 || !instruction[1].is_boolean()) return fail("CONST: expected exactly one Boolean.");
           resolved.opcode = Opcode::constant; resolved.operand = instruction[1].get<bool>() ? 1 : 0;
@@ -241,7 +290,7 @@ class Validator {
     }
     source_ = -1;
     const auto result = validate(output_.program);
-    if (!result) { source_ = result.source_node_id; return fail("Program violates stack, writer, or tag rules.", LoadError::invalid_program); }
+    if (!result) { source_ = result.source_node_id; return fail("Program violates stack, writer, tag, or type rules.", LoadError::invalid_program); }
     return true;
   }
   bool binding(const Json& value, HardwareBinding& target, const std::string& path) {
@@ -280,6 +329,7 @@ class Validator {
         if (!object(*stop_setting, {"tag"}, path + ".stopMode") || !text(*stop_setting, "tag", name, path + ".stopMode")) return false;
         const auto tag = indices_.find(name);
         if (tag == indices_.end()) return fail(path + ": undeclared stop mode tag " + name + ".");
+        if (!boolean_tag(tag->second, path + ".stopMode")) return false;
         target.stop_tag = tag->second;
       } else if (!text(value, "stopMode", stop, path)) return false;
       else if (stop == "coast") target.stop_mode = StopMode::coast;
@@ -310,6 +360,7 @@ class Validator {
           if (!object(*setting, {"tag"}, path + ".direction") || !text(*setting, "tag", name, path + ".direction")) return false;
           const auto tag = indices_.find(name);
           if (tag == indices_.end()) return fail(path + ": undeclared direction tag " + name + ".");
+          if (!boolean_tag(tag->second, path + ".direction")) return false;
           target.direction_tag = tag->second;
         } else {
           std::string direction;

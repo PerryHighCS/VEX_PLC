@@ -197,3 +197,30 @@ it('loads a Smart Motor that takes its stop mode from a tag', () => {
   expect(result.hardware.Motor).toEqual({ device: 'motor', port: 2, velocityPct: 100, mode: 'run', direction: 'forward', stopMode: { tag: 'Braking' } });
   expect(result.scans.map(scan => [scan.Motor, scan.Braking])).toEqual([[true, false], [false, true], [false, false]]);
 });
+
+// Integer tags, compares, and MOVE, as the production loader and core run them. The editor does not emit these
+// yet, so the program is written out here.
+it('runs integer tags, every compare, and MOVE in the production runtime', () => {
+  const read = (tag: string) => ['READ', tag];
+  const program = {
+    format: 'vex-plc', version: 2, name: 'Integers', scanIntervalMs: 20,
+    tags: [
+      { name: 'I0', type: 'bool', role: 'input' }, { name: 'I1', type: 'bool', role: 'input' },
+      { name: 'Count', type: 'int', role: 'internal', initial: -2 }, { name: 'Limit', type: 'int', role: 'internal', initial: 3 },
+      { name: 'EQ', type: 'bool', role: 'internal' }, { name: 'NE', type: 'bool', role: 'internal' }, { name: 'GT', type: 'bool', role: 'internal' },
+      { name: 'GE', type: 'bool', role: 'internal' }, { name: 'LT', type: 'bool', role: 'internal' }, { name: 'LE', type: 'bool', role: 'internal' },
+    ],
+    networks: [
+      // I0 moves the limit into Count; I1 moves the smallest 32-bit number. Both on: the later rung wins.
+      { sourceNodeId: 1, evaluate: [read('I0'), ['MOVE', 'Limit', 'Count']], instructionSourceNodeIds: [2, 3] },
+      { sourceNodeId: 4, evaluate: [read('I1'), ['MOVE', -2147483648, 'Count']], instructionSourceNodeIds: [5, 6] },
+      ...(['EQ', 'NE', 'GT', 'GE', 'LT', 'LE'] as const).map((op, i) =>
+        ({ sourceNodeId: 10 + i, evaluate: [[op, 'Count', 3], ['WRITE', op]], instructionSourceNodeIds: [20 + i, 30 + i] })),
+    ],
+    hardware: { I0: { device: 'digitalInput', port: 'A' }, I1: { device: 'digitalInput', port: 'B' } },
+  };
+  const scans = runNative(`${JSON.stringify(program, null, 2)}\n`, [{}, { I0: true }, {}, { I1: true }, { I0: true, I1: true }]);
+  const compares = (count: number) => ({ EQ: count === 3, NE: count !== 3, GT: count > 3, GE: count >= 3, LT: count < 3, LE: count <= 3 });
+  expect(scans).toEqual([-2, 3, 3, -2147483648, -2147483648].map(count =>
+    ({ I0: expect.any(Boolean), I1: expect.any(Boolean), Count: count, Limit: 3, ...compares(count) })));
+});

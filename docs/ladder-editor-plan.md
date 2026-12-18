@@ -146,7 +146,7 @@ Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload 
 - [x] Decide whether a remembered port survives a page reload. Decided 2026-12-18: it does not. A Brain's two ports look the same to the page (same vendor and product, no serial number), so after a reload it cannot tell which one answered; the first transfer after a reload asks again. A kept port that stops answering, or cannot be opened, is let go with a message.
 - [x] Test with the fake Brain: one picker prompt for two transfers, Disconnect from the panel and the menu, unplug during and between transfers, and a port that does not answer.
 - [x] Checked on hardware over direct USB: two uploads with one port prompt, Disconnect, unplugging the cable, and deleting a slot.
-- [ ] Check the same through a Controller.
+- [ ] Check the same through a Controller. Connecting, and upgrading a program, through a Controller work (2026-12-18); two uploads in a row, download, Disconnect, unplugging, a Brain turned off, and delete are still to check.
 
 ### 2b. Live tag monitor on the Brain
 
@@ -184,8 +184,9 @@ Decided 2026-12-17: integer tags come in this phase, because timers and counters
 
 Tasks:
 
-- [ ] Add integer tags to the project format, the editor's Tags tab and tag picker, printing, and IR v2. Diagnostics name a tag used with the wrong type.
-- [ ] Add integer state, typed instructions, compares, and MOVE to the C++ loader and interpreter, with native tests for limits, overflow, reset, and startup.
+- [ ] Add integer tags to the project format, the editor's Tags tab and tag picker, printing, and the compiler. Diagnostics name a tag used with the wrong type. IR v2 already has them.
+- [x] Add integer state, typed instructions, compares, and MOVE to IR v2 and the C++ loader and interpreter, with native tests for limits, reset, and startup, and show integer tags' values on the Brain's tag monitor (2026-12-18). Integers stay off the evaluation stack: compares push a Boolean, and MOVE takes its value and tag as operands. MOVE cannot overflow; overflow tests come with the math instructions.
+- [ ] Draw compare contacts and MOVE coils in the editor, with their values chosen from integer tags or typed as numbers, and compile them.
 - [ ] Add TON, TOF, TP, CTU, and CTD, using the timestamp passed to each scan.
 - [ ] Add ADD, SUB, MUL, DIV, and MOD, with native tests for rounding, signs, overflow, and dividing by zero.
 - [ ] Add an example: a latched motor that an on-delay timer stops, with a counter of starts (from the retired MakersDeck samples).

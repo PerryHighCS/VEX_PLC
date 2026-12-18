@@ -167,12 +167,14 @@ int main() {
       Json tuple = Json::array({op});
       if (op == "READ" || op == "WRITE" || op == "SET" || op == "RESET") tuple.push_back("Q0");
       else if (op == "CONST") tuple.push_back(true);
+      else if (op == "MOVE") { tuple.push_back(1); tuple.push_back("Q0"); }
+      else if (op == "EQ" || op == "NE" || op == "GT" || op == "GE" || op == "LT" || op == "LE") { tuple.push_back(1); tuple.push_back(2); }
       d["networks"][0]["evaluate"].back() = tuple;
       LoadedProgram ignored;
       const auto status = load_program(d.dump(), ignored);
       check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
     }
-    check(listed == 11, "marker lists every opcode");
+    check(listed == 18, "marker lists every opcode");
     auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"TON"});
     LoadedProgram ignored;
     check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
@@ -313,6 +315,59 @@ int main() {
     json = fixture(); json["hardware"]["Q0"] = {{"device", "servo"}, {"port", "H"}, {"onPositionPct", position}, {"offPositionPct", 0}};
     reject_text(json.dump(), "invalid servo position");
   }
+
+  // Integer tags: a counter that starts at -3, compared with a fixed number, and a MOVE into it.
+  const auto counting = [] {
+    auto d = fixture();
+    d["tags"].push_back({{"name", "Count"}, {"type", "int"}, {"role", "internal"}, {"initial", -3}});
+    d["networks"].push_back({{"sourceNodeId", 7}, {"evaluate", Json::parse(R"([["CONST",true],["MOVE",2147483647,"Count"]])")},
+      {"instructionSourceNodeIds", {7, 8}}});
+    d["networks"][0]["evaluate"][3] = Json::array({"GE", "Count", -2147483648LL});
+    return d;
+  };
+  loaded = accept(counting(), "integer tag, compare, and MOVE");
+  check(loaded.program.types[3] == TagType::integer && loaded.program.types[0] == TagType::boolean, "tag types resolve");
+  check(loaded.program.initial[3] == -3 && loaded.program.initial[2] == 0, "start values resolve");
+  const auto& compare = loaded.program.networks[0].evaluate[3];
+  check(compare.opcode == Opcode::greater_equal && compare.left.tag == 3 && compare.right.tag == no_tag && compare.right.number == -2147483647 - 1,
+    "compare operands resolve");
+  const auto& move = loaded.program.networks[1].evaluate[1];
+  check(move.opcode == Opcode::move && move.operand == 3 && move.left.number == 2147483647 && move.source_node_id == 8, "MOVE resolves");
+  {
+    Interpreter interpreter;
+    check(static_cast<bool>(load_program_into(interpreter, counting().dump(), loaded)) && interpreter.integers()[3] == -3, "loaded integer starts at its start value");
+  }
+  json = counting(); json["tags"][3].erase("initial");
+  check(accept(json, "integer without a start value").program.initial[3] == 0, "integer starts at 0 by default");
+  json = counting(); json["tags"][3]["initial"] = 4.0;
+  check(accept(json, "integral start value").program.initial[3] == 4, "integral JSON number start value");
+  const auto reject_counting = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = counting(); change(d);
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), label + " is rejected");
+    ++cases;
+  };
+  reject_counting("unknown tag type", [](Json& d) { d["tags"][3]["type"] = "real"; });
+  reject_counting("integer input", [](Json& d) { d["tags"][3]["role"] = "input"; d["hardware"]["Count"] = {{"device", "digitalInput"}, {"port", "C"}}; });
+  reject_counting("integer output", [](Json& d) { d["tags"][3]["role"] = "output"; d["hardware"]["Count"] = {{"device", "led"}, {"port", "C"}}; });
+  reject_counting("start value above the range", [](Json& d) { d["tags"][3]["initial"] = 2147483648LL; });
+  reject_counting("start value below the range", [](Json& d) { d["tags"][3]["initial"] = -2147483649LL; });
+  reject_counting("fractional start value", [](Json& d) { d["tags"][3]["initial"] = 1.5; });
+  reject_counting("Boolean start value for an integer", [](Json& d) { d["tags"][3]["initial"] = false; });
+  reject_counting("start value as text", [](Json& d) { d["tags"][3]["initial"] = "1"; });
+  reject_counting("compare with one value", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"GE", "Count"}); });
+  reject_counting("compare with an undeclared tag", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"GE", "Nope", 1}); });
+  reject_counting("compare with a Boolean tag", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"GE", "I1", 1}); });
+  reject_counting("compare with a number out of range", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"GE", "Count", 2147483648LL}); });
+  reject_counting("compare with a Boolean", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"GE", "Count", true}); });
+  reject_counting("MOVE to a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Q0"}); });
+  reject_counting("MOVE to an undeclared tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Nope"}); });
+  reject_counting("MOVE to a number", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, 2}); });
+  reject_counting("MOVE with no value", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", "Count"}); });
+  reject_counting("READ of an integer tag", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"READ", "Count"}); });
+  reject_counting("WRITE to an integer tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"WRITE", "Count"}); });
+  reject_counting("direction from an integer tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Count"}}; });
+  reject_counting("stop mode from an integer tag", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = {{"tag", "Count"}}; });
 
   // Only the ladder editor's ordered format (version 2) is supported.
   json = fixture(); json["version"] = 1;

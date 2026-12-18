@@ -3,8 +3,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Program } from '../src/ir/types';
 
-// Send unchanged JSON to the production C++ loader; only scan inputs use a test transport.
-export function runNative(program: Program | string, scans: Record<string, boolean>[]) {
+// Send unchanged JSON to the production C++ loader; only scan inputs use a test transport. Each scan's result has
+// Boolean tags as true or false and integer tags as numbers.
+export function runNative(program: Program | string, scans: Record<string, boolean>[]): Record<string, boolean | number>[] {
   const binary = process.platform === 'win32' ? 'plc_contract_runner.exe' : 'plc_contract_runner';
   const paths = [`../../build/runtime/${binary}`, `../../build/runtime/Debug/${binary}`]
     .map(path => fileURLToPath(new URL(path, import.meta.url)));
@@ -22,8 +23,9 @@ export function runNative(program: Program | string, scans: Record<string, boole
   if (lines.length !== scans.length) throw new Error('Invalid native scan count.');
   return lines.map(row => {
     const values = row.trim().split(/\s+/);
-    if (values.length !== metadata.tags.length || values.some(value => value !== '0' && value !== '1')) throw new Error('Invalid native response.');
-    return Object.fromEntries(metadata.tags.map((tag, i) => [tag.name, values[i] === '1']));
+    const valid = (value: string, i: number) => metadata.tags[i].type === 'int' ? /^-?\d+$/.test(value) : value === '0' || value === '1';
+    if (values.length !== metadata.tags.length || !values.every(valid)) throw new Error('Invalid native response.');
+    return Object.fromEntries(metadata.tags.map((tag, i) => [tag.name, tag.type === 'int' ? Number(values[i]) : values[i] === '1']));
   });
 }
 

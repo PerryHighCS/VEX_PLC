@@ -16,7 +16,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] After an upload through a Controller, the Controller reconnects to the Brain.
 - [ ] The Brain shows the uploaded program's name in the chosen slot, with the chosen icon. Check each built-in icon.
 - [x] The PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
-- [ ] Tag monitor: every tag shows by name, grouped as inputs, outputs, and internal bits; OFF is white on black and ON is black on white, readable at arm's length. Pressing and releasing buttons updates the screen promptly, and the PLC badge stays clear.
+- [ ] Tag monitor: every tag shows by name, grouped as inputs, outputs, and internal tags; OFF is white on black and ON is black on white, readable at arm's length. An integer tag shows its value at the right of its cell, readable, including a negative ten-digit value. Pressing and releasing buttons updates the screen promptly, and the PLC badge stays clear.
 - [ ] Tag monitor paging: with more tags than fit, the page number shows and the arrows page through them by touch.
 - [ ] Scan rate with the monitor on: with 20 ms scans the header shows about 50/s, both while nothing changes and while buttons are pressed repeatedly. Record the numbers.
 

@@ -163,5 +163,34 @@ int main() {
   monitor.show(latch);
   monitor.touch(true, next.x + 5, next.y + 5, 30000);
   check(monitor.page() == 0, "no paging with one page");
-  std::cout << "Monitor checks passed: layout, paging, change detection, Test fault hold\n";
+
+  // Integer tags: white on black, the value right-aligned, the name cut to fit beside it, redrawn when the value changes.
+  check(TagMonitor::label("Count", 42).name == "Count" && TagMonitor::label("Count", 42).value == "42", "short name and value");
+  check(TagMonitor::label("Elapsed time", -1234).name == "Ela." && TagMonitor::label("Elapsed time", -1234).value == "-1234",
+    "a long name is cut to fit beside the value");
+  check(TagMonitor::label("Total", -2147483647 - 1).name.empty() && TagMonitor::label("Total", -2147483647 - 1).value == "-2147483648",
+    "the widest value shows alone, never cut");
+  check(TagMonitor::label("Ab", 12345678).name.empty(), "no room for two characters shows the value alone");
+  auto counting = program({{"Start", Role::input}, {"Count", Role::internal}, {"Run", Role::internal}});
+  counting.program.types = {TagType::boolean, TagType::integer, TagType::boolean};
+  screen.clear();
+  monitor.show(counting);
+  Values bits{};
+  Integers numbers{};
+  numbers[1] = -7;
+  monitor.update(bits, numbers, 40000, 0);
+  const auto* value = screen.find("-7");
+  const auto* name = screen.find("Count");
+  const auto& cell = monitor.cells()[1].area;
+  check(value && value->ink == Ink::white && value->background == Ink::black, "an integer is white on black");
+  check(value->x + 20 == cell.x + cell.width - 6 && name && name->x == cell.x + 6 && name->y == value->y, "name at the left, value at the right");
+  screen.clear();
+  check(monitor.update(bits, numbers, 40200, 10) == 0, "an unchanged integer is not redrawn");
+  numbers[1] = 2147483647;
+  check(monitor.update(bits, numbers, 40400, 20) == 1 && screen.find("2147483647") && !screen.find("Count"), "a changed integer is redrawn");
+  numbers[1] = 1;
+  screen.clear();
+  monitor.update(bits, numbers, 40600, 30);
+  check(screen.find("1") && screen.find("Count") && screen.find("1")->ink == Ink::white, "a value of 1 is a number, not ON");
+  std::cout << "Monitor checks passed: layout, paging, change detection, integers, Test fault hold\n";
 }
