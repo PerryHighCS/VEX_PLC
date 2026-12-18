@@ -1307,6 +1307,13 @@ test('deletes a program from a slot after asking', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('slot-delete.png') });
   await page.keyboard.press('Escape');
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  // Another tool writes slot 3 again while the question is open: nothing is deleted, and the list is read again.
+  await trash.click();
+  await page.evaluate(() => (window as unknown as { replaceSlotProgram: () => void }).replaceSlotProgram());
+  await ask.getByRole('button', { name: 'Delete program' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Slot 3 changed since the list was read, so nothing was deleted.');
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  // Now the list is current, so the delete goes ahead.
   await trash.click();
   await ask.getByRole('button', { name: 'Delete program' }).click();
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Empty');

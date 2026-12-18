@@ -67,6 +67,7 @@ export default function SlotPicker({ legend, slots, value, disabled, requireProg
         </div>;
       })}
     </div>
+    {connected && !slots && !busy && !brainBusy && <p className="note">The slots could not be listed. Refresh to see what each one holds.</p>}
     {erasing && <p role="status" className="note">{erasing}</p>}
     {(listError || eraseError) && <p role="alert" className="error">{listError || eraseError}</p>}
     {/* Closes if the Brain is let go meanwhile, so a delete never reaches another Brain. */}

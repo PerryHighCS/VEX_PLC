@@ -134,34 +134,50 @@ export function iniProgramName(text: string): string | null {
   return null;
 }
 
-/** List the slots: a slot holds a program when its slot_N.bin exists, and slot_N.ini gives the name. */
-/** The Brain's user files, by name, with their sizes. */
-export async function listUserFiles(connection: FileConnection): Promise<Map<string, number>> {
+/** A user file's size, and an identity that changes whenever the file is written again. */
+export interface UserFile { size: number; identity: string }
+
+/** The Brain's user files, by name. */
+export async function listUserFiles(connection: FileConnection): Promise<Map<string, UserFile>> {
   return connection.withFileTransfer(async () => {
     const count = await connection.request(new GetDirectoryFileCountH2DPacket(FileVendor.USER), GetDirectoryFileCountReplyD2HPacket);
     if (count.isErr()) throw new Error(`Could not list the Brain's programs: ${count.error.message}`);
-    const found = new Map<string, number>();
+    const found = new Map<string, UserFile>();
     for (let index = 0; index < Math.min(count.value.count, 256); ++index) {
       const entry = await connection.request(new GetDirectoryEntryH2DPacket(index), GetDirectoryEntryReplyD2HPacket);
       if (entry.isErr()) throw new Error(`Could not list the Brain's programs: ${entry.error.message}`);
-      if (entry.value.file) found.set(entry.value.file.filename, entry.value.file.size);
+      const file = entry.value.file;
+      if (file) found.set(file.filename, { size: file.size, identity: `${file.size}:${file.crc32}:${file.timestamp}` });
     }
     return found;
   });
 }
 
-export async function listSlots(connection: FileConnection): Promise<SlotContents> {
-  const sizes = await listUserFiles(connection);
+/** The slots, and the identity of each slot's program file as listed, to check before changing it. */
+export interface SlotListing { slots: SlotContents; identities: (string | null)[] }
+
+/**
+ * List the slots: a slot holds a program when its slot_N.bin exists, and slot_N.ini gives the name. A name that
+ * cannot be read does not hide the others: that slot is still listed as holding a program.
+ */
+export async function listSlots(connection: FileConnection): Promise<SlotListing> {
+  const files = await listUserFiles(connection);
   const slots: SlotContents = [];
+  const identities: (string | null)[] = [];
   for (let slot = 1; slot <= 8; ++slot) {
-    if (!sizes.get(`slot_${slot}.bin`)) { slots.push(null); continue; }
+    const program = files.get(`slot_${slot}.bin`);
+    if (!program?.size) { slots.push(null); identities.push(null); continue; }
     let name: string | null = null;
-    const iniSize = sizes.get(`slot_${slot}.ini`) ?? 0;
+    const iniSize = files.get(`slot_${slot}.ini`)?.size ?? 0;
     if (iniSize > 0 && iniSize <= 4096) {
-      const ini = await readUserFile(connection, `slot_${slot}.ini`, 4096, `Slot ${slot} settings`);
-      name = iniProgramName(new TextDecoder().decode(ini));
+      try {
+        name = iniProgramName(new TextDecoder().decode(await readUserFile(connection, `slot_${slot}.ini`, 4096, `Slot ${slot} settings`)));
+      } catch {
+        // Only the name is lost: the slot still shows that it holds a program.
+      }
     }
     slots.push(name ?? `Program in slot ${slot}`);
+    identities.push(program.identity);
   }
-  return slots;
+  return { slots, identities };
 }

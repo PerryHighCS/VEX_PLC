@@ -31,7 +31,8 @@ export default function BrainConnectionStatus() {
       {busy || (connected ? <><span className="connected-dot" aria-hidden="true" />Connected: {connected}</> :
         notice || 'Not connected.')}
     </p>
-    {connected ? <button type="button" className="secondary" onClick={disconnectBrain}>Disconnect</button> :
+    {/* Disconnect waits for a running transfer, which it cannot stop, so the panel never says disconnected while one writes. */}
+    {connected ? <button type="button" className="secondary" disabled={brainBusy} onClick={disconnectBrain}>Disconnect</button> :
       <button type="button" disabled={Boolean(busy) || brainBusy} onClick={() => void connect()}>Connect</button>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;

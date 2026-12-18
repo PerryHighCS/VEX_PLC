@@ -1,4 +1,4 @@
-import { iniProgramName, listSlots, listUserFiles, readSlotBinary, type SlotContents } from './read-slot';
+import { iniProgramName, listSlots, listUserFiles, readSlotBinary, type SlotContents, type SlotListing } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
 import { checkTemplateSupports, extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
@@ -34,6 +34,8 @@ export interface BrainConnection {
   busy: boolean;
 }
 let kept: { port: SerialPort; name: string } | null = null;
+/** Each listed slot's program file identity, so a delete never removes a program the person was not shown. */
+let identities: (string | null)[] = [];
 let state: BrainConnection = { connected: null, notice: '', slots: null, busy: false };
 const listeners = new Set<() => void>();
 /** The browser fires disconnect at the port when it is unplugged, and it bubbles to navigator.serial. */
@@ -46,6 +48,7 @@ function update(next: { port: SerialPort; name: string } | null, notice = '') {
     next?.port.addEventListener('disconnect', unplugged);
   }
   const same = next !== null && kept?.port === next.port;
+  if (!same) identities = [];
   kept = next;
   state = { connected: next?.name ?? null, notice, slots: same ? state.slots : null, busy: state.busy };
   for (const listener of listeners) listener();
@@ -56,8 +59,20 @@ function setBusy(busy: boolean) {
 }
 function setSlots(slots: SlotContents | null) {
   if (!kept) return;
+  if (!slots) identities = [];
   state = { ...state, slots };
   for (const listener of listeners) listener();
+}
+function setListing(listing: SlotListing) {
+  if (!kept) return;
+  identities = listing.identities;
+  setSlots(listing.slots);
+}
+/** Record what one slot now holds, after this page changed it. */
+function setSlot(slot: number, name: string | null, identity: string | null) {
+  if (!state.slots) return;
+  identities = state.slots.map((_, index) => index === slot ? identity : identities[index] ?? null);
+  setSlots(state.slots.map((held, index) => index === slot ? name : held));
 }
 /** For useSyncExternalStore: the same object until the connection changes. */
 export const brainConnection = () => state;
@@ -185,7 +200,13 @@ async function withSelectedPort<T>(
 export async function connectV5(serial: Serial, progress: (message: string) => void): Promise<boolean> {
   const listed = await withV5(serial, progress, async (connection, route) => {
     progress(`Listing the Brain's programs ${route}…`);
-    setSlots(await listSlots(connection));
+    try {
+      setListing(await listSlots(connection));
+    } catch (error) {
+      // An old list would be out of date, and offer to delete programs that may have changed: show none.
+      setSlots(null);
+      throw error;
+    }
     return true;
   });
   return listed === true;
@@ -195,6 +216,14 @@ export async function connectV5(serial: Serial, progress: (message: string) => v
 export async function eraseSlotV5(serial: Serial, slot: ZerobaseSlotNumber, progress: (message: string) => void): Promise<boolean> {
   const erased = await withV5(serial, progress, async (connection, route) => {
     progress(`Deleting slot ${slot + 1} ${route}…`);
+    // Delete only the program the person was shown. If another tool changed the slot since it was listed, list
+    // the slots again so they can see what it holds now, and delete nothing.
+    const listed = identities[slot] ?? null;
+    if (!listed || (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity !== listed) {
+      setListing(await listSlots(connection));
+      throw new Error(`Slot ${slot + 1} changed since the list was read, so nothing was deleted. ` +
+        'The list now shows what each slot holds: check it, then delete again if you still mean to.');
+    }
     // The settings first: if a delete fails, the program is still listed and deleting again finishes the job.
     // A Brain erases a slot's .bin along with its .ini, and refuses to erase a file that is gone, so each file
     // is checked before its erase, and a refused erase counts only if the file is still there.
@@ -205,7 +234,7 @@ export async function eraseSlotV5(serial: Serial, slot: ZerobaseSlotNumber, prog
         throw new Error(`Could not delete slot ${slot + 1}'s ${what}: ${removed.error.message}. Try deleting it again.`);
       }
     }
-    if (state.slots) setSlots(state.slots.map((held, index) => index === slot ? null : held));
+    setSlot(slot, null, null);
     return true;
   }, true);
   return erased === true;
@@ -239,7 +268,14 @@ export async function uploadV5(
     if (!result.value) throw new Error('The Brain rejected the upload.');
     // The name as the .ini file stores it, which cuts it to 32 characters, so the list matches a refresh.
     const stored = iniProgramName(config.createIni()) ?? name;
-    if (state.slots) setSlots(state.slots.map((held, index) => index === slot ? stored : held));
+    // Its identity lets it be deleted without listing again. Without one, a delete lists the slots first.
+    let identity: string | null = null;
+    try {
+      identity = (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity ?? null;
+    } catch {
+      // The upload still succeeded.
+    }
+    setSlot(slot, stored, identity);
     return true;
   }, true);
   return transferred === true;

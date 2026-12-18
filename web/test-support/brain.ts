@@ -21,10 +21,12 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
   await page.addInitScript(([stored, silent]: [number[], boolean]) => {
     // Slot 3 holds the program, and its .ini names it, as a VEX upload leaves them.
     const ini = new TextEncoder().encode('[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\n');
-    const files: Record<string, { bytes: Uint8Array; base: number }> = {
-      'slot_3.bin': { bytes: Uint8Array.from(stored), base: 0x03800000 },
-      'slot_3.ini': { bytes: ini, base: 0x03a00000 },
+    const files: Record<string, { bytes: Uint8Array; base: number; time: number }> = {
+      'slot_3.bin': { bytes: Uint8Array.from(stored), base: 0x03800000, time: 1 },
+      'slot_3.ini': { bytes: ini, base: 0x03a00000, time: 1 },
     };
+    // Another tool, such as VEXcode, writing slot 3 again: its program file gets a new time.
+    Object.assign(window, { replaceSlotProgram: () => { files['slot_3.bin'] = { ...files['slot_3.bin'], time: files['slot_3.bin'].time + 1 }; } });
     let current = files['slot_3.bin'];
     const nameAt = (view: DataView, offset: number) => {
       const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, 24);
@@ -55,7 +57,7 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
           const [name, file] = Object.entries(files)[view.getUint8(0)];
           const text = [...new TextEncoder().encode(name)];
           return [view.getUint8(0), ...u32(file.bytes.length), ...u32(file.base), ...u32(0), ...new TextEncoder().encode(name.slice(-3)), 0,
-            ...u32(1), 1, 0, 0, 0, ...text, ...Array<number>(32 - text.length).fill(0)];
+            ...u32(file.time), 1, 0, 0, 0, ...text, ...Array<number>(32 - text.length).fill(0)];
         }
         case 0x19: { // File details. The program's wait until the test releases them.
           const name = nameAt(view, 2);

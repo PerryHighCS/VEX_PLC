@@ -269,6 +269,7 @@ export default function EditorApp() {
                 { label: 'Upload to Brain', icon: 'upload', blocked: uploadBlocked, onSelect: () => showBrain('upload') },
                 { label: 'Download from Brain', icon: 'download', onSelect: () => unlessUnsaved('Downloading from the Brain', () => showBrain('download')) },
                 ...(brain.connected ? [{ label: 'Disconnect', icon: 'disconnect' as const, detail: `Connected: ${brain.connected}`,
+                  blocked: brain.busy ? 'Wait for the transfer to finish' : undefined,
                   onSelect: () => { disconnectBrain(); setNotice({ text: `Disconnected from the ${brain.connected}.` }); } }] : []),
               ] },
               { label: 'VEX binary', items: [
