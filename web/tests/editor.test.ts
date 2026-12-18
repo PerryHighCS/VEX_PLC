@@ -49,6 +49,20 @@ describe('inserting', () => {
     const kept = openProject(saveProject(gated));
     expect(kept.ok && text(kept.project)).toEqual(['A [(Q0), B [(Q1), (Q2)]]']);
   });
+  it('keeps a nested branch when merging it would exceed the paths a branch may have', () => {
+    const contacts = (count: number, first = 100) => Array.from({ length: count }, (_, i) => [leaf('no', first + i, 'A')]);
+    const lone = () => [branch([leaf('no', 98, 'B')], [leaf('no', 99, 'C')])];
+    // 63 paths and a lone two-path branch: 64 when merged, the limit, so it merges.
+    const fits = openProject(saveProject(one(branch(...contacts(63), lone()), Q())));
+    expect(fits.ok && (fits.project.rungs[0].elements[0] as { paths: unknown[] }).paths).toHaveLength(projectLimits.branchPaths);
+    // 64 paths, one of them the lone branch: merging would make 65, so the nesting stays, and the project round-trips.
+    const full = openProject(saveProject(one(branch(...contacts(31), lone(), ...contacts(32, 200)), Q())));
+    expect(full.ok).toBe(true);
+    const outer = full.ok ? full.project.rungs[0].elements[0] as { paths: Element[][] } : null;
+    expect(outer?.paths).toHaveLength(projectLimits.branchPaths);
+    expect(outer?.paths[31][0].type).toBe('branch');
+    expect(full.ok && openProject(saveProject(full.project)).ok).toBe(true);
+  });
   it('builds the latch the way a student would, and it compiles', () => {
     expect(text(latchExample())).toEqual(['[Start, Motor] /Stop (Motor)']);
     expect(compileProject(latchExample()).ok).toBe(true);
