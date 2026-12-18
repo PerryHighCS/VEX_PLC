@@ -171,7 +171,7 @@ Requested 2026-12-18: after the Brain application changes, bring programs alread
 - [x] In the slot list, a dashed up arrow on a VEX PLC program with an older stamp reads the program, packages the same program and diagram with the current application, and writes it back to the same slot under the same name. Like delete, it first checks the slot still holds the listed program. A slot that turns out not to hold a VEX PLC program is left unchanged and stops offering the upgrade.
 - [ ] Check on hardware: upgrade a program uploaded before this change, then confirm it runs, keeps its name, and opens the same diagram; a fresh upload shows no arrow.
 - [x] Check on hardware (2026-12-18): the Brain shows the program type (checked as `VEXPLC 3.0`, then shortened to `VEXPLC 3`) and the description. It shows only about the first 47 characters of the description, wrapped onto two lines, though the `.ini` file holds 256.
-- [ ] Check on hardware: a VEXcode program in another slot shows no arrow.
+- [x] Check on hardware (2026-12-18): programs without the `VEXPLC` program type show no upgrade arrow.
 
 ### 3. Integer tags, timers, and counters
 
