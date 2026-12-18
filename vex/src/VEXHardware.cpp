@@ -17,6 +17,8 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
   std::array<std::uint16_t, 8> threewire;
   std::array<std::uint16_t, 21> smart;
   threewire.fill(no_tag); smart.fill(no_tag);
+  // A tag that sets a motor's direction or stop mode is ON or OFF. No types means every tag is Boolean.
+  const auto boolean = [&](std::uint16_t tag) { return program.program.types.empty() || program.program.types[tag] == TagType::boolean; };
   // Revalidate all typed bindings before constructing any SDK devices.
   for (std::size_t i = 0; i < size; ++i) {
     const auto& b = program.hardware[i];
@@ -44,8 +46,10 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     default: return {IoError::invalid_configuration, i};
     }
     if (b.port == 0 || b.port > (b.device == Device::motor ? 21 : 8)) return {IoError::invalid_configuration, i};
-    if (b.direction_tag != no_tag && (b.direction_tag >= size || b.direction_tag == i)) return {IoError::invalid_configuration, i};
-    if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i)) return {IoError::invalid_configuration, i};
+    if (b.direction_tag != no_tag && (b.direction_tag >= size || b.direction_tag == i || !boolean(b.direction_tag)))
+      return {IoError::invalid_configuration, i};
+    if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i || !boolean(b.stop_tag)))
+      return {IoError::invalid_configuration, i};
     // A port has one tag, or the two tags of a forward/reverse pair that name each other.
     if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
         !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};
