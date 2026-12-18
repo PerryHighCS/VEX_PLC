@@ -15,9 +15,10 @@ function slotFile(program: string, project: string): Uint8Array {
  * Give the page a synthetic Brain on USB that answers the packets used to read a slot.
  * It stops at the file details until the returned function is called. It is not evidence of how a real Brain behaves.
  */
-export async function fakeBrain(page: Page, project: string): Promise<() => Promise<void>> {
+/** A Brain on direct USB. A silent one never answers, like the Brain's second (user) port. */
+export async function fakeBrain(page: Page, project: string, silent = false): Promise<() => Promise<void>> {
   const program = JSON.stringify({ format: 'vex-plc', version: 2, name: 'Stored' });
-  await page.addInitScript((stored: number[]) => {
+  await page.addInitScript(([stored, silent]: [number[], boolean]) => {
     const file = Uint8Array.from(stored), base = 0x03800000;
     const released = new Promise<void>(release => { Object.assign(window, { releaseBrain: release }); });
     const u16 = (n: number) => [n & 255, n >> 8 & 255];
@@ -57,13 +58,13 @@ export async function fakeBrain(page: Page, project: string): Promise<() => Prom
         let send!: ReadableStreamDefaultController<Uint8Array>;
         port.readable = new ReadableStream<Uint8Array>({ start: controller => { send = controller; } });
         port.writable = new WritableStream<Uint8Array>({ write: request => {
-          void answer(request).then(data => send.enqueue(frame(request[5], data)));
+          if (!silent) void answer(request).then(data => send.enqueue(frame(request[5], data)));
         } });
       },
       async close() { port.readable = null; port.writable = null; },
     });
     Object.defineProperty(navigator, 'serial', { configurable: true,
       value: Object.assign(new EventTarget(), { requestPort: async () => port, getPorts: async () => [port] }) });
-  }, [...slotFile(program, project)]);
+  }, [[...slotFile(program, project)], silent] as [number[], boolean]);
   return () => page.evaluate(() => (window as unknown as { releaseBrain: () => void }).releaseBrain());
 }

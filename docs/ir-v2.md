@@ -48,9 +48,19 @@ Example digital output binding: `"Q0": { "device": "digitalOutput", "port": "H" 
 | `["AND"]` | Pop two, push one | Both true |
 | `["OR"]` | Pop two, push one | Either true |
 | `["DUP"]` | Push one | Copy the top value |
+| `["RISE"]` | Replace top | True only if the value is true now and was false the last time this instruction ran |
+| `["FALL"]` | Replace top | True only if the value is false now and was true the last time this instruction ran |
 | `["WRITE", tag]` | Pop one | Store the value in `tag`. Later reads in this scan see it |
+| `["SET", tag]` | Pop one | If the value is true, store true in `tag`; otherwise leave it unchanged |
+| `["RESET", tag]` | Pop one | If the value is true, store false in `tag`; otherwise leave it unchanged |
 
-Each output or internal tag has exactly one `WRITE` in the whole program. Input tags cannot be written. A network ends with an empty stack, after at least one `WRITE`.
+Each output or internal tag is written either by exactly one `WRITE`, or by any number of `SET` and `RESET` instructions, never both. A tag that is only ever set is valid: it stays on until the program restarts. When several `SET` and `RESET` instructions fire in one scan, the last one to run wins, so a reset on a later rung beats a set on an earlier one. Input tags cannot be written. A network ends with an empty stack, after at least one `WRITE`, `SET`, or `RESET`.
+
+### Edge memory
+
+Every `RISE` and `FALL` instruction has its own one-bit memory of the value it saw on the previous scan, so two edge contacts on the same tag each pulse once. The ladder compiler emits `["READ", tag]` then `["RISE"]` or `["FALL"]` for an edge contact, which senses the tag's transition as IEC 61131-3 P and N contacts do. A pulse lasts one scan. The value is the one at that point in the scan, so an edge on a tag written by an earlier rung pulses in the same scan.
+
+On the first scan after load, reset, or a fault, each edge records its value without pulsing: a button already held when the program starts does not fire a rising edge. The loader numbers edge memories 0, 1, 2, … in program order; the core rejects any other numbering. The number of edge memories is bounded by the instruction limit.
 
 `DUP` lets a rung evaluate its condition once and then drive several coils. Without it, a rung such as `[/M0]` driving both `(M0)` and `(Q0)` would read the changed `M0` for its second coil.
 
@@ -67,10 +77,10 @@ Source IDs are nonnegative integers no greater than 9,007,199,254,740,991, the J
 ## Scan
 
 1. Copy the physical inputs. They stay fixed for the whole scan.
-2. Run each network in order. Outputs and internal bits start at their values from the previous scan, and each `WRITE` is visible to later reads.
+2. Run each network in order. Outputs and internal bits start at their values from the previous scan, and each `WRITE`, `SET`, or `RESET` is visible to later reads.
 3. Commit every value together after the last network. The controller then updates the physical outputs.
 
-Physical outputs never show a value from the middle of a scan. Reset sets every value false and clears the scan count and timestamp history. Timestamps may stay equal but may not go backwards.
+Physical outputs never show a value from the middle of a scan. Reset sets every value false, including set coils' tags, and clears edge memory, the scan count, and the timestamp history. Timestamps may stay equal but may not go backwards.
 
 Invalid programs are rejected before they run. A failed scan commits nothing, clears all values, and stays stopped until reset or reload. The controller owns stopping the devices and must never leave a motor running after a fault. Faults keep their source IDs for diagnostics.
 
@@ -103,15 +113,18 @@ The loader requires every envelope field listed above. It rejects unknown fields
 
 Parser bounds are nesting depth 16, 65,536 tokens (including object keys), 256 members per object, 8,192 elements per array, and 128 UTF-8 bytes per decoded string or key, with 1 MiB of decoded strings in all. They bound document construction in addition to the file and program limits; they are not a measured peak-memory guarantee. The parser is vendored nlohmann/json v3.12.0, documented in [third-party provenance](../runtime/third_party/README.md).
 
-The native core separately validates resolved roles, indices, opcodes, constants, writers, stack shape, and limits. `load_program` clears its output on failure. `load_program_into` unloads first, so a failed replacement leaves no program to run, every value false, and the scan history cleared. The controller remains responsible for stopping devices.
+The Brain binary carries the list of opcodes its loader accepts (`plc::opcode_marker`, text starting `VEXPLC_OPCODES`). Before exporting or uploading, the editor checks that the Brain application file it fetched lists every opcode the program uses, and otherwise asks for a page reload, so a cached or older file cannot replace a slot with a program that fails at start.
 
-Contract tests and browser download tests send unchanged JSON bytes to `plc_contract_runner`, which uses the production loader and C++ core. Only input values and timestamps use a test transport. There is no TypeScript PLC evaluator. Controller tests also cover the bounded SD read with injected card responses; real SD access and physical device behavior are unverified there. The Brain loads its embedded program or, in the optional SD build, `program.vex-plc.json` from the SD card root, once at startup. It scans on the first poll and then no sooner than its interval, skips catch-up bursts, and latches faults until restart. See [VEX setup](../vex/README.md).
+The native core separately validates resolved roles, indices, opcodes, constants, writers, edge numbering, stack shape, and limits. `load_program` clears its output on failure. `load_program_into` unloads first, so a failed replacement leaves no program to run, every value false, and the scan history cleared. The controller remains responsible for stopping devices.
+
+Contract tests and browser download tests send unchanged JSON bytes to `plc_contract_runner`, which uses the production loader and C++ core. Only input values and timestamps use a test transport. There is no TypeScript PLC evaluator. Controller tests also cover the bounded SD read with injected card responses; real SD access and physical device behavior are unverified there. The Brain loads its embedded program or, in the optional SD build, `program.vex-plc.json` from the SD card root, once at startup. Its first scan waits 100 ms after the first poll, because a 3-wire input reads OFF until the Brain first samples it; without the wait, a button held at start would look like a fresh press to an edge contact. Outputs stay off until then. Later scans come no sooner than the interval. The controller skips catch-up bursts, and latches faults until restart. See [VEX setup](../vex/README.md).
 
 ## What the ladder compiler emits
 
 - One network per rung, in drawing order. `sourceNodeId` is the rung ID. Instruction sources are contact or coil IDs; instructions that belong to no single element use the rung ID.
-- Contacts in series combine with `AND`, and parallel paths with `OR`.
+- Contacts in series combine with `AND`, and parallel paths with `OR`. A normally closed contact adds `NOT`; a rising or falling edge contact adds `RISE` or `FALL` after its `READ`.
+- A coil emits `WRITE`, a set coil `SET`, and a reset coil `RESET`.
 - Coils end their path. Parallel coil paths run top to bottom, so a contact on a lower path sees coils written on the paths above it.
 - Only tags used on a rung are declared. Unused tags stay in the project file and need no port.
 
-See the [project format](project-format.md) for what students save and for the diagnostics. Timers, counters, numbers, and edge contacts are not yet part of this contract; the [plan](ladder-editor-plan.md) lists them. Future WebAssembly execution must load this same contract and use the shared C++ core.
+See the [project format](project-format.md) for what students save and for the diagnostics. Timers, counters, and numbers are not yet part of this contract; the [plan](ladder-editor-plan.md) lists them. Future WebAssembly execution must load this same contract and use the shared C++ core.

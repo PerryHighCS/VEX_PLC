@@ -11,10 +11,12 @@ constexpr std::size_t max_instructions = 8192;
 constexpr std::size_t max_stack_depth = 128;
 
 enum class Role { input, output, internal };
-enum class Opcode { read, constant, logical_not, logical_and, logical_or, duplicate, write };
+enum class Opcode { read, constant, logical_not, logical_and, logical_or, duplicate, write, set, reset, rise, fall };
 struct Instruction {
   Opcode opcode;
-  std::uint16_t operand = 0; // Tag index for READ/WRITE; 0/1 for CONST.
+  // Tag index for READ/WRITE/SET/RESET; 0/1 for CONST; for RISE/FALL, the edge
+  // memory slot, numbered 0, 1, 2... in program order.
+  std::uint16_t operand = 0;
   std::int64_t source_node_id = -1;
 };
 struct Network {

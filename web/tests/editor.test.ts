@@ -3,14 +3,15 @@ import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { faultExample, latchExample, rungOrderExample } from '../src/editor/example';
+import { edgeExample, exampleGroups, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
 import { branch, latchProject, leaf, project } from '../test-support/project';
 
+const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', coil: '(', set: '(S ', reset: '(R ' } as const;
 const draw = (series: Element[]): string => series.map(element => element.type === 'branch' ?
-  `[${element.paths.map(draw).join(', ')}]` : element.type === 'coil' ? `(${element.tag})` : element.type === 'nc' ? `/${element.tag}` : element.tag).join(' ');
+  `[${element.paths.map(draw).join(', ')}]` : `${marks[element.type]}${element.tag}${marks[element.type].startsWith('(') ? ')' : ''}`).join(' ');
 const text = (edit: Edit | Project) => ('project' in edit ? edit.project : edit).rungs.map(rung => draw(rung.elements));
 const names = ['A', 'B', 'C', 'Q0', 'Q1', 'Q2'];
 const one = (...elements: Element[]) => project([elements], names);
@@ -35,6 +36,23 @@ describe('inserting', () => {
     expect(compileProject(faultExample()).ok).toBe(true);
     expect(openProject(saveProject(faultExample())).ok).toBe(true);
   });
+  it('lists every example once, with the hardware its tags need', () => {
+    const all = exampleGroups.flatMap(group => group.examples);
+    expect(new Set(all.map(example => example.name)).size).toBe(all.length);
+    for (const example of all) expect(example.build().name).toBe(example.name);
+    const needs = Object.fromEntries(all.map(example => [example.name, neededHardware(example)]));
+    expect(needs['Motor latch']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
+    expect(needs['Rung order test']).toEqual([{ device: 'button', count: 1 }, { device: 'led', count: 2 }]);
+  });
+  it('builds the set, reset, and edge examples, and they compile', () => {
+    expect(text(setResetExample())).toEqual(['Start (S Motor)', 'Stop (R Motor)']);
+    expect(text(toggleExample())).toEqual(['P Button (Pressed)', '[Pressed /Light, /Pressed Light] (Light)']);
+    expect(text(edgeExample())).toEqual(['P Button (S Light)', 'N Button (R Light)']);
+    for (const example of [setResetExample(), toggleExample(), edgeExample()]) {
+      expect(compileProject(example).ok).toBe(true);
+      expect(openProject(saveProject(example))).toEqual({ ok: true, project: example });
+    }
+  });
   it('keeps contacts left of the coil wherever the selection is', () => {
     const rung = one(A(), Q());
     for (const sel of [at(), at(0), at(1), null]) expect(text(insertContact(rung, sel, 'nc', 'B'))).toEqual(['A /B (Q0)']);
@@ -54,6 +72,17 @@ describe('inserting', () => {
     expect(compileProject(edit.project).ok).toBe(false); // A is an internal bit nothing writes.
     const gated = one(A(), branch([Q()], [B(), leaf('coil', 5, 'Q1')]));
     expect(text(insertCoil(gated, at(1, 1, 1), 'Q2'))).toEqual(['A [(Q0), B [(Q1), (Q2)]]']);
+  });
+  it('places edge contacts and set and reset coils like the plain ones', () => {
+    let edit = insertContact(one(A(), Q()), at(1), 'rising', 'B');
+    expect(text(edit)).toEqual(['A P B (Q0)']);
+    edit = insertCoil(edit.project, edit.sel, 'Q1', 'set');
+    expect(text(edit)).toEqual(['A P B [(Q0), (S Q1)]']);
+    edit = insertContact(edit.project, edit.sel, 'falling', 'C');
+    expect(text(edit)).toEqual(['A P B [(Q0), N C (S Q1)]']);
+    edit = insertCoil(edit.project, edit.sel, 'Q1', 'reset');
+    expect(text(edit)).toEqual(['A P B [(Q0), N C [(S Q1), (R Q1)]]']);
+    expect(text(updateLeaf(edit.project, 1, { type: 'nc' }))).toEqual(['/A P B [(Q0), N C [(S Q1), (R Q1)]]']);
   });
   it('creates a rung when there is none, and never reuses a live ID', () => {
     const edit = insertContact({ ...blankProject(), rungs: [] }, null, 'no');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { extractV5Payload, packageV5, readV5File } from '../src/packaging/v5';
+import { checkTemplateSupports, extractV5Payload, packageV5, readV5File } from '../src/packaging/v5';
 import { saveProject } from '../src/project/file';
 import { latchProject } from '../test-support/project';
 
@@ -47,4 +47,14 @@ test('reads a downloaded binary file, and refuses an oversized one', async () =>
   const binary = packageV5(template, program(2), project);
   await expect(readV5File(new File([binary], 'latch.bin'))).resolves.toEqual({ program: program(2), project });
   await expect(readV5File(new File([new Uint8Array(2 * capacity + 1)], 'big.bin'))).rejects.toThrow('too large');
+});
+
+test('refuses a program the Brain application file cannot run', () => {
+  const uses = (...ops: string[]) => JSON.stringify({ networks: [{ evaluate: ops.map(op => [op]) }] });
+  const all = ['READ', 'CONST', 'NOT', 'AND', 'OR', 'DUP', 'WRITE', 'SET', 'RESET', 'RISE', 'FALL'];
+  expect(() => checkTemplateSupports(template, uses(...all))).not.toThrow();
+  const older = new TextEncoder().encode('\0VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE;\0').buffer;
+  expect(() => checkTemplateSupports(older, uses('READ', 'WRITE'))).not.toThrow();
+  expect(() => checkTemplateSupports(older, uses('READ', 'RISE', 'SET'))).toThrow('cannot run RISE, SET. Reload the page');
+  expect(() => checkTemplateSupports(new ArrayBuffer(64), uses('READ'))).toThrow('older than the editor');
 });

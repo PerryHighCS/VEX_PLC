@@ -6,9 +6,20 @@ import type { Project } from '../src/project/types';
 import { fakeBrain } from '../test-support/brain';
 import { runNative, latchOutputs } from '../test-support/native';
 
-const add = (page: Page, name: string) => page.getByRole('group', { name: 'Add to ladder' }).getByRole('button', { name, exact: true }).click();
+const toolbar = (page: Page) => page.getByRole('group', { name: 'Add to ladder' });
+const splits: Record<string, 'Contact' | 'Coil'> = {
+  'Normally open': 'Contact', 'Normally closed': 'Contact', 'Rising edge': 'Contact', 'Falling edge': 'Contact', Coil: 'Coil', Set: 'Coil', Reset: 'Coil',
+};
+/** Click a toolbar button. A contact or coil type the split button does not show is chosen from its list. */
+async function add(page: Page, name: string) {
+  const kind = splits[name];
+  const main = kind && toolbar(page).getByRole('group', { name: kind }).getByRole('button').first();
+  if (!main || (await main.textContent()) === name) return (main ?? toolbar(page).getByRole('button', { name, exact: true })).click();
+  await toolbar(page).getByRole('button', { name: `Choose ${kind.toLowerCase()} type` }).click();
+  await page.getByRole('list', { name: `${kind} types` }).getByRole('button', { name, exact: true }).click();
+}
 const rungs = (page: Page) => page.getByRole('list', { name: 'Ladder rungs' }).getByRole('listitem');
-const elements = (page: Page) => rungs(page).getByRole('button', { name: /^Normally|^Coil/ });
+const elements = (page: Page) => rungs(page).getByRole('button', { name: /^(Normally|Rising|Falling|Coil|Set coil|Reset coil)/ });
 async function menu(page: Page, ...items: string[]) {
   await page.getByRole('button', { name: 'Program menu' }).click();
   for (const name of items) await page.getByRole('button', { name, exact: true }).click();
@@ -129,6 +140,149 @@ test('runs rungs in order and drives two coils from one rung', async ({ page }) 
     { In: true, Bit: true, Direct: true, Later: true }, { In: false, Bit: false, Direct: false, Later: false }]);
 });
 
+test('adds edge contacts and set and reset coils from the split buttons', async ({ page }) => {
+  await page.goto('./');
+  // By keyboard: open the contact list, move to Rising edge, and choose it.
+  const arrow = toolbar(page).getByRole('button', { name: 'Choose contact type' });
+  await arrow.focus();
+  await page.keyboard.press('Enter');
+  const contacts = page.getByRole('list', { name: 'Contact types' });
+  await expect(contacts).toBeVisible();
+  await expect(contacts.getByRole('button', { name: 'Normally open' })).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Escape');
+  await expect(contacts).toBeHidden();
+  await expect(arrow).toBeFocused();
+  // In a short window the list opens wherever there is more room, scrolls inside, and closes on resize.
+  // Let each window resize land first: a late resize event would close the list just opened.
+  const resize = async (height: number) => {
+    await page.setViewportSize({ width: 1280, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  await resize(330);
+  await page.keyboard.press('Enter');
+  // Measure the placed box, not the list inside it, which keeps its full height while it scrolls.
+  const placed = page.locator('.split-list[data-placed]:popover-open');
+  await expect(placed).toBeVisible();
+  const box = (await placed.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(330);
+  await contacts.getByRole('button', { name: 'Falling edge' }).scrollIntoViewIfNeeded();
+  await expect(contacts.getByRole('button', { name: 'Falling edge' })).toBeInViewport({ ratio: 1 });
+  await expect(contacts).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(contacts).toBeHidden();
+  // Rendered boxes, with the real padding and border: pin the button near the window's edge.
+  const pinned = await page.addStyleTag({ content: '.toolbar .split { position: fixed; top: 30px; left: 10px; z-index: 9; }' });
+  const button = (await arrow.boundingBox())!;
+  for (const [height, opens] of [[Math.ceil(button.y + button.height) + 90, true], [Math.ceil(button.y + button.height) + 20, false]] as const) {
+    await resize(height);
+    await arrow.click();
+    if (!opens) { await expect(contacts).toBeHidden(); continue; }
+    await expect(placed).toBeVisible();
+    const shown = (await placed.boundingBox())!;
+    expect(shown.y).toBeGreaterThanOrEqual(0);
+    expect(shown.y + shown.height).toBeLessThanOrEqual(height);
+    await page.keyboard.press('Escape');
+  }
+  await pinned.evaluate(style => (style as Element).remove());
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await arrow.focus();
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 3; ++i) await page.keyboard.press('Tab');
+  await expect(contacts.getByRole('button', { name: 'Rising edge' })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('contact-types.png'), clip: { x: 0, y: 0, width: 900, height: 420 } });
+  await page.keyboard.press('Enter');
+  await expect(contacts).toBeHidden();
+  const contactMain = toolbar(page).getByRole('group', { name: 'Contact' }).getByRole('button').first();
+  await expect(contactMain).toHaveText('Rising edge');
+  await expect(contactMain).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Rising edge contact' })).toBeVisible();
+  await useTag(page, 'Press');
+  await add(page, 'Set'); await useTag(page, 'Light');
+  await expect(page.getByRole('heading', { name: 'Set coil' })).toBeVisible();
+  // The main part now adds the type chosen last.
+  await page.getByRole('button', { name: 'Add rung', exact: true }).click();
+  await contactMain.click(); await useTag(page, 'Press');
+  await page.getByLabel('Contact type', { exact: true }).selectOption('falling');
+  await expect(page.getByRole('heading', { name: 'Falling edge contact' })).toBeVisible();
+  await add(page, 'Set'); await useTag(page, 'Light');
+  await page.getByLabel('Coil type', { exact: true }).selectOption('reset');
+  await expect(rungs(page).getByRole('button', { name: 'Reset coil, Light' })).toBeVisible();
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  // An ordinary coil on the same tag is a problem.
+  await add(page, 'Coil');
+  await expect(page.getByRole('button', { name: 'Coil', exact: true })).toBeVisible();
+  await useTag(page, 'Light');
+  await expect(page.getByText('1 problem to fix')).toBeVisible();
+  await expect(rungs(page).getByRole('button', { name: /^Coil, Light\. Problem: Light has both a coil and set or reset coils/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+
+  await setUp(page, 'Press', 'A');
+  await setUp(page, 'Light', 'H', 'led');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).networks.map((network: { evaluate: unknown[] }) => network.evaluate)).toEqual([
+    [['CONST', true], ['READ', 'Press'], ['RISE'], ['AND'], ['SET', 'Light']],
+    [['CONST', true], ['READ', 'Press'], ['FALL'], ['AND'], ['RESET', 'Light']],
+  ]);
+  // Held at start: no pulse. Light comes on at the press and goes off at the release.
+  const presses = [true, false, true, true, false, false];
+  expect(runNative(program, presses.map(Press => ({ Press }))).map(scan => scan.Light)).toEqual([false, false, true, true, false, false]);
+});
+
+test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  const file = page.getByRole('list', { name: 'File' });
+  await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
+  await file.getByRole('button', { name: 'Load example' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Examples' });
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(6);
+  await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
+    'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
+  await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
+  await expect(dialog.getByRole('button', { name: 'Motor latch' })).toHaveAccessibleDescription(/Needs 2 buttons and a motor\.$/);
+  await page.screenshot({ path: test.info().outputPath('examples-dialog.png') });
+  const section = dialog.getByLabel('Section');
+  await expect(section).toHaveValue('');
+  await section.selectOption('Hardware checks');
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Hardware checks']);
+  await expect(dialog.getByRole('button', { name: 'Motor latch' })).toBeHidden();
+  await expect(dialog.getByRole('button', { name: 'Edge test' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('examples-section.png') });
+  await page.keyboard.press('Escape');
+  await menu(page, 'Load example');
+  await expect(section).toHaveValue('Hardware checks');
+  await section.selectOption('');
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
+  await expect(page.getByLabel('Program name')).toHaveValue('');
+  await menu(page, 'Load example');
+  await dialog.getByRole('button', { name: 'Push on, push off' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByLabel('Program name')).toHaveValue('Push on, push off');
+  await expect(page.locator('.toast')).toHaveText('Loaded the example Push on, push off.');
+  await expect(rungs(page).getByRole('button', { name: 'Rising edge contact, Button' })).toBeVisible();
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await menu(page, 'Load example', 'Edge test');
+  await expect(rungs(page).getByRole('button', { name: 'Falling edge contact, Button' })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 640 });
+  await menu(page, 'Load example');
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport();
+  // Only the list scrolls: after scrolling to the last example, Close and Section are still in view.
+  await dialog.getByRole('button', { name: 'Edge test' }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole('button', { name: 'Edge test' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByLabel('Section')).toBeInViewport({ ratio: 1 });
+  expect((await dialog.boundingBox())!.height).toBeLessThanOrEqual(640 - 32);
+  await page.screenshot({ path: test.info().outputPath('examples-dialog-narrow.png') });
+});
+
 test('undoes, restores the draft after a reload, and explains problems', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
@@ -178,6 +332,18 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('could not be opened');
   expect(readFileSync(await downloaded(page, 'Download it'), 'utf8')).toBe('broken');
+  // A draft this editor cannot read, such as one from a newer editor, survives another reload untouched.
+  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('ladder-draft:/VEX_PLC/') ||
+    (key.includes('ladder-draft:') && !key.includes(':unsaved') && !key.includes(':unreadable')))?.[1]);
+  expect(await stored()).toBe('broken');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('could not be opened');
+  expect(await stored()).toBe('broken');
+  // Only a real change replaces it.
+  await add(page, 'Normally open');
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await page.reload();
+  await expect(page.getByText('could not be opened')).toBeHidden();
 });
 
 test('edits from the keyboard', async ({ page }) => {
@@ -723,7 +889,7 @@ test('reports file events in a toast that leaves by itself', async ({ page }) =>
   const toast = page.locator('.toast');
   await expect(toast).toHaveCount(0);
   await menu(page, 'Load example', 'Motor latch');
-  await expect(toast).toHaveText('Loaded the motor-latch example.');
+  await expect(toast).toHaveText('Loaded the example Motor latch.');
   await page.screenshot({ path: test.info().outputPath('toast.png') });
   // It waits while the pointer is on it.
   await toast.hover();
@@ -883,37 +1049,20 @@ test('loads the rung order test and Find the fault', async ({ page }) => {
   await expect(page.getByText('No errors. Next, set up Start, Stop, Belt in Tags.')).toBeVisible();
 });
 
-test('opens the examples beside the menu by pointer and keyboard, and in it on a phone', async ({ page }) => {
+test('opens the Examples dialog from the menu by keyboard, and returns focus to the menu', async ({ page }) => {
   await page.goto('./');
   const button = page.getByRole('button', { name: 'Program menu' });
-  const examples = page.getByRole('button', { name: 'Load example', exact: true });
-  const order = page.getByRole('button', { name: 'Rung order test', exact: true });
-  await button.click();
-  await expect(order).toBeHidden();
-  await examples.hover();
-  await order.hover();
-  await expect(order).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('submenu.png') });
-  await page.getByRole('button', { name: 'Save', exact: true }).hover();
-  await expect(order).toBeHidden();
-  await page.keyboard.press('Escape');
-  await page.mouse.move(900, 650);
-
   await button.press('Enter');
-  await expect(order).toBeHidden();
-  await examples.press('Enter');
-  await expect(examples).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Load example', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Examples' });
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Motor latch', exact: true })).toBeFocused();
+  await expect(dialog.getByLabel('Section')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Motor latch', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(elements(page)).toHaveCount(4);
   await expect(button).toBeFocused();
-
-  await page.setViewportSize({ width: 375, height: 812 });
-  await button.press('Enter');
-  await examples.press('Enter');
-  await expect(order).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: test.info().outputPath('submenu-mobile.png') });
 });
 
 test('keeps the newest program when an earlier file finishes reading late', async ({ page }) => {
@@ -993,6 +1142,16 @@ for (const replaced of [false, true]) {
     await expect(elements(page)).toHaveCount(4);
   });
 }
+
+test('points to the other port when the Brain does not answer', async ({ page }) => {
+  await fakeBrain(page, '{}', true);
+  await page.goto('./');
+  await menu(page, 'Download from Brain');
+  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 1' });
+  await page.getByRole('button', { name: 'Download program' }).click();
+  await expect(page.getByRole('dialog', { name: 'Download from Brain' }).getByRole('alert'))
+    .toContainText('A Brain has two USB ports: choose the other one', { timeout: 15_000 });
+});
 
 test('prints the name, ladder, and tags from either tab', async ({ page }) => {
   const long = 'A_tag_name_far_too_long_to_show_in_full_on_the_screen';

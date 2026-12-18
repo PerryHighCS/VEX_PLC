@@ -102,6 +102,7 @@ class Validator {
   LoadedProgram& output_;
   std::map<std::string, std::uint16_t> indices_;
   std::int64_t source_ = -1;
+  std::size_t edges_ = 0;
   bool fail(const std::string& message, LoadError code = LoadError::invalid_schema) {
     if (status) status = {code, message, source_};
     return false;
@@ -199,11 +200,13 @@ class Validator {
         if (!instruction.is_array() || instruction.empty() || !instruction[0].is_string()) return fail("instruction: expected an opcode tuple.");
         const auto& opcode = instruction[0].get_ref<const std::string&>();
         Instruction resolved{Opcode::read, 0, source_};
-        if (opcode == "READ" || opcode == "WRITE") {
+        if (opcode == "READ" || opcode == "WRITE" || opcode == "SET" || opcode == "RESET") {
           if (instruction.size() != 2 || !instruction[1].is_string()) return fail(opcode + ": expected exactly one tag name.");
           auto tag = indices_.find(instruction[1].get_ref<const std::string&>());
           if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
           if (opcode == "WRITE") resolved.opcode = Opcode::write;
+          else if (opcode == "SET") resolved.opcode = Opcode::set;
+          else if (opcode == "RESET") resolved.opcode = Opcode::reset;
           resolved.operand = tag->second;
         } else if (opcode == "CONST") {
           if (instruction.size() != 2 || !instruction[1].is_boolean()) return fail("CONST: expected exactly one Boolean.");
@@ -214,6 +217,11 @@ class Validator {
           else if (opcode == "AND") resolved.opcode = Opcode::logical_and;
           else if (opcode == "OR") resolved.opcode = Opcode::logical_or;
           else if (opcode == "DUP") resolved.opcode = Opcode::duplicate;
+          else if (opcode == "RISE" || opcode == "FALL") {
+            // Every edge instruction keeps its own memory, numbered in program order.
+            resolved.opcode = opcode == "RISE" ? Opcode::rise : Opcode::fall;
+            resolved.operand = static_cast<std::uint16_t>(edges_++);
+          }
           else return fail("instruction: unsupported opcode " + opcode + ".");
         }
         network.evaluate.push_back(resolved);

@@ -81,3 +81,93 @@ export function rungOrderExample(): Project {
   });
   return project;
 }
+
+/** The motor latch made from set and reset coils. Stop is on the later rung, so it wins when both are pressed. */
+export function setResetExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Set and reset latch' };
+  for (const [name, role, comment] of [
+    ['Start', 'input', 'Start button'],
+    ['Stop', 'input', 'Stop button'],
+    ['Motor', 'output', 'Turned on by Start, off by Stop'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Start');
+  edit = insertCoil(edit.project, edit.sel, 'Motor', 'set');
+  project = setRungComment(edit.project, 0, 'Start sets Motor. It stays on after Start is released.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  edit = insertContact(project, { rung: 1, trail: [] }, 'no', 'Stop');
+  edit = insertCoil(edit.project, edit.sel, 'Motor', 'reset');
+  return setRungComment(edit.project, 1, 'Stop resets Motor. This rung runs after the set rung, so pressing both turns Motor off.');
+}
+
+/** One button turns a light on, and the next press turns it off. */
+export function toggleExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Push on, push off' };
+  for (const [name, role, comment] of [
+    ['Button', 'input', 'Press to switch the light'],
+    ['Light', 'output', 'Switches on each press'],
+    ['Pressed', 'internal', 'On for one scan per press'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'rising', 'Button');
+  edit = insertCoil(edit.project, edit.sel, 'Pressed');
+  project = setRungComment(edit.project, 0, 'The rising edge is on for one scan each time Button is pressed, however long it is held.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  // [Pressed /Light, /Pressed Light] (Light): a press flips Light; otherwise it keeps its value.
+  edit = insertContact(project, { rung: 1, trail: [] }, 'no', 'Pressed');
+  edit = branchSelected(edit.project, edit.sel);
+  edit = insertContact(edit.project, edit.sel, 'nc', 'Pressed');
+  edit = insertContact(edit.project, { rung: 1, trail: [0, 1, 0] }, 'no', 'Light');
+  edit = insertContact(edit.project, { rung: 1, trail: [0, 0, 0] }, 'nc', 'Light');
+  edit = insertCoil(edit.project, { rung: 1, trail: [] }, 'Light');
+  return setRungComment(edit.project, 1, 'On a press, Light turns on if it was off and off if it was on. Between presses, it keeps its value.');
+}
+
+/**
+ * A hardware check for edges: the light is on while the button is held. A button already held when the
+ * program starts must not light it, because edges do not fire on the first scan.
+ */
+export function edgeExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Edge test' };
+  for (const [name, role, comment] of [
+    ['Button', 'input', 'Press and release'],
+    ['Light', 'output', 'On from press to release'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'rising', 'Button');
+  edit = insertCoil(edit.project, edit.sel, 'Light', 'set');
+  project = setRungComment(edit.project, 0,
+    'Pressing Button sets Light. Hold Button while starting the program: Light stays off until you release it and press again.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  edit = insertContact(project, { rung: 1, trail: [] }, 'falling', 'Button');
+  edit = insertCoil(edit.project, edit.sel, 'Light', 'reset');
+  return setRungComment(edit.project, 1, 'Releasing Button resets Light.');
+}
+
+/** Every example, grouped as the Examples dialog lists them. */
+export interface ExampleInfo {
+  name: string;
+  summary: string;
+  /** The device its output tags are meant for. Every input is a button. */
+  output: 'motor' | 'led';
+  build: () => Project;
+}
+export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
+  { title: 'Getting started', examples: [
+    { name: 'Motor latch', summary: 'Start turns a motor on, and it stays on until Stop.', output: 'motor', build: latchExample },
+    { name: 'Find the fault', summary: 'A latch with a planted mistake to find and fix.', output: 'motor', build: faultExample },
+  ] },
+  { title: 'Set, reset, and edges', examples: [
+    { name: 'Set and reset latch', summary: 'The motor latch built from set and reset coils.', output: 'motor', build: setResetExample },
+    { name: 'Push on, push off', summary: 'A rising edge lets one button switch a light on and off.', output: 'led', build: toggleExample },
+  ] },
+  { title: 'Hardware checks', examples: [
+    { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', output: 'led', build: rungOrderExample },
+    { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', output: 'led', build: edgeExample },
+  ] },
+];
+
+/** What to wire up for an example, counted from its input and output tags. */
+export function neededHardware(example: ExampleInfo): { device: 'button' | 'motor' | 'led'; count: number }[] {
+  const { tags } = example.build();
+  const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role).length;
+  return [{ device: 'button' as const, count: count('input') }, { device: example.output, count: count('output') }]
+    .filter(need => need.count > 0);
+}

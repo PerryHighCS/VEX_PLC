@@ -154,6 +154,51 @@ int main() {
   json = fixture(); json["networks"][0]["evaluate"].push_back(Json::array({"CONST", false})); json["networks"][0]["instructionSourceNodeIds"].push_back(6);
   reject_text(json.dump(), "extra stack result");
 
+  // Every opcode in the marker the editor reads from the Brain binary is one the loader accepts.
+  {
+    const std::string marker = opcode_marker;
+    check(marker.rfind("VEXPLC_OPCODES ", 0) == 0 && marker.back() == ';', "opcode marker format");
+    std::size_t listed = 0;
+    for (std::size_t at = 15; at < marker.size() - 1;) {
+      const auto end = marker.find_first_of(" ;", at);
+      const auto op = marker.substr(at, end - at);
+      at = end + 1; ++listed;
+      auto d = fixture();
+      Json tuple = Json::array({op});
+      if (op == "READ" || op == "WRITE" || op == "SET" || op == "RESET") tuple.push_back("Q0");
+      else if (op == "CONST") tuple.push_back(true);
+      d["networks"][0]["evaluate"].back() = tuple;
+      LoadedProgram ignored;
+      const auto status = load_program(d.dump(), ignored);
+      check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
+    }
+    check(listed == 11, "marker lists every opcode");
+    auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"TON"});
+    LoadedProgram ignored;
+    check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
+  }
+
+  // Set/reset coils and edge contacts. Each edge gets its own memory, numbered in program order.
+  json = fixture();
+  json["networks"][0]["evaluate"] = Json::parse(R"([["READ","I0"],["RISE"],["SET","Q0"]])");
+  json["networks"][0]["instructionSourceNodeIds"] = Json::array({2, 2, 3});
+  json["networks"].push_back(Json::parse(R"({"sourceNodeId":4,"evaluate":[["READ","I1"],["FALL"],["READ","I1"],["RISE"],["OR"],["RESET","Q0"]],
+    "instructionSourceNodeIds":[5,5,6,6,4,7]})"));
+  loaded = accept(json, "set, reset, and edges");
+  const auto& first = loaded.program.networks[0].evaluate;
+  const auto& second = loaded.program.networks[1].evaluate;
+  check(first[1].opcode == Opcode::rise && first[1].operand == 0 && first[2].opcode == Opcode::set && first[2].operand == 2, "rise and set resolve");
+  check(second[1].opcode == Opcode::fall && second[1].operand == 1 && second[3].operand == 2 && second[5].opcode == Opcode::reset, "edge memories number in order");
+  for (const Json tuple : {Json::array({"SET"}), Json::array({"RESET", "missing"}), Json::array({"SET", true})})
+    reject_change("invalid set or reset tuple", [&](Json& d) { d["networks"][0]["evaluate"].back() = tuple; });
+  reject_change("edge with an operand", [](Json& d) { d["networks"][0]["evaluate"].insert(d["networks"][0]["evaluate"].begin() + 1, Json::array({"RISE", 0}));
+    d["networks"][0]["instructionSourceNodeIds"].push_back(1); });
+  reject_change("lowercase edge", [](Json& d) { d["networks"][0]["evaluate"].insert(d["networks"][0]["evaluate"].begin() + 1, Json::array({"rise"}));
+    d["networks"][0]["instructionSourceNodeIds"].push_back(1); });
+  json["networks"].push_back(Json::parse(R"({"sourceNodeId":8,"evaluate":[["READ","I0"],["WRITE","Q0"]],"instructionSourceNodeIds":[9,10]})"));
+  const auto mixed = reject_text(json.dump(), "coil and set on one tag");
+  check(mixed.error == LoadError::invalid_program && mixed.source_node_id == 10, "mixed writer reports the coil");
+
   // Maximum declaration/network limits with internal-only tags require no hardware.
   json = fixture(); json["tags"] = Json::array(); json["networks"] = Json::array(); json["hardware"] = Json::object();
   for (std::size_t i = 0; i < max_tags; ++i) {

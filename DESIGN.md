@@ -62,7 +62,7 @@ The program contains versioned, runtime-independent logic plus separately identi
 
 ## Execution semantics
 
-Each scan copies the physical inputs, which stay fixed for the scan. Rungs run top to bottom, and later rungs see values written by earlier rungs in the same scan. All values commit together after the last rung, and only then do the physical outputs change. Every output and internal bit starts false. Each output or internal tag has exactly one writer.
+Each scan copies the physical inputs, which stay fixed for the scan. Rungs run top to bottom, and later rungs see values written by earlier rungs in the same scan. All values commit together after the last rung, and only then do the physical outputs change. Every output and internal bit starts false. Each output or internal tag has exactly one ordinary coil (`WRITE`), or any number of set and reset coils (`SET`/`RESET`), never both. When several set and reset coils fire in one scan, the last to run wins. Edge contacts pulse for one scan and never on the first scan.
 
 The motor latch, `(Start OR Motor) AND NOT Stop`, therefore keeps running after Start is released, and Stop wins when both are pressed.
 

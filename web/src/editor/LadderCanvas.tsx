@@ -1,24 +1,36 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import type { Element, Leaf, LeafType, Project } from '../project/types';
+import { isCoilType, type Element, type Leaf, type LeafType, type Project } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
 import { dropSlotAt, rungSlotAt, stretchBy } from './drag';
 import { dropRung, remove, shiftRung, type Edit, type Selection, type Side } from './edit';
 
 export const leafNames: Record<LeafType, string> = {
-  no: 'Normally open contact', nc: 'Normally closed contact', coil: 'Coil',
+  no: 'Normally open contact', nc: 'Normally closed contact', rising: 'Rising edge contact', falling: 'Falling edge contact',
+  coil: 'Coil', set: 'Set coil', reset: 'Reset coil',
+};
+export const shortNames: Record<LeafType, string> = {
+  no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge', falling: 'Falling edge', coil: 'Coil', set: 'Set', reset: 'Reset',
+};
+/** Letters drawn inside the symbol, as in IEC 61131-3: P and N edges, S and R coils. */
+const letters: Partial<Record<LeafType, string>> = {
+  rising: 'M28.5 23V9H33A3.5 3.5 0 0 1 33 16H28.5',
+  falling: 'M28 23V9L36 23V9',
+  set: 'M35.5 11.5C35 10 33.6 9 32 9C29.8 9 28.5 10.3 28.5 12.1C28.5 16.3 35.5 15 35.5 19.6C35.5 21.6 34 23 31.9 23C30.1 23 28.8 22 28.3 20.5',
+  reset: 'M28.5 23V9H33A3.5 3.5 0 0 1 33 16H28.5M32.5 16L36 23',
 };
 export function LeafSymbol({ type }: { type: LeafType }) {
   return <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">
-    {type === 'coil' ? <path d="M0 16H21M43 16H64M27 4C19 11 19 21 27 28M37 4C45 11 45 21 37 28" /> :
+    {isCoilType(type) ? <path d="M0 16H21M43 16H64M27 4C19 11 19 21 27 28M37 4C45 11 45 21 37 28" /> :
       <path d="M0 16H24M40 16H64M24 4V28M40 4V28" />}
     {type === 'nc' && <path d="M20 28L44 4" />}
+    {letters[type] && <path className="leaf-letter" d={letters[type]} />}
   </svg>;
 }
 
 const keyOf = (sel: LadderSel) => `${sel.rung}/${sel.trail.join('.')}`;
 const hasCoil = (element: Element): boolean =>
-  isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : element.type === 'coil';
+  isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : isCoilType(element.type);
 
 type Drag = { kind: 'element'; from: LadderSel; x: number; y: number; moved: boolean } |
   { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean } |

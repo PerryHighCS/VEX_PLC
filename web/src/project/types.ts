@@ -11,7 +11,12 @@ export const projectLimits = {
   commentBytes: 2_048,
 } as const;
 
-export type LeafType = 'no' | 'nc' | 'coil';
+export const contactTypes = ['no', 'nc', 'rising', 'falling'] as const;
+export const coilTypes = ['coil', 'set', 'reset'] as const;
+export type ContactType = typeof contactTypes[number];
+export type CoilType = typeof coilTypes[number];
+export type LeafType = ContactType | CoilType;
+export const isCoilType = (type: LeafType): type is CoilType => (coilTypes as readonly string[]).includes(type);
 /** A contact or coil. An empty tag marks an element the student has not finished. */
 export interface Leaf {
   type: LeafType;

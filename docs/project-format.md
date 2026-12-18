@@ -34,7 +34,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 
 - `tags`: unique names with role `input`, `output`, or `internal`. Names follow the IR rules: at most 128 UTF-8 bytes of valid Unicode text, with no surrounding spaces.
 - `rungs`: run top to bottom. `elements` is a series, left to right.
-- Elements: `no` (normally open contact), `nc` (normally closed contact), `coil`, or `branch` with two or more parallel `paths`. Each path is another series.
+- Elements: contacts `no` (normally open), `nc` (normally closed), `rising` (rising edge, P), and `falling` (falling edge, N); coils `coil`, `set`, and `reset`; or `branch` with two or more parallel `paths`. Each path is another series. Editors from before 2026-12-17 refuse a project that uses the edge or set/reset types.
 - `id`: a positive integer, unique across all rungs and elements. It stays with the element through edits and appears in diagnostics and in the IR. Branches have no ID; problems with a branch are reported on its rung.
 - `hardware`: the mapping controls' values for input and output tags, kept as text. Missing entries get defaults.
 
@@ -42,7 +42,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 
 Save and Open accept unfinished work: blank tags, empty branches, empty rungs, and missing ports. The compiler reports each of these beside the affected element, and export stays disabled until they are fixed.
 
-The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again.
+The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again. A browser draft this editor cannot read, such as one from a newer editor, stays in place, with an offer to download it, until the student changes something.
 
 Open refuses a file it does not fully understand, including unknown or repeated fields, element types, and versions. This prevents an older page from dropping part of a student's program.
 
@@ -51,8 +51,10 @@ Limits: 1 MiB per file, measured both as opened and as Save would write it, 256 
 ## Compiler rules
 
 - Every rung needs a coil, and nothing can follow a coil. To drive several coils, put each on its own path of a branch; each path can have its own contacts before the coil.
-- One coil per tag. Coils cannot write inputs.
-- An output or internal bit that a contact reads must have a coil.
+- A tag has one ordinary coil, or any number of set and reset coils, but not both kinds. Coils cannot write inputs.
+- An output or internal bit that a contact reads must have a coil of some kind.
+- Set and reset coils act only while their rung is on, and the tag keeps its value otherwise. When both fire in one scan, the one on the later rung, or the lower path, wins.
+- Edge contacts are on for one scan when their tag turns on (rising) or off (falling). Each edge contact remembers its own last value, and none fires on the first scan.
 - A coil connected straight to the left rail is always on.
 - An empty path beside contacts is an error, because it would bypass them.
 

@@ -43,7 +43,8 @@ struct Driver : DeviceDriver {
   std::size_t attaches = 0;
   bool attach(std::size_t tag, const HardwareBinding&) override { ++attaches; events.push_back({"attach",tag,0}); return tag != fail_attach; }
   bool connected(std::size_t tag) override { return tag != missing; }
-  bool read(std::size_t tag, bool& value) override { value = inputs[tag]; return tag != fail_read; }
+  std::size_t reads = 0;
+  bool read(std::size_t tag, bool& value) override { ++reads; value = inputs[tag]; return tag != fail_read; }
   bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
   bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
   bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
@@ -67,22 +68,29 @@ int main(int argc, char** argv) {
   const bool starts[] = {false,true,false,false,false,true,true};
   const bool stops[] = {false,false,false,true,false,false,true};
   const bool expected[] = {false,true,true,false,false,true,false};
+  const auto settle = PLCController::input_settle_ms;
+  driver.inputs[0]=true;
+  const auto events = driver.events.size();
+  check(controller.poll(0) && controller.poll(settle-1) && controller.scans()==0, "no scan while inputs settle");
+  check(driver.reads==0 && driver.events.size()==events, "settling neither samples nor drives outputs");
+  check(!controller.values()[2], "outputs stay off while inputs settle");
   for (std::size_t i=0; i<7; ++i) {
     driver.inputs[0]=starts[i]; driver.inputs[1]=stops[i];
-    check(controller.poll(i*20) && controller.values()[2] == expected[i], "controller latch including simultaneous Stop");
+    check(controller.poll(settle + i*20) && controller.values()[2] == expected[i], "controller latch including simultaneous Stop");
   }
   check(controller.scans()==7, "scan count");
-  check(controller.poll(120) && controller.poll(139) && controller.scans()==7, "equal/early polls do not scan");
+  check(controller.poll(settle+120) && controller.poll(settle+139) && controller.scans()==7, "equal/early polls do not scan");
   check(controller.poll(2000) && controller.scans()==8, "overrun produces one scan, no catch-up burst");
   check(!controller.poll(1999) && controller.status().error==ControllerError::clock && !controller.values()[2], "clock regression faults even before due");
   check(!controller.poll(3000), "fault stays latched");
-  check(controller.load(storage) && controller.scans()==0 && controller.poll(0), "reload resets time and state");
+  check(controller.load(storage) && controller.scans()==0 && controller.poll(5000) && controller.scans()==0, "reload resets time, state, and settling");
   driver.inputs[0]=true; driver.inputs[1]=false;
-  check(controller.poll(20) && controller.values()[2], "energize");
+  check(!controller.poll(4999) && controller.status().error==ControllerError::clock, "clock regression faults while settling");
+  check(controller.load(storage) && controller.poll(0) && controller.poll(settle) && controller.values()[2], "energize after settling");
   storage.bytes="{";
   check(!controller.load(storage) && controller.status().error==ControllerError::program && !controller.values()[2], "bad reload stops previous program");
   check(driver.events.back().op=="release" || driver.events.back().op=="stop", "shutdown before parse");
-  check(!controller.poll(40), "cannot resume old program");
+  check(!controller.poll(settle+40), "cannot resume old program");
   for (auto error : {FileError::missing,FileError::oversized,FileError::read_failed}) {
     storage.bytes=valid; storage.result=error;
     check(!controller.load(storage) && controller.status().file==error, "storage failures remain stopped");
@@ -94,15 +102,15 @@ int main(int argc, char** argv) {
   driver.fail_attach=max_tags;
   check(controller.load(storage), "recover initialization");
   driver.missing=2;
-  check(!controller.poll(0) && controller.status().io.error==IoError::unavailable, "disconnected output stops controller");
+  check(controller.poll(0) && !controller.poll(settle) && controller.status().io.error==IoError::unavailable, "disconnected output stops controller");
   driver.missing=max_tags;
   check(controller.load(storage), "recover disconnect"); driver.fail_read=0;
-  check(!controller.poll(0) && controller.status().io.error==IoError::read_failed, "read failure stops");
+  check(controller.poll(0) && !controller.poll(settle) && controller.status().io.error==IoError::read_failed, "read failure stops");
   driver.fail_read=max_tags;
   check(controller.load(storage), "recover read"); driver.fail_write=2;
-  check(!controller.poll(0) && controller.status().io.error==IoError::write_failed, "write failure stops");
+  check(controller.poll(0) && !controller.poll(settle) && controller.status().io.error==IoError::write_failed, "write failure stops");
   driver.fail_write=max_tags;
-  check(controller.load(storage) && controller.poll(0), "recover write");
+  check(controller.load(storage) && controller.poll(0) && controller.poll(settle) && controller.scans()==1, "recover write");
   controller.stop(); check(!controller.running() && !controller.values()[2], "explicit stop");
 
   LoadedProgram program;

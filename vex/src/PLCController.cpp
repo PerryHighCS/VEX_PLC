@@ -41,7 +41,9 @@ bool PLCController::load(ProgramStorage& storage) {
 bool PLCController::poll(std::uint64_t now_ms) {
   if (!running_) return false;
   if (has_poll_ && now_ms < last_poll_) return fail(ControllerError::clock);
+  if (!has_poll_) first_poll_ = now_ms;
   last_poll_ = now_ms; has_poll_ = true;
+  if (now_ms - first_poll_ < input_settle_ms) return true;
   if (has_scan_ && now_ms - last_scan_ < loaded_.scan_interval_ms) return true;
   plc::Values inputs{};
   status_.io = hardware_.sample(inputs);

@@ -129,9 +129,32 @@ Decided 2026-12-17:
 - Edge contacts remember the value from the first scan, so a button already held at start-up does not fire them.
 - A motor's direction is Forward, Reverse, or From tag, where the chosen tag being ON means reverse and the motor's own tag runs it. Two motor tags may share a port only with fixed, opposite directions; both ON stops the motor. Later, when numbers exist, the same "fixed or from tag" choice extends to speed, servo positions, and targets, and a negative speed flips the direction.
 
-- [ ] Add set/reset coils and rising/falling edge contacts.
+- [x] Add set/reset coils and rising/falling edge contacts (IR `SET`, `RESET`, `RISE`, `FALL`). The toolbar's Contact and Coil split buttons add the type last chosen from their lists, and the side panel changes an element's type. The Brain binary was rebuilt. Examples: Set and reset latch, Push on, push off, and Edge test.
+- [x] Check set/reset coils and edge contacts on hardware: Edge test, Set and reset latch (both buttons held stops the motor), and Push on, push off work on the Brain (2026-12-17).
 - [ ] Add forward/reverse motor mapping for Smart Motors and MC29 motors.
 - [ ] Check the forward/reverse interlock on hardware.
+
+### 2a. Stay connected to the Brain
+
+Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload or download is a nuisance, and a Brain shows two ports, only the first of which answers.
+
+- [ ] After the first transfer that gets an answer from the Brain or Controller, keep that port and reuse it for later uploads and downloads without the browser's port picker. A port that never answered, such as the Brain's second (user) port, is not kept.
+- [ ] Show the connection in the Brain panel and the program menu (for example "Connected: V5 Brain via USB"), with a **Disconnect** button. Disconnect closes the port and stops reusing it; the next transfer asks for a port again.
+- [ ] Forget the port when it is unplugged (the Web Serial `disconnect` event) or a transfer finds it gone, and say so instead of failing silently.
+- [ ] Decide whether a remembered port survives a page reload. The browser keeps the permission (`navigator.serial.getPorts()`), but reconnecting after a reload without a click may surprise students; the proposed default is to reconnect only on the next transfer.
+- [ ] Test with the fake Brain: one picker prompt for two transfers, Disconnect, unplug during and between transfers, and a port that does not answer. Check on hardware over direct USB and through a Controller.
+
+### 2b. Live tag monitor on the Brain
+
+Requested 2026-12-18: while a program runs, the Brain screen shows its tags, so students can watch the logic without the editor.
+
+- [ ] Show every tag of the running program by name on the Brain screen. A tag that is OFF is white text on black; a tag that is ON is black text on white. Integer tags (phase 3) show their value beside the name, in the same style.
+- [ ] Drop the "Source: embedded" line: programs are always embedded now. Keep the program name, the running or stopped state, and fault messages, including the rung or element a fault names.
+- [ ] Add a **Test fault** button on the Brain screen for bench checks. Holding it for about two seconds, so a stray touch does nothing, stops the program through the same path as a real fault: every output gets its fault shutdown and the fault latches until restart. The screen says it was a test fault. This makes fault checks possible with 3-wire devices, which have no fault to provoke. Test it natively through the controller, and record the device results in the [hardware checklist](hardware-acceptance.md).
+- [ ] Remove the legacy SD card build, which the editor's upload replaced: the SD reader (`vex/src/VEXStorage.cpp`), the `PLC_PROGRAM_FROM_SD` branch in `vex/src/main.cpp`, the `--sd` option in `scripts/build-vex.mjs`, and the SD sections of `README.md`, `vex/README.md`, `DESIGN.md`, and `docs/ir-v2.md`. Keep the `ProgramStorage` interface, which the embedded build and the controller tests use.
+- [ ] Group tags by role (inputs, outputs, internal bits) in declaration order. When they do not fit, page or scroll by touch. Keep the PLC badge clear.
+- [ ] Read values only through the interpreter's read-only inspection after a scan; never from inside the scan. Redraw only tags that changed, at most about 10 times a second, so drawing never delays scans. Measure the scan time with the monitor on.
+- [ ] Test the layout and change detection natively with a fake screen, and check readability, paging, and scan timing on the Brain.
 
 ### 3. Integer tags, timers, and counters
 
@@ -168,7 +191,7 @@ Add and bench-test one group at a time:
 ### 5. Classroom readiness
 
 - [ ] Finish keyboard operation, accessible names, and narrow-screen layout.
-- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, and Find the fault exist.
+- [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, Find the fault, Set and reset latch, Push on, push off, and Edge test exist. Each phase adds examples for its new elements. **Load example** opens an Examples dialog that groups them, with a Section picker to show one group, and shows what each needs (buttons, LEDs, motors), counted from its tags.
 - [ ] Complete the [hardware acceptance checklist](hardware-acceptance.md), extended for the new features.
 
 ## Proposed defaults

@@ -2,6 +2,7 @@
 
 #include "program.hpp"
 #include <array>
+#include <bitset>
 
 namespace plc {
 enum class Error { none, invalid_program, not_loaded, invalid_inputs, clock_regressed };
@@ -27,6 +28,8 @@ private:
   Result fail(Error error);
   Program program_;
   Values values_{};
+  // One bit per RISE/FALL: the value it saw on the previous scan.
+  std::bitset<max_instructions> edges_{};
   bool loaded_ = false;
   bool has_timestamp_ = false;
   std::uint64_t timestamp_ = 0;

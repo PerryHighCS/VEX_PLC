@@ -73,3 +73,24 @@ export function packageV5(template: ArrayBuffer, json: string, project = ''): Ar
   output.set(source, slot.data + payload.length);
   return result;
 }
+
+const opcodeMarker = 'VEXPLC_OPCODES ';
+/**
+ * Refuse a program the Brain application would reject when it starts. The binary lists the opcodes its
+ * loader accepts; a cached or older binary can lag behind the editor after a deploy or a rollback.
+ */
+export function checkTemplateSupports(template: ArrayBuffer, json: string) {
+  const text = new TextDecoder('latin1').decode(new Uint8Array(template));
+  const at = text.indexOf(opcodeMarker);
+  const end = at < 0 ? -1 : text.indexOf(';', at);
+  const supported = new Set(end < 0 ? [] : text.slice(at + opcodeMarker.length, end).split(' '));
+  const used = new Set<string>();
+  for (const network of (JSON.parse(json) as { networks: { evaluate: [string, ...unknown[]][] }[] }).networks) {
+    for (const [op] of network.evaluate) used.add(op);
+  }
+  const missing = [...used].filter(op => !supported.has(op));
+  if (missing.length) {
+    throw new Error(`The VEX application file this page loaded is older than the editor and cannot run ${missing.join(', ')}. ` +
+      'Reload the page and try again.');
+  }
+}

@@ -1,7 +1,7 @@
 import { limits, type Instruction, type Network, type Program } from '../ir/types';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
-import type { Branch, Element, Project } from '../project/types';
+import { isCoilType, type Branch, type Element, type Project } from '../project/types';
 
 /** A problem to show beside a rung or element. No sourceId means the whole project. */
 export interface Diagnostic { message: string; sourceId?: number }
@@ -11,7 +11,7 @@ export type ProjectCompilation =
 
 const isBranch = (element: Element): element is Branch => element.type === 'branch';
 const hasCoil = (series: readonly Element[]): boolean =>
-  series.some(element => isBranch(element) ? element.paths.some(hasCoil) : element.type === 'coil');
+  series.some(element => isBranch(element) ? element.paths.some(hasCoil) : isCoilType(element.type));
 
 /**
  * Compile rungs to IR v2, one network per rung in drawing order. Each rung's
@@ -23,7 +23,8 @@ export function compileProject(project: Project): ProjectCompilation {
   const roles = new Map(project.tags.map(tag => [tag.name, tag.role]));
   const used = new Set<string>();
   const readers = new Map<string, number>();
-  const writers = new Map<string, number>();
+  // A tag has one ordinary coil, or any number of set and reset coils.
+  const writers = new Map<string, { id: number; latch: boolean }>();
   const networks: Network[] = [];
   let total = 0;
 
@@ -41,12 +42,12 @@ export function compileProject(project: Project): ProjectCompilation {
       sources.push(id);
       const op = instruction[0];
       if (op === 'READ' || op === 'CONST' || op === 'DUP') ++depth;
-      else if (op !== 'NOT') --depth;
+      else if (op !== 'NOT' && op !== 'RISE' && op !== 'FALL') --depth;
       if (depth > limits.stackDepth) tooDeep = true;
     }
     function resolve(element: Exclude<Element, Branch>): boolean {
       const role = roles.get(element.tag);
-      if (!element.tag) report(`Choose a tag for this ${element.type === 'coil' ? 'coil' : 'contact'}.`, element.id);
+      if (!element.tag) report(`Choose a tag for this ${isCoilType(element.type) ? 'coil' : 'contact'}.`, element.id);
       else if (!role) report(`Tag ${element.tag} does not exist.`, element.id);
       else { used.add(element.tag); return true; }
       return false;
@@ -75,6 +76,8 @@ export function compileProject(project: Project): ProjectCompilation {
       if (resolve(element) && !readers.has(element.tag)) readers.set(element.tag, element.id);
       emit(['READ', element.tag], element.id);
       if (element.type === 'nc') emit(['NOT'], element.id);
+      else if (element.type === 'rising') emit(['RISE'], element.id);
+      else if (element.type === 'falling') emit(['FALL'], element.id);
       emit(['AND'], element.id);
     }
     function condition(series: readonly Element[]) {
@@ -83,7 +86,7 @@ export function compileProject(project: Project): ProjectCompilation {
     }
     /** Consume the power on top of the stack, ending every path at a coil. */
     function drive(series: readonly Element[]) {
-      const end = series.findIndex(element => isBranch(element) ? element.paths.some(hasCoil) : element.type === 'coil');
+      const end = series.findIndex(element => isBranch(element) ? element.paths.some(hasCoil) : isCoilType(element.type));
       if (end === -1) { report('End this branch with a coil.', rung.id); checkUnused(series); return; }
       series.slice(0, end).forEach(gate);
       const last = series[end];
@@ -96,12 +99,16 @@ export function compileProject(project: Project): ProjectCompilation {
         });
         return;
       }
+      const latch = last.type !== 'coil';
       if (resolve(last)) {
+        const other = writers.get(last.tag);
         if (roles.get(last.tag) === 'input') report(`${last.tag} is an input. A coil needs an output or internal bit.`, last.id);
-        else if (writers.has(last.tag)) report(`Another coil already controls ${last.tag}. Combine the conditions on one rung.`, last.id);
-        else writers.set(last.tag, last.id);
+        else if (other && !latch && !other.latch) report(`Another coil already controls ${last.tag}. Combine the conditions on one rung.`, last.id);
+        else if (other && latch !== other.latch) {
+          report(`${last.tag} has both a coil and set or reset coils. Use one kind for each tag.`, last.id);
+        } else if (!other) writers.set(last.tag, { id: last.id, latch });
       }
-      emit(['WRITE', last.tag], last.id);
+      emit([last.type === 'set' ? 'SET' : last.type === 'reset' ? 'RESET' : 'WRITE', last.tag], last.id);
     }
     if (!hasCoil(rung.elements)) {
       report('Add a coil to this rung.', rung.id);
