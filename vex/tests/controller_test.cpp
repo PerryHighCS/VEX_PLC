@@ -163,6 +163,26 @@ int main(int argc, char** argv) {
   binding.direction_tag=max_tags;
   check(!hardware.configure(program), "direction tag out of range");
   binding.direction_tag=no_tag; binding.direction=Direction::forward;
+  // Stop mode from a tag: brake while ON, coast while OFF; a fault coasts either way.
+  binding.stop_mode=StopMode::hold; binding.stop_tag=0;
+  check(bool(hardware.configure(program)), "configure stop mode from tag");
+  outputs = {};
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="stop" && driver.events.back().stop==StopMode::coast, "stop tag OFF coasts");
+  outputs[0]=true;
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="stop" && driver.events.back().stop==StopMode::brake, "stop tag ON brakes");
+  outputs[2]=true;
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="run", "the run tag still runs it");
+  driver.events.clear(); hardware.shutdown();
+  check(driver.events.back().op=="stop" && driver.events.back().stop==StopMode::coast, "fault coasts despite the stop tag");
+  binding.stop_tag=2;
+  check(!hardware.configure(program), "a motor cannot take its stop mode from its own tag");
+  binding.stop_tag=max_tags;
+  check(!hardware.configure(program), "stop mode tag out of range");
+  binding.stop_tag=0; binding.mode=MotorMode::position; binding.target_position_deg=90;
+  check(!hardware.configure(program), "stop mode tag in position mode rejected");
+  binding.mode=MotorMode::run; binding.device=Device::three_wire_motor; binding.port=8;
+  check(!hardware.configure(program), "stop mode tag on an MC29 rejected");
+  binding = {}; binding.device=Device::motor; binding.port=1; binding.velocity_pct=30;
   {
     // A forward/reverse pair: two output tags on Smart Port 3.
     LoadedProgram paired;

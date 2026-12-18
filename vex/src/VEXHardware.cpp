@@ -38,13 +38,14 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       if (!percent(b.velocity_pct) || !valid_stop(b.stop_mode) ||
           (b.mode != MotorMode::run && b.mode != MotorMode::position) ||
           (b.mode == MotorMode::run && b.direction_tag == no_tag && !valid_direction(b.direction)) ||
-          (b.mode == MotorMode::position && b.direction_tag != no_tag) ||
+          (b.mode == MotorMode::position && (b.direction_tag != no_tag || b.stop_tag != no_tag)) ||
           (b.mode == MotorMode::position && !std::isfinite(b.target_position_deg))) return {IoError::invalid_configuration, i};
       break;
     default: return {IoError::invalid_configuration, i};
     }
     if (b.port == 0 || b.port > (b.device == Device::motor ? 21 : 8)) return {IoError::invalid_configuration, i};
     if (b.direction_tag != no_tag && (b.direction_tag >= size || b.direction_tag == i)) return {IoError::invalid_configuration, i};
+    if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i)) return {IoError::invalid_configuration, i};
     // A port has one tag, or the two tags of a forward/reverse pair that name each other.
     if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
         !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};
@@ -103,7 +104,8 @@ IoStatus VEXHardware::write(const Values& values) {
           else { on = true; direction = other.direction; velocity = other.velocity_pct; }
         }
       }
-      const auto stop = b.device == Device::motor ? b.stop_mode : StopMode::coast;
+      const auto stop = b.device != Device::motor ? StopMode::coast :
+        b.stop_tag == no_tag ? b.stop_mode : values[b.stop_tag] ? StopMode::brake : StopMode::coast;
       if (!on) ok = driver_.stop(i, stop);
       else if (b.device == Device::three_wire_motor || b.mode == MotorMode::run) ok = driver_.run(i, direction, velocity);
       else if (!prior_[i]) ok = driver_.move(i, b.target_position_deg, b.velocity_pct, b.stop_mode);

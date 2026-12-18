@@ -131,7 +131,7 @@ Decided 2026-12-17:
 
 - [x] Add set/reset coils and rising/falling edge contacts (IR `SET`, `RESET`, `RISE`, `FALL`). The toolbar's Contact and Coil split buttons add the type last chosen from their lists, and the side panel changes an element's type. The Brain binary was rebuilt. Examples: Set and reset latch, Push on, push off, and Edge test.
 - [x] Check set/reset coils and edge contacts on hardware: Edge test, Set and reset latch (both buttons held stops the motor), and Push on, push off work on the Brain (2026-12-17).
-- [x] Add forward/reverse motor mapping for Smart Motors and MC29 motors: Direction is Forward, Reverse, or From tag in each motor's setup, and a forward and a reverse motor tag may share a port. The Brain binary was rebuilt, and lists these settings in `VEXPLC_FEATURES` so the editor refuses an older binary. Examples: Motor direction, and Forward and reverse pair.
+- [x] Add forward/reverse motor mapping for Smart Motors and MC29 motors: Direction is Forward, Reverse, or From tag in each motor's setup, and a forward and a reverse motor tag may share a port. A Smart Motor's "When OFF" may also come from a tag in run mode: brake while ON, coast while OFF. The Brain binary was rebuilt, and lists these settings in `VEXPLC_FEATURES` so the editor refuses an older binary. Examples: Motor direction, Brake or coast, and Forward and reverse pair.
 - [ ] Check the forward/reverse interlock on hardware.
 
 ### 2a. Stay connected to the Brain

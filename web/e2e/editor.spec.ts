@@ -245,7 +245,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(8);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(9);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
@@ -1268,6 +1268,24 @@ test('sets a motor direction from a tag, and pairs two motor tags on one port', 
   await page.keyboard.press('Escape');
   const pair = JSON.parse((await downloadBinary(page)).program).hardware;
   expect([pair.Ahead, pair.Astern]).toMatchObject([{ port: 4, direction: 'forward' }, { port: 4, direction: 'reverse' }]);
+
+  // A Smart Motor's stop mode may come from a tag too, but only in run mode.
+  await menu(page, 'Load example', 'Brake or coast');
+  await setUp(page, 'Run', 'A');
+  await setUp(page, 'Brake', 'B');
+  await page.getByRole('button', { name: /^Motor: / }).click();
+  const setup = page.getByRole('dialog', { name: 'Set up Motor' });
+  await expect(setup.getByLabel('Motor stop mode', { exact: true })).toHaveValue('tag');
+  await expect(setup.getByLabel('Motor stop tag', { exact: true })).toHaveValue('Braking');
+  await expect(setup.getByText('Brakes while this tag is ON, and coasts while it is OFF.')).toBeVisible();
+  await setup.getByLabel('Motor action', { exact: true }).selectOption('position');
+  await expect(setup.getByText('A motor moving to a position needs a fixed stop mode.')).toBeVisible();
+  await setup.getByLabel('Motor action', { exact: true }).selectOption('run');
+  await setup.getByLabel('Motor port', { exact: true }).selectOption('2');
+  await expect(page.getByRole('button', { name: /^Motor: / })).toContainText('✓');
+  await page.keyboard.press('Escape');
+  const braking = JSON.parse((await downloadBinary(page)).program).hardware.Motor;
+  expect(braking).toMatchObject({ device: 'motor', port: 2, mode: 'run', stopMode: { tag: 'Braking' } });
 });
 
 test('asks before replacing changes that are not in a file', async ({ page }) => {

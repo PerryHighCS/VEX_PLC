@@ -23,6 +23,11 @@ describe('project files', () => {
     expect(read.ok && read.project.hardware.Q0).toMatchObject({ direction: 'tag', directionTag: 'I1' });
     const older = openProject(JSON.stringify(changed(d => { delete d.hardware.Q0.directionTag; })));
     expect(older.ok && older.project.hardware.Q0.directionTag).toBe('');
+    const stopped = openProject(JSON.stringify(changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, stopMode: 'tag', stopTag: 'I0' }; })));
+    expect(stopped.ok && stopped.project.hardware.Q0).toMatchObject({ stopMode: 'tag', stopTag: 'I0' });
+    const beforeStop = openProject(JSON.stringify(changed(d => { delete d.hardware.Q0.stopTag; })));
+    expect(beforeStop.ok && beforeStop.project.hardware.Q0.stopTag).toBe('');
+    expect(rejected(changed(d => { d.hardware.Q0.stopTag = 'x'.repeat(129); }))).toContain('stopTag');
     expect(rejected(changed(d => { d.hardware.Q0.directionTag = 7; }))).toContain('directionTag');
     expect(rejected(changed(d => { d.hardware.Q0.directionTag = 'x'.repeat(129); }))).toContain('directionTag');
     expect(rejected(changed(d => { d.hardware.Q0.direction = 'sideways'; }))).toContain('direction');

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { directionExample, edgeExample, faultExample, motorPairExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, motorPairExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -189,4 +189,11 @@ it('loads a forward and reverse pair of MC29 motors', () => {
     [name, draft.device === 'motor' ? { ...draft, device: 'threeWireMotor' as const } : draft])) };
   expect(runWith(mc29, { Forward: 'A', Back: 'B', Ahead: 'H', Astern: 'H' }, [{ Back: true }]).scans).toEqual([
     { Forward: false, Back: true, Ahead: false, Astern: true }]);
+});
+
+it('loads a Smart Motor that takes its stop mode from a tag', () => {
+  const scans: Record<string, boolean>[] = [{ Run: true }, { Brake: true }, {}];
+  const result = runWith(brakeExample(), { Run: 'A', Brake: 'B', Motor: '2' }, scans);
+  expect(result.hardware.Motor).toEqual({ device: 'motor', port: 2, velocityPct: 100, mode: 'run', direction: 'forward', stopMode: { tag: 'Braking' } });
+  expect(result.scans.map(scan => [scan.Motor, scan.Braking])).toEqual([[true, false], [false, true], [false, false]]);
 });

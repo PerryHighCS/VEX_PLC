@@ -69,6 +69,8 @@ test('refuses motor settings the Brain application file cannot run', () => {
   expect(() => checkTemplateSupports(older, motors(forward, { ...reverse, port: 2 }))).not.toThrow();
   expect(() => checkTemplateSupports(older, motors(fromTag))).toThrow('cannot run DIRECTION_TAG');
   expect(() => checkTemplateSupports(older, motors(forward, reverse))).toThrow('cannot run MOTOR_PAIR');
+  expect(() => checkTemplateSupports(template, motors({ ...forward, stopMode: { tag: 'Brake' } }))).not.toThrow();
+  expect(() => checkTemplateSupports(older, motors({ ...forward, stopMode: { tag: 'Brake' } }))).toThrow('cannot run STOP_TAG');
   // A Smart Port and a 3-wire port with the same name are different ports.
   expect(() => checkTemplateSupports(older, motors({ device: 'led', port: 'A' }, { device: 'button', port: 'A' }))).toThrow('MOTOR_PAIR');
 });

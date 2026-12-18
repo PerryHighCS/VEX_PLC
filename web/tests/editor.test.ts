@@ -3,7 +3,7 @@ import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
@@ -45,6 +45,7 @@ describe('inserting', () => {
     expect(needs['Rung order test']).toEqual([{ device: 'button', count: 1 }, { device: 'led', count: 2 }]);
     expect(needs['Forward and reverse pair']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Motor direction']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
+    expect(needs['Brake or coast']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
   });
   it('builds the set, reset, and edge examples, and they compile', () => {
     expect(text(setResetExample())).toEqual(['Start (S Motor)', 'Stop (R Motor)']);
@@ -52,7 +53,8 @@ describe('inserting', () => {
     expect(text(edgeExample())).toEqual(['P Button (S Light)', 'N Button (R Light)']);
     expect(text(directionExample())).toEqual(['Run (Motor)', 'Reverse (Backward)']);
     expect(text(motorPairExample())).toEqual(['Forward (Ahead)', 'Back (Astern)']);
-    for (const example of [setResetExample(), toggleExample(), edgeExample(), directionExample(), motorPairExample()]) {
+    expect(text(brakeExample())).toEqual(['Run (Motor)', 'Brake (Braking)']);
+    for (const example of [setResetExample(), toggleExample(), edgeExample(), directionExample(), motorPairExample(), brakeExample()]) {
       expect(compileProject(example).ok).toBe(true);
       expect(openProject(saveProject(example))).toEqual({ ok: true, project: example });
     }
@@ -187,6 +189,10 @@ describe('tags', () => {
     expect(tagUses({ ...source, rungs: [source.rungs[1]] }).get('Backward')).toBe(1);
     const renamed = renameTag(source, 'Backward', 'Back');
     expect(renamed.hardware.Motor).toMatchObject({ direction: 'tag', directionTag: 'Back' });
+    const braking = brakeExample();
+    expect(tagUses(braking).get('Braking')).toBe(2);
+    expect(renameTag(braking, 'Braking', 'Hold').hardware.Motor).toMatchObject({ stopMode: 'tag', stopTag: 'Hold' });
+    expect(deleteTag(braking, 'Braking').hardware.Motor).toMatchObject({ stopMode: 'tag', stopTag: '' });
     expect(deleteTag(source, 'Backward').hardware.Motor).toMatchObject({ direction: 'tag', directionTag: '' });
     const long = 'D'.repeat(100);
     expect(setHardware(source, 'Motor', { ...source.hardware.Motor, directionTag: long }).hardware.Motor.directionTag).toBe(long);

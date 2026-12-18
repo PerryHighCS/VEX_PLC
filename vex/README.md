@@ -46,7 +46,7 @@ The Brain screen reports startup/run status and latched faults, with affected ta
 | `led` A–H | VEX 3-wire LED through the SDK `vex::led` class: ON lit, ordinary OFF and faults dark. The LED lights when the port is low. |
 | `threeWireMotor` A–H | MC29 speed/direction while ON; stopped while OFF and on fault. The direction may come from a tag (reverse while ON). |
 | `servo` A–H | Ordinary ON/OFF commands configured positions, rounded to the nearest whole percent for the SDK. No servo object is constructed until the first successful scan commands it. Its constructor may briefly center it on that first command. Faults destroy the object and configure the port as digital input to disable generated PWM, without commanding the OFF position. |
-| `motor` Smart 1–21 | Standard 18:1 cartridge, reset encoder reference once during initialization, explicit velocity/direction, and configured coast/brake/hold for ordinary OFF. Position mode sends a nonblocking absolute move once per rising ON; OFF cancels it. In run mode the direction may come from a tag (reverse while ON). |
+| `motor` Smart 1–21 | Standard 18:1 cartridge, reset encoder reference once during initialization, explicit velocity/direction, and configured coast/brake/hold for ordinary OFF. Position mode sends a nonblocking absolute move once per rising ON; OFF cancels it. In run mode the direction may come from a tag (reverse while ON), and so may the stop mode (brake while ON, coast while OFF). |
 
 A forward and a reverse motor tag may share one port (both MC29, or both Smart Motors in run mode with the same stop mode). The port gets one motor: exactly one tag ON runs it that tag's way at that tag's speed, and both ON or both OFF stop it.
 

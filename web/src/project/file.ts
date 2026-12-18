@@ -28,16 +28,18 @@ const draftChoices = {
   device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo'],
   mode: ['run', 'position'],
   direction: ['forward', 'reverse', 'tag'],
-  stopMode: ['coast', 'brake', 'hold'],
+  stopMode: ['coast', 'brake', 'hold', 'tag'],
 } as const;
 const draftText = ['port', 'velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'] as const;
 
+/** Draft fields that name a tag. */
+export const settingTags = ['directionTag', 'stopTag'] as const;
 function readDraft(value: unknown, label: string): AssignmentDraft {
-  // Projects saved before direction tags have no directionTag.
-  const saved = record(value) && !Object.hasOwn(value, 'directionTag') ? { ...value, directionTag: '' } : value;
-  const draft = object(saved, [...Object.keys(draftChoices), ...draftText, 'directionTag'], label);
-  // A tag name, which may be longer than the 64 characters of the other text fields.
-  requireValid(draft.directionTag === '' || validName(draft.directionTag), `${label}: invalid directionTag.`);
+  // Projects saved before setting tags have no directionTag or stopTag.
+  const saved = record(value) ? { ...value, ...Object.fromEntries(settingTags.filter(key => !Object.hasOwn(value, key)).map(key => [key, ''])) } : value;
+  const draft = object(saved, [...Object.keys(draftChoices), ...draftText, ...settingTags], label);
+  // Tag names, which may be longer than the 64 characters of the other text fields.
+  for (const key of settingTags) requireValid(draft[key] === '' || validName(draft[key]), `${label}: invalid ${key}.`);
   for (const [field, choices] of Object.entries(draftChoices)) {
     requireValid((choices as readonly unknown[]).includes(draft[field]), `${label}: invalid ${field}.`);
   }

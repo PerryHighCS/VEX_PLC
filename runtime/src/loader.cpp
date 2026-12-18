@@ -103,7 +103,8 @@ bool motor_pair(const HardwareBinding& a, const HardwareBinding& b) {
   if (a.device != b.device || a.port != b.port) return false;
   if (a.direction_tag != no_tag || b.direction_tag != no_tag || a.direction == b.direction) return false;
   if (a.device == Device::three_wire_motor) return true;
-  return a.device == Device::motor && a.mode == MotorMode::run && b.mode == MotorMode::run && a.stop_mode == b.stop_mode;
+  return a.device == Device::motor && a.mode == MotorMode::run && b.mode == MotorMode::run &&
+    a.stop_mode == b.stop_mode && a.stop_tag == b.stop_tag;
 }
 
 namespace {
@@ -262,7 +263,9 @@ class Validator {
     } else if (device == "motor") {
       target.device = Device::motor;
       std::string mode, stop;
-      if (!text(value, "mode", mode, path) || !text(value, "stopMode", stop, path)) return false;
+      if (!text(value, "mode", mode, path)) return false;
+      const auto* stop_setting = field(value, "stopMode", path);
+      if (!stop_setting) return false;
       if (mode == "run") {
         if (!object(value, {"device", "port", "mode", "direction", "stopMode", "velocityPct"}, path)) return false;
       } else if (mode == "position") {
@@ -270,7 +273,16 @@ class Validator {
         target.mode = MotorMode::position;
         if (!numeric(value, "targetPositionDeg", target.target_position_deg, -std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), path)) return false;
       } else return fail(path + ": unknown motor mode.");
-      if (stop == "coast") target.stop_mode = StopMode::coast;
+      if (stop_setting->is_object()) {
+        // { "tag": name }: brake while that tag is ON, coast while it is OFF. Run mode only.
+        if (target.mode != MotorMode::run) return fail(path + ": a motor moving to a position needs a fixed stop mode.");
+        std::string name;
+        if (!object(*stop_setting, {"tag"}, path + ".stopMode") || !text(*stop_setting, "tag", name, path + ".stopMode")) return false;
+        const auto tag = indices_.find(name);
+        if (tag == indices_.end()) return fail(path + ": undeclared stop mode tag " + name + ".");
+        target.stop_tag = tag->second;
+      } else if (!text(value, "stopMode", stop, path)) return false;
+      else if (stop == "coast") target.stop_mode = StopMode::coast;
       else if (stop == "brake") target.stop_mode = StopMode::brake;
       else if (stop == "hold") target.stop_mode = StopMode::hold;
       else return fail(path + ": unknown stop mode.");
@@ -326,6 +338,7 @@ class Validator {
       if (!binding(it.value(), resolved, path)) return false;
       if ((role == Role::input) != (resolved.device == Device::digital_input)) return fail(path + ": incompatible device and tag role.");
       if (resolved.direction_tag == tag->second) return fail(path + ": a motor cannot take its direction from its own tag.");
+      if (resolved.stop_tag == tag->second) return fail(path + ": a motor cannot take its stop mode from its own tag.");
       auto& owner = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
       if (owner == no_tag) { owner = tag->second; continue; }
       auto& first = output_.hardware[owner];

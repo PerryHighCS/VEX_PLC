@@ -84,9 +84,24 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
     {smartMotor && <>
       <label htmlFor={`${id}-stop`}>When OFF</label>
       <select id={`${id}-stop`} aria-label={`${tag.name} stop mode`} value={draft.stopMode}
+        aria-invalid={Boolean(errors.stopMode) && draft.stopMode !== 'tag'}
+        aria-describedby={errors.stopMode && draft.stopMode !== 'tag' ? `${id}-stop-error` : undefined}
         onChange={event => onChange({ ...draft, stopMode: event.target.value as AssignmentDraft['stopMode'] })}>
         <option value="coast">Coast</option><option value="brake">Brake</option><option value="hold">Hold position</option>
+        {(draft.mode === 'run' || draft.stopMode === 'tag') && <option value="tag">From tag</option>}
       </select>
+      {draft.stopMode === 'tag' && draft.mode === 'run' && <>
+        <label htmlFor={`${id}-stop-tag`}>Stop tag</label>
+        <select id={`${id}-stop-tag`} aria-label={`${tag.name} stop tag`} value={draft.stopTag}
+          aria-invalid={Boolean(errors.stopMode)} aria-describedby={`${id}-stop-help${errors.stopMode ? ` ${id}-stop-error` : ''}`}
+          onChange={event => onChange({ ...draft, stopTag: event.target.value })}>
+          <option value="">Choose a tag</option>
+          {draft.stopTag && !tagNames.includes(draft.stopTag) && <option value={draft.stopTag}>{draft.stopTag}</option>}
+          {tagNames.filter(name => name !== tag.name).map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <p id={`${id}-stop-help`} className="note">Brakes while this tag is ON, and coasts while it is OFF.</p>
+      </>}
+      {errors.stopMode && <p id={`${id}-stop-error`} className="field-error">{errors.stopMode}</p>}
     </>}
     {draft.device === 'servo' && <>
       {numeric('onPositionPct', 'ON position (%)', 0, 100)}

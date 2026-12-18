@@ -1,4 +1,4 @@
-import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, ThreeWirePort } from './types';
+import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, StopMode, StopSetting, ThreeWirePort } from './types';
 
 export const digitalPorts: ThreeWirePort[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 export const motorPorts = Array.from({ length: 21 }, (_, index) => String(index + 1));
@@ -26,6 +26,7 @@ export function createAssignments(tags: HardwareTag[]): Assignments {
     direction: 'forward',
     directionTag: '',
     stopMode: 'coast',
+    stopTag: '',
     targetPositionDeg: '',
     onPositionPct: '',
     offPositionPct: '',
@@ -36,14 +37,24 @@ export function createAssignments(tags: HardwareTag[]): Assignments {
 const runs = (draft: AssignmentDraft | undefined) =>
   draft?.device === 'threeWireMotor' || (draft?.device === 'motor' && draft.mode === 'run');
 
-/** Tags that set the direction of the given motor tags. They are in use as much as the motors are. */
-export function directionSources(names: Iterable<string>, assignments: Assignments): string[] {
+/** Tags that set the direction or stop mode of the given motor tags. They are in use as much as the motors are. */
+export function settingSources(names: Iterable<string>, assignments: Assignments): string[] {
   const found = new Set<string>();
   for (const name of names) {
     const draft = Object.hasOwn(assignments, name) ? assignments[name] : undefined;
-    if (draft && runs(draft) && draft.direction === 'tag' && draft.directionTag) found.add(draft.directionTag);
+    if (!draft || !runs(draft)) continue;
+    if (draft.direction === 'tag' && draft.directionTag) found.add(draft.directionTag);
+    if (draft.device === 'motor' && draft.stopMode === 'tag' && draft.stopTag) found.add(draft.stopTag);
   }
   return [...found];
+}
+
+/** Why a motor setting cannot come from the chosen tag, or null. */
+function sourceProblem(source: string, own: string, tagNames: readonly string[], what: string): string | null {
+  if (!source) return `Choose the tag that sets the ${what}.`;
+  if (source === own) return `Choose another tag. A motor cannot set its own ${what}.`;
+  if (!tagNames.includes(source)) return `Tag ${source} does not exist.`;
+  return null;
 }
 
 const pairRule = 'Two motors can share a port only as a forward and reverse pair: both run, with fixed opposite directions';
@@ -83,23 +94,28 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
       let direction: DirectionSetting = draft.direction === 'reverse' ? 'reverse' : 'forward';
       if (device === 'threeWireMotor' || draft.mode === 'run') {
         if (draft.direction === 'tag') {
-          if (!draft.directionTag) error.direction = 'Choose the tag that sets the direction.';
-          else if (draft.directionTag === tag.name) error.direction = 'Choose another tag. A motor cannot set its own direction.';
-          else if (!tagNames.includes(draft.directionTag)) error.direction = `Tag ${draft.directionTag} does not exist.`;
+          const problem = sourceProblem(draft.directionTag, tag.name, tagNames, 'direction');
+          if (problem) error.direction = problem;
           else direction = { tag: draft.directionTag };
         } else if (!['forward', 'reverse'].includes(draft.direction)) error.direction = 'Choose a direction.';
       }
       if (device === 'motor') {
         if (!['run', 'position'].includes(draft.mode)) error.mode = 'Choose a motor action.';
-        if (!['coast', 'brake', 'hold'].includes(draft.stopMode)) error.stopMode = 'Choose a stop mode.';
+        let stopMode: StopSetting = draft.stopMode === 'brake' || draft.stopMode === 'hold' ? draft.stopMode : 'coast';
+        if (draft.stopMode === 'tag') {
+          const problem = draft.mode === 'position' ? 'A motor moving to a position needs a fixed stop mode.' :
+            sourceProblem(draft.stopTag, tag.name, tagNames, 'stop mode');
+          if (problem) error.stopMode = problem;
+          else stopMode = { tag: draft.stopTag };
+        } else if (!['coast', 'brake', 'hold'].includes(draft.stopMode)) error.stopMode = 'Choose a stop mode.';
         const target = Number(draft.targetPositionDeg);
         if (draft.mode === 'position' && (!draft.targetPositionDeg.trim() || !Number.isFinite(target))) {
           error.targetPositionDeg = 'Enter a finite target position in degrees.';
         }
         if (!Object.keys(error).length) bindings.push([tag.name, {
-          device, port: Number(draft.port), velocityPct: velocity, stopMode: draft.stopMode,
-          ...(draft.mode === 'position' ? { mode: 'position' as const, targetPositionDeg: target } :
-            { mode: 'run' as const, direction }),
+          device, port: Number(draft.port), velocityPct: velocity,
+          ...(draft.mode === 'position' ? { mode: 'position' as const, targetPositionDeg: target, stopMode: stopMode as StopMode } :
+            { mode: 'run' as const, direction, stopMode }),
         }]);
       } else if (!Object.keys(error).length) {
         bindings.push([tag.name, { device, port: draft.port as ThreeWirePort, velocityPct: velocity, direction }]);
@@ -133,6 +149,8 @@ function pairProblem(a: AssignmentDraft, b: AssignmentDraft): string | null {
   if (!runs(a) || !runs(b) || a.device !== b.device) return `${pairRule}.`;
   if (a.direction === 'tag' || b.direction === 'tag') return `${pairRule}, not directions from a tag.`;
   if (a.direction === b.direction) return `${pairRule}. Make one forward and the other reverse.`;
-  if (a.device === 'motor' && a.stopMode !== b.stopMode) return `${pairRule}, and the same "When OFF" setting.`;
+  if (a.device === 'motor' && (a.stopMode !== b.stopMode || (a.stopMode === 'tag' && a.stopTag !== b.stopTag))) {
+    return `${pairRule}, and the same "When OFF" setting.`;
+  }
   return null;
 }

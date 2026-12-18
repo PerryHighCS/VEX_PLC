@@ -159,6 +159,24 @@ export function directionExample(): Project {
     'Reverse turns Backward on. The Motor setup reads Backward, running in reverse while it is ON.');
 }
 
+/** A button runs the motor, and holding a second button when it stops makes it brake instead of coast. */
+export function brakeExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Brake or coast' };
+  for (const [name, role, comment] of [
+    ['Run', 'input', 'Hold to run the motor'],
+    ['Brake', 'input', 'Hold to brake when Run is released'],
+    ['Motor', 'output', 'Runs while Run is held. Its setup takes the stop mode from Braking.'],
+    ['Braking', 'internal', 'Sets how Motor stops: brake while ON, coast while OFF'],
+  ] as const) project = updateTag(addTag(project, name, role), name, { comment });
+  project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor', velocityPct: '100', stopMode: 'tag', stopTag: 'Braking' });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Run');
+  project = setRungComment(insertCoil(edit.project, edit.sel, 'Motor').project, 0, 'Run turns Motor on.');
+  project = insertRung(project, { rung: 0, trail: [] }).project;
+  edit = insertContact(project, { rung: 1, trail: [] }, 'no', 'Brake');
+  return setRungComment(insertCoil(edit.project, edit.sel, 'Braking').project, 1,
+    'Brake turns Braking on. The Motor setup reads Braking: release Run with Brake held and the motor brakes; without it, it coasts.');
+}
+
 /** Two motor tags share one port, one forward and one reverse. Both on stops the motor. */
 export function motorPairExample(): Project {
   let project: Project = { ...blankProject(), name: 'Forward and reverse pair' };
@@ -199,6 +217,7 @@ export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
   ] },
   { title: 'Motors', examples: [
     { name: 'Motor direction', summary: 'A second button reverses the motor, set up as its direction tag.', output: 'motor', build: directionExample },
+    { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', output: 'motor', build: brakeExample },
     { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', output: 'motor', outputs: 1, build: motorPairExample },
   ] },
   { title: 'Hardware checks', examples: [

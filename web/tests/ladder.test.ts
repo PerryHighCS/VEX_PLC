@@ -18,9 +18,12 @@ describe('compileProject', () => {
     expect(input.ok && input.program.tags.map(tag => tag.name)).toEqual(['I0', 'I1', 'Q0']);
     expect(input.ok && input.hardwareTags.map(tag => tag.name)).toEqual(['I0', 'I1', 'Q0']);
     const bit = compileProject(withDirection(project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'M0', 'Q0']), 'M0'));
-    expect(bit.ok ? [] : bit.diagnostics).toContainEqual({ message: "No coil controls M0, which sets a motor's direction." });
+    expect(bit.ok ? [] : bit.diagnostics).toContainEqual({ message: "No coil controls M0, which a motor's setup reads." });
     const written = compileProject(withDirection(project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'I0'), leaf('coil', 4, 'M0')]], ['I0', 'M0', 'Q0']), 'M0'));
     expect(written.ok).toBe(true);
+    const stop = project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'I1', 'Q0']);
+    const stopping = compileProject({ ...stop, hardware: { ...stop.hardware, Q0: { ...stop.hardware.Q0, device: 'motor', stopMode: 'tag', stopTag: 'I1' } } });
+    expect(stopping.ok && stopping.program.tags.map(tag => tag.name)).toEqual(['I0', 'I1', 'Q0']);
   });
   it('asks for a new program name when it has half of a surrogate pair', () => {
     const result = compileProject({ ...latchProject(), name: 'Latch\uD800' });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAssignments, directionSources, validateAssignments } from '../src/hardware/assignments';
+import { createAssignments, settingSources, validateAssignments } from '../src/hardware/assignments';
 import type { HardwareTag } from '../src/hardware/types';
 
 const tags: HardwareTag[] = [{ name: 'I0', role: 'input' }, { name: 'I1', role: 'input' }, { name: 'Q0', role: 'output' }];
@@ -152,10 +152,25 @@ describe('motor directions', () => {
       { ...assigned(), Q0: motor({}), Q1: motor({ direction: 'reverse' }), Q2: motor({ direction: 'reverse' }) });
     expect(three.errors.Q2.port).toContain('Only two motors');
   });
-  it('lists the tags that set the direction of motors', () => {
+  it('takes a Smart Motor stop mode from another tag, in run mode only', () => {
+    const run = (stop: object) => validateAssignments(tags, { ...assigned(), Q0: motor({ stopMode: 'tag', ...stop }) });
+    expect(run({ stopTag: 'I1' })).toMatchObject({ ok: true, hardware: { Q0: { mode: 'run', stopMode: { tag: 'I1' } } } });
+    expect(run({ stopTag: '' }).errors.Q0.stopMode).toContain('Choose the tag that sets the stop mode');
+    expect(run({ stopTag: 'Q0' }).errors.Q0.stopMode).toContain('cannot set its own stop mode');
+    expect(run({ stopTag: 'I1', mode: 'position', targetPositionDeg: '90' }).errors.Q0.stopMode).toContain('needs a fixed stop mode');
+    // An MC29 has no stop mode, so the setting is not checked.
+    expect(validateAssignments(tags, { ...assigned(), Q0: motor({ device: 'threeWireMotor', port: 'C', stopMode: 'tag', stopTag: '' }) }).ok).toBe(true);
+    const pair = (q1: object) => validateAssignments(four, { ...assigned(), Q0: motor({ stopMode: 'tag', stopTag: 'I0' }),
+      Q1: motor({ direction: 'reverse', stopMode: 'tag', stopTag: 'I0', ...q1 }) });
+    expect(pair({}).ok).toBe(true);
+    expect(pair({ stopTag: 'I1' }).errors.Q0.port).toContain('"When OFF"');
+    expect(pair({ stopMode: 'brake' }).errors.Q0.port).toContain('"When OFF"');
+  });
+  it('lists the tags that set the direction or stop mode of motors', () => {
     const drafts = { ...assigned(), Q0: motor({ direction: 'tag', directionTag: 'I1' }) };
-    expect(directionSources(['Q0'], drafts)).toEqual(['I1']);
-    expect(directionSources(['I0'], drafts)).toEqual([]);
-    expect(directionSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, mode: 'position' } })).toEqual([]);
+    expect(settingSources(['Q0'], drafts)).toEqual(['I1']);
+    expect(settingSources(['I0'], drafts)).toEqual([]);
+    expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, mode: 'position' } })).toEqual([]);
+    expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, stopMode: 'tag', stopTag: 'I0' } })).toEqual(['I1', 'I0']);
   });
 });

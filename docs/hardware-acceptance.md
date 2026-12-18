@@ -38,6 +38,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] Smart Motor position mode: one move on each rising ON, finished while held ON, cancelled by OFF, and restarted by another rising ON. Check negative targets, the startup zero position, the stop mode at the target, and that scans stay responsive during a move.
 - [ ] MC29 motor: forward, reverse, zero speed, and OFF.
 - [ ] **Motor direction** example with a Smart Motor: Run runs it forward, Run with Reverse held runs it in reverse, and pressing or releasing Reverse while running switches direction at once. Reverse alone does not move it. Repeat with an MC29 motor.
+- [ ] **Brake or coast** example with a Smart Motor: releasing Run lets the motor coast, and releasing Run with Brake held stops it noticeably sooner. Pressing Brake while the motor runs does not change it.
 - [ ] **Forward and reverse pair** example with a Smart Motor (both tags on one port): Forward runs it forward and Back in reverse, at each tag's own speed. Both held stops it, using the stop mode, and releasing one runs it the other way. Repeat with an MC29 motor.
 - [ ] Servo: rounding to whole percent, the brief centering at the first command, the ON and OFF positions, and no movement at startup. Decide whether the mechanism is acceptable without holding torque.
 
