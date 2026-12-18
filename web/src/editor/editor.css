@@ -39,9 +39,12 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .tab-bar { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid #d9dfd7; }
 .tab-bar > .button-row { padding-bottom: 8px; }
 .tabs { display: flex; gap: 4px; }
-.editor .tabs button { display: flex; align-items: center; gap: 7px; margin-bottom: -1px; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #536258; font-size: 1.1rem; }
-.editor .tabs button:hover { color: #17241e; }
-.editor .tabs button[aria-selected="true"] { border-bottom-color: #245f43; color: #17241e; }
+/* Folder tabs: each is a box, and the selected one is white, marked in green, and open into the panel below. */
+.editor .tabs button { display: flex; align-items: center; gap: 7px; margin-bottom: -1px; padding: 9px 18px; border: 1px solid #d9dfd7;
+  border-radius: 8px 8px 0 0; background: #eef2ec; color: #45554b; font-size: 1.1rem; font-weight: 600; }
+.editor .tabs button:hover { background: #e2e9df; color: #17241e; }
+.editor .tabs button[aria-selected="true"] { border-color: #d9dfd7; border-bottom-color: white; background: white; color: #17241e;
+  box-shadow: inset 0 3px 0 #245f43; }
 .tab-list { position: relative; }
 .tab-warning { display: flex; margin: -6px; padding: 6px; }
 .tab-warning svg { flex: none; fill: #fbe3b5; stroke: #8f4f0c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
