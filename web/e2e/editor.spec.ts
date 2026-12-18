@@ -412,6 +412,249 @@ test('drags an element and a branch end', async ({ page }) => {
   expect(first).toMatchObject({ type: 'nc', tag: 'Stop' });
 });
 
+test('a dragged branch end jumps to the places it can go, and lands where it showed', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  const handle = page.locator('.branch-handle.right');
+  const branch = page.locator('.rung-line > .series > .branch');
+  const stopIn = branch.getByRole('button', { name: /contact, Stop/ });
+  const stopCell = () => page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox();
+  const coil = (await rungs(page).getByRole('button', { name: /^Coil, Motor/ }).boundingBox())!;
+  const at = async () => (await handle.boundingBox())!.x;
+  const start = (await handle.boundingBox())!;
+  const y = start.y + 7;
+  let stop = (await stopCell())!;
+  await page.mouse.move(start.x + 7, y); await page.mouse.down();
+  // Short of Stop's middle, the end stays; past it, the end jumps past Stop.
+  await page.mouse.move(start.x + 15, y, { steps: 3 });
+  await expect.poll(at).toBeCloseTo(start.x, 0);
+  await page.mouse.move(stop.x + stop.width * 0.6, y, { steps: 3 });
+  await expect.poll(at).toBeGreaterThan(stop.x + stop.width - 10);
+  // The rung shows the result while dragging: Stop is already inside the branch, before the release.
+  await expect(stopIn).toBeVisible();
+  const wide = await at();
+  // It never goes over the coil.
+  await page.mouse.move(coil.x + coil.width + 40, y, { steps: 3 });
+  await expect.poll(at).toBeCloseTo(wide, 0);
+  // Dropped, the dot stays where it showed: the preview counts the branch's wires.
+  await page.mouse.up();
+  await expect(stopIn).toBeVisible();
+  await expect.poll(at).toBeCloseTo(wide, 0);
+  // Narrowing again lands where it showed too.
+  const now = (await handle.boundingBox())!;
+  stop = (await stopCell())!;
+  await page.mouse.move(now.x + 7, y); await page.mouse.down();
+  await page.mouse.move(stop.x + stop.width * 0.2, y, { steps: 4 });
+  // Giving Stop back returns the branch to its first width, and the dot to where it began. Stop moves out of the
+  // branch while dragging, so the dot never sits on it.
+  await expect.poll(at).toBeCloseTo(start.x, 0);
+  await expect(stopIn).toHaveCount(0);
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+  await expect.poll(at).toBeCloseTo(start.x, 0);
+});
+
+test('a branch end lands where its dot showed, whatever the drop does to the layout', async ({ page }) => {
+  let id = 0;
+  const no = (tag: string) => ({ id: ++id, type: 'no', tag });
+  const coil = (tag: string) => ({ id: ++id, type: 'coil', tag });
+  const branch = (...paths: unknown[][]) => ({ type: 'branch', paths });
+  const late = 'LateLongBitName';
+  const lines = [
+    // Coils at the rail: taking A in on the left need not move the branch.
+    [no('A'), branch([coil('Q0')], [no('B'), coil('Q1')])],
+    // Giving E back leaves a lone nested branch, which merges into the outer one.
+    [branch([branch([no('C')], [no('D')]), no('E')], [no('F')]), coil('Q2')],
+    // An empty first path: taking G in replaces the "Empty branch" placeholder.
+    [no('G'), branch([], [no('H')]), coil('Q3')],
+    // The merge frees J and K, so one drag can go on to leave only I.
+    [branch([branch([no('I'), no('J'), no('K')], [no('L')]), no('M')], [no('N')]), coil('Q4')],
+    // A contact read before a later rung sets it has a warning, drawn in bold.
+    [branch([no('R')], [no('S')]), no(late), coil('Q5')],
+    [coil(late)],
+    // The selected placeholder has a thicker border.
+    [branch([], [no('T')]), no('U'), coil('Q7')],
+    // Scrolled fully right, a rung that narrows after the merge scrolls back with it; it also scrolls mid-drag.
+    [...Array.from({ length: 16 }, (_, n) => no(`K${n}`)), branch([branch([no('V')], [no('W')]), no('X')], [no('Y')]), coil('Q8')],
+    // The same, where the merge leaves more that could be given back: the narrower preview pulls the scroll back,
+    // and a release without moving still gives back only what the rung showed.
+    [...Array.from({ length: 16 }, (_, n) => no(`P${n}`)), branch([branch([no('A2'), no('B2'), no('C2')], [no('D2')]), no('E2')], [no('F2')]), coil('Q9')],
+  ];
+  const names = new Set<string>();
+  const collect = (element: unknown): void => { if (Array.isArray(element)) element.forEach(collect);
+    else if (element && typeof element === 'object') 'paths' in element ? collect((element as { paths: unknown }).paths) : names.add((element as { tag: string }).tag); };
+  collect(lines);
+  const project = { format: 'vex-plc-project', version: 1, name: 'Branch ends', hardware: {},
+    tags: [...names].map(name => ({ name, role: name === late ? 'internal' : name.startsWith('Q') ? 'output' : 'input', comment: '' })),
+    rungs: lines.map(elements => ({ id: ++id, comment: '', elements })) };
+  await page.goto('./');
+  await page.getByLabel('Open a ladder project').setInputFiles({ name: 'ends.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  const contact = (line: Locator, tag: string) => line.getByRole('button', { name: new RegExp(`contact, ${tag}(\\.|$)`) });
+  type Case = { rung: number; select: (line: Locator) => Locator; side: 'left' | 'right'; over: string; to: (box: { x: number; width: number }) => number;
+    /** Scrolled fully right first; true scrolls back a little mid-drag too. */
+    scroll?: boolean | 'right' };
+  const cases: Case[] = [
+    { rung: 0, select: line => contact(line, 'B'), side: 'left', over: 'A', to: box => box.x + box.width * 0.3 },
+    { rung: 1, select: line => contact(line, 'F'), side: 'right', over: 'E', to: box => box.x + box.width * 0.2 },
+    { rung: 2, select: line => contact(line, 'H'), side: 'left', over: 'G', to: box => box.x + box.width * 0.3 },
+    { rung: 3, select: line => contact(line, 'N'), side: 'right', over: 'I', to: box => box.x + box.width + 10 },
+    { rung: 4, select: line => contact(line, 'S'), side: 'right', over: late, to: box => box.x + box.width * 0.7 },
+    { rung: 6, select: line => line.getByRole('button', { name: 'Empty branch', exact: true }), side: 'right', over: 'U', to: box => box.x + box.width * 0.7 },
+    { rung: 7, select: line => contact(line, 'Y'), side: 'right', over: 'X', to: box => box.x + box.width * 0.2, scroll: true },
+    { rung: 8, select: line => contact(line, 'F2'), side: 'right', over: 'E2', to: box => box.x + box.width * 0.2, scroll: 'right' },
+  ];
+  await expect(contact(rungs(page).nth(4), late)).toHaveClass(/has-warning/);
+  for (const { rung, select, side, over, to, scroll } of cases) {
+    const line = rungs(page).nth(rung);
+    if (scroll) await line.locator('.rung-line').evaluate(element => { element.scrollLeft = element.scrollWidth; });
+    await select(line).click();
+    const handle = line.locator(`.branch-handle.${side}`).first();
+    const start = (await handle.boundingBox())!;
+    await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+    if (scroll === true) {
+      // Scrolled while dragging, too: the drag has begun, then the rung scrolls back a little.
+      await page.mouse.move(start.x + 17, start.y + 7, { steps: 2 });
+      await line.locator('.rung-line').evaluate(element => { element.scrollLeft -= 100; });
+    }
+    const target = to((await contact(line, over).boundingBox())!);
+    await page.mouse.move(target, start.y + 7, { steps: 6 });
+    await expect(handle).toHaveClass(/is-pulled/);
+    await page.waitForTimeout(150);
+    const shown = (await handle.boundingBox())!.x;
+    await page.mouse.up();
+    await expect(line.locator('.branch-handle.is-pulled')).toHaveCount(0);
+    await expect.poll(async () => (await line.locator(`.branch-handle.${side}`).first().boundingBox())!.x, { message: `rung ${rung + 1}` })
+      .toBeCloseTo(shown, 0);
+  }
+  // Each drag changed the rung as the dot showed, and the drawing off screen is gone.
+  await expect(page.locator('.ladder-measure')).toHaveCount(0);
+  const saved = JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
+  const tags = (elements: unknown): unknown => Array.isArray(elements) ? elements.map(tags)
+    : elements && typeof elements === 'object' && 'paths' in elements ? tags((elements as { paths: unknown }).paths) : (elements as { tag: string }).tag;
+  expect(saved.rungs.map(rung => tags(rung.elements))).toEqual([
+    [[['A', 'Q0'], ['B', 'Q1']]],
+    [[['C'], ['D'], ['F']], 'E', 'Q2'],
+    [[['G'], ['H']], 'Q3'],
+    [[['I'], ['L'], ['N']], 'J', 'K', 'M', 'Q4'],
+    [[['R', late], ['S']], 'Q5'],
+    [late],
+    [[['U'], ['T']], 'Q7'],
+    [...Array.from({ length: 16 }, (_, n) => `K${n}`), [['V'], ['W'], ['Y']], 'X', 'Q8'],
+    [...Array.from({ length: 16 }, (_, n) => `P${n}`), [['A2', 'B2', 'C2'], ['D2'], ['F2']], 'E2', 'Q9'],
+  ]);
+});
+
+test('a branch-end drag acts only on what it showed: undo cancels it, the preview edits nothing, a lost pointer drops it', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await page.evaluate(() => window.addEventListener('pointerdown', event => { (window as unknown as { pointer: number }).pointer = event.pointerId; }));
+  const handle = page.locator('.branch-handle.right');
+  const stopIn = page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ });
+  const stop = () => page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox();
+  const leaves = rungs(page).first().locator('.leaf');
+  async function press(to: (box: { x: number; width: number }) => number) {
+    const start = (await handle.boundingBox())!;
+    const target = to((await stop())!);
+    await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+    await page.mouse.move(target, start.y + 7, { steps: 4 });
+    await expect(handle).toHaveClass(/is-pulled/);
+  }
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  // Widen over Stop, as an edit to undo.
+  await press(box => box.x + box.width * 0.7);
+  await page.mouse.up();
+  await expect(stopIn).toBeVisible();
+  // Undo while a narrowing drag shows Stop out: the drag is cancelled, the release does nothing, and redo still works.
+  await press(box => box.x + box.width * 0.2);
+  await expect(stopIn).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.branch-handle.is-pulled')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(stopIn).toBeVisible();
+  // Delete on a previewed element does nothing; the drop then does what the preview showed.
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  await press(box => box.x + box.width * 0.2);
+  const count = await leaves.count();
+  await rungs(page).getByRole('button', { name: /contact, Stop/ }).focus();
+  await page.keyboard.press('Delete');
+  await expect(leaves).toHaveCount(count);
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+  await expect(leaves).toHaveCount(count);
+  // Losing the pointer's capture drops the branch where its dot showed.
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  await press(box => box.x + box.width * 0.7);
+  await page.evaluate(() => document.querySelector('.ladder')!.dispatchEvent(new PointerEvent('lostpointercapture',
+    { bubbles: true, pointerId: (window as unknown as { pointer: number }).pointer })));
+  await expect(page.locator('.branch-handle.is-pulled')).toHaveCount(0);
+  await expect(stopIn).toBeVisible();
+  await page.mouse.up();
+  await expect(stopIn).toBeVisible();
+});
+
+test('a branch end stops where the editor would refuse the result, such as nesting past the limit', async ({ page }) => {
+  let id = 0;
+  const no = (tag: string) => ({ id: ++id, type: 'no', tag });
+  // Branches 16 deep, the most a project may nest: each level holds the next beside a contact, so none merges.
+  const deep = (level: number): unknown => level === 0 ? no('In') : { type: 'branch', paths: [[deep(level - 1), no('In')], [no('In')]] };
+  const project = { format: 'vex-plc-project', version: 1, name: 'Deep', hardware: {},
+    tags: [{ name: 'In', role: 'input', comment: '' }, { name: 'A', role: 'input', comment: '' }, { name: 'B', role: 'input', comment: '' },
+      { name: 'Q', role: 'output', comment: '' }],
+    rungs: [{ id: 1000, comment: '', elements: [deep(16), { type: 'branch', paths: [[no('A')], [no('B')]] }, { id: ++id, type: 'coil', tag: 'Q' }] }] };
+  await page.goto('./');
+  await page.getByLabel('Open a ladder project').setInputFiles({ name: 'deep.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await expect(rungs(page).getByRole('button', { name: /contact, A$/ })).toBeVisible();
+  const before = readFileSync(await downloaded(page, 'Save'), 'utf8');
+  // Taking the deep branch into [A] would nest it one level too far: the end does not go there.
+  await rungs(page).getByRole('button', { name: /contact, B$/ }).click();
+  const handle = page.locator('.branch-handle.left');
+  const start = (await handle.boundingBox())!;
+  await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+  const outer = (await page.locator('.rung-line > .series > .branch').first().boundingBox())!;
+  await page.mouse.move(outer.x + 10, start.y + 7, { steps: 6 });
+  await expect(handle).toHaveClass(/is-pulled/);
+  await page.waitForTimeout(150);
+  expect((await handle.boundingBox())!.x).toBeCloseTo(start.x, 0);
+  await page.mouse.up();
+  await expect(page.getByRole('alert').filter({ hasText: /nested|could not|refused/i })).toHaveCount(0);
+  expect(readFileSync(await downloaded(page, 'Save'), 'utf8')).toBe(before);
+});
+
+test('a branch end dragged and released where the drawing cannot see still lands where its dot showed', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  const handle = page.locator('.branch-handle.right');
+  const stopIn = page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ });
+  const start = (await handle.boundingBox())!;
+  const stop = (await page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox())!;
+  // The mouse's pointer, so the test can send events as it.
+  await page.evaluate(() => window.addEventListener('pointerdown', event => { (window as unknown as { pointer: number }).pointer = event.pointerId; }, { once: true }));
+  await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+  await page.mouse.move(stop.x + stop.width * 0.7, start.y + 7, { steps: 4 });
+  await expect(handle).toHaveClass(/is-pulled/);
+  // Another pointer's release, outside the drawing, leaves this drag alone.
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 99, buttons: 0, clientX: 5, clientY: 5 })));
+  await expect(handle).toHaveClass(/is-pulled/);
+  // The button comes up unseen. The next move, with no button down, reaches the handle where the drag began,
+  // and still drops the branch where the dot showed.
+  await page.evaluate(([x, y]) => document.querySelector('.branch-handle.right')!.dispatchEvent(new PointerEvent('pointermove',
+    { bubbles: true, pointerId: (window as unknown as { pointer: number }).pointer, buttons: 0, clientX: x, clientY: y })), [start.x + 7, start.y + 7]);
+  await expect(stopIn).toBeVisible();
+  await expect(page.locator('.branch-handle.is-pulled')).toHaveCount(0);
+  await page.mouse.up();
+  // The next drag works as usual: giving Stop back.
+  const now = (await handle.boundingBox())!;
+  const inside = (await page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox())!;
+  await page.mouse.move(now.x + 7, now.y + 7); await page.mouse.down();
+  await page.mouse.move(inside.x + inside.width * 0.2, now.y + 7, { steps: 4 });
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+});
+
 test('fits a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');

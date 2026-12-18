@@ -3,7 +3,7 @@ import { flattenBranches } from '../project/branches';
 import { createAssignments, settingSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, settingTags, validName } from '../project/file';
-import { isCoilType, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+import { isCoilType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
   type Rung } from '../project/types';
 import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
   resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
@@ -128,6 +128,20 @@ export function canResize(project: Project, sel: Selection, side: Side, by: 1 | 
   if (side === 'right' && hasCoil(branch)) return false;
   if (by < 0) return branch.paths[0].length > 1;
   return side === 'left' ? index > 0 : index + 1 < outer.length && !hasCoil(outer[index + 1]);
+}
+/** How far one end of the selected branch can move: `min` gives back that many elements, `max` takes in that many. */
+export function resizeRange(project: Project, sel: Selection, side: Side): { min: number; max: number } {
+  // Counted in the same steps resize takes, so merging a nested branch that is left alone counts too.
+  const steps = (step: 1 | -1) => {
+    let edit: Edit = { project, sel };
+    let count = 0;
+    while (count < projectLimits.elements && canResize(edit.project, edit.sel, side, step)) {
+      edit = resize(edit.project, edit.sel!, side, step);
+      ++count;
+    }
+    return count;
+  };
+  return { min: 0 - steps(-1) || 0, max: steps(1) };
 }
 export function resize(project: Project, sel: LadderSel, side: Side, by: number): Edit {
   let edit: Edit = { project, sel };
