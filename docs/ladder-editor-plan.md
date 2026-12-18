@@ -145,7 +145,8 @@ Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload 
 - [x] Forget the port when it is unplugged (the Web Serial `disconnect` event) or a transfer finds it gone, and say so instead of failing silently.
 - [x] Decide whether a remembered port survives a page reload. Decided 2026-12-18: it does not. A Brain's two ports look the same to the page (same vendor and product, no serial number), so after a reload it cannot tell which one answered; the first transfer after a reload asks again. A kept port that stops answering, or cannot be opened, is let go with a message.
 - [x] Test with the fake Brain: one picker prompt for two transfers, Disconnect from the panel and the menu, unplug during and between transfers, and a port that does not answer.
-- [ ] Check on hardware over direct USB and through a Controller: two uploads with one port prompt, Disconnect, and unplugging the cable.
+- [x] Checked on hardware over direct USB: two uploads with one port prompt, Disconnect, unplugging the cable, and deleting a slot.
+- [ ] Check the same through a Controller.
 
 ### 2b. Live tag monitor on the Brain
 
