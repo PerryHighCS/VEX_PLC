@@ -152,13 +152,14 @@ Requested 2026-12-17, to follow phase 2: choosing the USB port for every upload 
 
 Requested 2026-12-18: while a program runs, the Brain screen shows its tags, so students can watch the logic without the editor.
 
-- [ ] Show every tag of the running program by name on the Brain screen. A tag that is OFF is white text on black; a tag that is ON is black text on white. Integer tags (phase 3) show their value beside the name, in the same style.
-- [ ] Drop the "Source: embedded" line: programs are always embedded now. Keep the program name, the running or stopped state, and fault messages, including the rung or element a fault names.
-- [ ] Add a **Test fault** button on the Brain screen for bench checks. Holding it for about two seconds, so a stray touch does nothing, stops the program through the same path as a real fault: every output gets its fault shutdown and the fault latches until restart. The screen says it was a test fault. This makes fault checks possible with 3-wire devices, which have no fault to provoke. Test it natively through the controller, and record the device results in the [hardware checklist](hardware-acceptance.md).
-- [ ] Remove the legacy SD card build, which the editor's upload replaced: the SD reader (`vex/src/VEXStorage.cpp`), the `PLC_PROGRAM_FROM_SD` branch in `vex/src/main.cpp`, the `--sd` option in `scripts/build-vex.mjs`, and the SD sections of `README.md`, `vex/README.md`, `DESIGN.md`, and `docs/ir-v2.md`. Keep the `ProgramStorage` interface, which the embedded build and the controller tests use.
-- [ ] Group tags by role (inputs, outputs, internal bits) in declaration order. When they do not fit, page or scroll by touch. Keep the PLC badge clear.
-- [ ] Read values only through the interpreter's read-only inspection after a scan; never from inside the scan. Redraw only tags that changed, at most about 10 times a second, so drawing never delays scans. Measure the scan time with the monitor on.
-- [ ] Test the layout and change detection natively with a fake screen, and check readability, paging, and scan timing on the Brain.
+- [x] Show every tag of the running program by name on the Brain screen. A tag that is OFF is white text on black; a tag that is ON is black text on white. Integer tags (phase 3) show their value beside the name, in the same style.
+- [x] Drop the "Source: embedded" line: programs are always embedded now. Keep the program name, the running or stopped state, and fault messages, including the rung or element a fault names.
+- [x] Add a **Test fault** button on the Brain screen for bench checks. Holding it for about two seconds, so a stray touch does nothing, stops the program through the same path as a real fault: every output gets its fault shutdown and the fault latches until restart. The screen says it was a test fault. This makes fault checks possible with 3-wire devices, which have no fault to provoke. Test it natively through the controller, and record the device results in the [hardware checklist](hardware-acceptance.md).
+- [x] Remove the legacy SD card build, which the editor's upload replaced: the SD reader (`vex/src/VEXStorage.cpp`), the `PLC_PROGRAM_FROM_SD` branch in `vex/src/main.cpp`, the `--sd` option in `scripts/build-vex.mjs`, and the SD sections of `README.md`, `vex/README.md`, `DESIGN.md`, and `docs/ir-v2.md`. Keep the `ProgramStorage` interface, which the embedded build and the controller tests use.
+- [x] Group tags by role (inputs, outputs, internal bits) in declaration order. When they do not fit, page or scroll by touch. Keep the PLC badge clear.
+- [x] Read values only through the interpreter's read-only inspection after a scan; never from inside the scan. Redraw only tags that changed, at most about 10 times a second, so drawing never delays scans. Measure the scan time with the monitor on.
+- [x] Test the layout and change detection natively with a fake screen.
+- [ ] Check readability, paging, scan timing, and **Test fault** on the Brain, and record them in the [hardware checklist](hardware-acceptance.md).
 
 ### 3. Integer tags, timers, and counters
 

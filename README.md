@@ -22,7 +22,7 @@ The editor and Brain application are implemented and tested on desktop. Hardware
 - Ladder editor with contacts, coils, branches, internal bits, tags, comments, undo, printing, and examples, saved in a versioned [project format](docs/project-format.md).
 - Device setup for digital inputs, digital outputs, VEX LEDs, MC29 motors, and servos on A–H, and Smart Motors on ports 1–21, with port conflicts and invalid settings shown next to each tag.
 - [IR v2](docs/ir-v2.md), which runs rungs in order, compiled in TypeScript and run by a portable C++ interpreter, bounded JSON loader, and controller with native tests.
-- V5 device adapter. The Brain application runs the program packaged into it; an optional SD build reads a program from the card. See [VEX setup](vex/README.md).
+- V5 device adapter. The Brain application runs the program packaged into it and shows its tags live on the Brain screen, with a **Test fault** button for bench checks. See [VEX setup](vex/README.md).
 - Upload to a Brain slot and download from it over Web Serial in Chrome or Edge, and export and import of V5 binary files.
 - Vitest, Playwright, CI, CodeQL, and GitHub Pages deployment on every merge to `main`.
 
@@ -60,7 +60,7 @@ npm run test:e2e
 
 Linux CI installs Chromium's system dependencies using `--with-deps`. Playwright starts and stops its own production preview server; leave port 4173 free, or set `PLAYWRIGHT_PORT` to an unused port. Failure evidence is written to ignored `web/test-results/` and `web/playwright-report/` directories.
 
-Contract tests and Playwright download checks pass unchanged program JSON bytes through the production C++ loader and interpreter. They verify compiled/downloaded logic and file validation, including hardware settings; The bounded SD read algorithm and controller use native injected-card/device tests; real SD access and physical device behavior remain unverified. CMake and a native C++ compiler are required for these checks.
+Contract tests and Playwright download checks pass unchanged program JSON bytes through the production C++ loader and interpreter. They verify compiled/downloaded logic and file validation, including hardware settings. The controller and the Brain screen's tag monitor use native tests with injected devices and a fake screen; physical device behavior remains unverified. CMake and a native C++ compiler are required for these checks.
 
 For CMake executable overrides, set `CMAKE_BIN` and `CTEST_BIN`; see [runtime setup](runtime/README.md). Official SDK setup is described in [VEX setup](vex/README.md). The VEX build is separate from the web build.
 
@@ -68,7 +68,7 @@ For CMake executable overrides, set `CMAKE_BIN` and `CTEST_BIN`; see [runtime se
 
 - `web/`: ladder editor, compiler, hardware setup, Brain transfer, and unit, contract, and browser tests.
 - `runtime/`: hardware-independent interpreter, JSON loader, vendored parser, and native tests.
-- `vex/`: Brain entry point, bounded SD reader, controller, adapter/SDK driver, and native controller tests.
+- `vex/`: Brain entry point, controller, tag monitor, adapter/SDK driver, and native controller and monitor tests.
 - `scripts/`: cross-platform development command wrappers.
 - `docs/`: IR and project formats, ladder editor plan, hardware checklist, and Pages instructions.
 

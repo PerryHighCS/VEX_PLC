@@ -4,7 +4,7 @@ Status: programs uploaded from the editor run on the Brain, and every ladder exa
 
 With each result, record the date, Brain firmware, VEX SDK version, application commit, devices and cartridges, wiring, and who ran it. Describe what the devices did (stopping, movement, light), not just the tag values.
 
-Students upload programs from the editor, which embeds them in the Brain application. The legacy SD card build ([VEX setup](../vex/README.md)) is not part of this checklist.
+Students upload programs from the editor, which embeds them in the Brain application.
 
 ## Brain application and transfer
 
@@ -16,6 +16,9 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] After an upload through a Controller, the Controller reconnects to the Brain.
 - [ ] The Brain shows the uploaded program's name in the chosen slot, with the chosen icon. Check each built-in icon.
 - [x] The PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
+- [ ] Tag monitor: every tag shows by name, grouped as inputs, outputs, and internal bits; OFF is white on black and ON is black on white, readable at arm's length. Pressing and releasing buttons updates the screen promptly, and the PLC badge stays clear.
+- [ ] Tag monitor paging: with more tags than fit, the page number shows and the arrows page through them by touch.
+- [ ] Scan rate with the monitor on: with 20 ms scans the header shows about 50/s, both while nothing changes and while buttons are pressed repeatedly. Record the numbers.
 
 ## Ladder logic
 
@@ -54,7 +57,8 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] Fault with a latched output: with **Set and reset latch** holding a Smart Motor (port 1) on, unplug the motor. The program stops with a fault and the motor does not move again. Reconnect it and restart: Motor stays off until Start. Record the screen message.
 - [ ] Unplug a Smart Motor during a scan with other outputs ON: every output gets its shutdown command (motors coast, LEDs off, digital outputs low, servos released) and the program stays stopped.
 - [ ] A program whose Smart Motor is missing at start never moves anything and the screen says which tag and port.
-- [ ] LED dark on a fault, digital output low on a fault, MC29 stopped on a fault, and servo pulses stopped on a fault. A program that uses only 3-wire devices cannot be faulted on the bench until the **Test fault** button planned in phase 2b of the [plan](ladder-editor-plan.md).
+- [ ] LED dark on a fault, digital output low on a fault, MC29 stopped on a fault, and servo pulses stopped on a fault. Use the Brain's **Test fault** button, held for two seconds, to fault a program that uses only 3-wire devices.
+- [ ] **Test fault**: a short touch does nothing; holding two seconds stops the program, the screen says `PLC stopped: Test fault`, every output gets its fault shutdown, and it stays stopped until the program restarts.
 - [ ] Out-of-memory shutdown and an abrupt end of the application: record what the software cannot control.
 
 ## Limits

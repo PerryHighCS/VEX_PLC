@@ -9,15 +9,10 @@ CXX_FLAGS := $(filter-out -std=gnu++11,$(CXX_FLAGS)) -std=gnu++17 -DPLC_VEX_LEGA
 # JSON document plus bounded parser/program storage. Use its supported symbols.
 LNK_FLAGS := --defsym=_HEAP_SIZE=0x1000000 --defsym=_STACK_SIZE=0x10000 $(LNK_FLAGS)
 # VS Code Build/Download uses the embedded bench program by default.
-ifeq ($(PROGRAM_SOURCE),sd)
-BUILD = build/sd
-CXX_FLAGS += -DPLC_PROGRAM_FROM_SD
-else
 EMBEDDED_PROGRAM = tests/fixtures/latch.vex-plc.json
 ifeq ($(PROGRAM_SOURCE),compact)
 BUILD = build/compact
 EMBEDDED_FLAGS = -DPLC_COMPACT_PROGRAM
-endif
 endif
 
 INC_F = include ../runtime/include ../runtime/third_party
