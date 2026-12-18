@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 
-export interface Problem { text: string; onGo?: () => void }
+/** warning: a likely mistake that blocks nothing, shown apart from the errors. */
+export interface Problem { text: string; warning?: boolean; onGo?: () => void }
 
 /** A pop-up list. Choosing an item that has somewhere to go closes the list and goes there. */
 export function ProblemList({ problems, onClose, ...list }: { problems: Problem[]; onClose: () => void } & ComponentProps<'ul'>) {
   return <ul className="problems" {...list}>
-    {problems.map(({ text, onGo }, index) => <li key={index}>
-      {onGo ? <button type="button" onClick={() => { onClose(); onGo(); }}>{text}</button> : text}</li>)}
+    {problems.map(({ text, warning, onGo }, index) => {
+      const content = <>{warning && <span className="problem-kind">Warning: </span>}{text}</>;
+      return <li key={index} className={warning ? 'is-warning' : undefined}>
+        {onGo ? <button type="button" onClick={() => { onClose(); onGo(); }}>{content}</button> : content}</li>;
+    })}
   </ul>;
 }
 
@@ -29,7 +33,8 @@ export default function StatusBar({ status, problems }: { status: string; proble
       document.removeEventListener('keydown', escape);
     };
   }, [open]);
-  return <div className={`status-bar${problems.length ? ' has-problems' : ''}`} ref={root}
+  const kind = problems.some(problem => !problem.warning) ? ' has-problems' : problems.length ? ' has-warnings' : '';
+  return <div className={`status-bar${kind}`} ref={root}
     onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }} onPointerLeave={() => setHovered(false)}
     onBlur={event => { if (event.relatedTarget && !root.current!.contains(event.relatedTarget)) close(); }}>
     <div role="status">{problems.length ?

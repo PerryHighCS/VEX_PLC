@@ -55,10 +55,12 @@ function RungTool({ icon, label, disabled, focusable, onClick }: {
   </button>;
 }
 
-export default function LadderCanvas({ project, sel, problems, onSelect, onMove, onResize, onEdit, onChange }: {
+export default function LadderCanvas({ project, sel, problems, warnings, onSelect, onMove, onResize, onEdit, onChange }: {
   project: Project;
   sel: Selection;
   problems: ReadonlyMap<number, string[]>;
+  /** Likely mistakes that block nothing, by element. */
+  warnings: ReadonlyMap<number, string[]>;
   onSelect: (sel: LadderSel) => void;
   onMove: (from: LadderSel, slot: DropSlot) => void;
   onResize: (branch: LadderSel, side: Side, by: number) => void;
@@ -178,10 +180,12 @@ export default function LadderCanvas({ project, sel, problems, onSelect, onMove,
   function drawLeaf(leaf: Leaf, at: LadderSel) {
     const key = keyOf(at);
     const trouble = problems.get(leaf.id);
+    const caution = warnings.get(leaf.id);
     const comment = project.tags.find(tag => tag.name === leaf.tag)?.comment;
-    return <span className="leaf-cell" data-cell={key}><button type="button" className={`leaf${trouble ? ' has-problem' : ''}`} data-stop={key}
-      aria-pressed={key === selected} title={[leaf.tag, comment, ...(trouble ?? [])].filter(Boolean).join('\n')}
-      aria-label={`${leafNames[leaf.type]}, ${leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}`}
+    return <span className="leaf-cell" data-cell={key}><button type="button"
+      className={`leaf${trouble ? ' has-problem' : caution ? ' has-warning' : ''}`} data-stop={key}
+      aria-pressed={key === selected} title={[leaf.tag, comment, ...(trouble ?? []), ...(caution ?? []).map(text => `Warning: ${text}`)].filter(Boolean).join('\n')}
+      aria-label={`${leafNames[leaf.type]}, ${leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
       onClick={event => { event.stopPropagation(); choose(at); }} onDoubleClick={onEdit}
       onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })} {...dragging}>
       <span className="leaf-tag">{leaf.tag || '?'}</span>

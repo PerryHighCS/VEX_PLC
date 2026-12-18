@@ -138,6 +138,8 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .editor .leaf::after { right: 0; }
 .editor .leaf:hover { background: #e9f2ea; }
 .editor .leaf.has-problem { color: #b3402a; }
+.editor .leaf.has-warning { color: #8f4f0c; }
+.leaf.has-warning .leaf-tag { color: #8f4f0c; font-weight: 700; }
 .leaf.has-problem .leaf-tag { color: #8d3020; font-weight: 700; }
 .editor .leaf[aria-pressed="true"] { background: #fbe9d5; box-shadow: 0 0 0 2px var(--sel); z-index: 1; }
 .leaf-cell { position: relative; flex: none; display: flex; }
@@ -166,6 +168,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 
 .status-bar { position: relative; flex: 0 1 auto; max-width: 45%; font-weight: 600; color: #245f43; }
 .status-bar.has-problems { color: #8d3020; }
+.status-bar.has-warnings { color: #8f4f0c; }
 .status-bar [role="status"] > * { display: block; padding: 10px 0; }
 .editor .status-bar [role="status"] button { border: 0; background: none; color: inherit; text-align: left; }
 .status-bar [role="status"] button::after { content: ' ▾'; }
@@ -174,6 +177,10 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .problems li:has(button) { padding: 0; }
 .editor .problems button { width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: #8d3020; text-align: left; font-weight: 400; }
 .editor .problems button:hover { background: #fbeeea; }
+.problems .is-warning, .editor .problems .is-warning button { color: #8f4f0c; }
+.editor .problems .is-warning button:hover { background: #fdf3e2; }
+.problem-kind { font-weight: 700; }
+.field-warning { margin: 0 0 8px; padding: 8px 10px; border-left: 4px solid #c27a1d; border-radius: 4px; background: #fdf3e2; color: #6b3b08; }
 .table-scroll { position: relative; overflow-x: auto; }
 .tag-table { width: 100%; min-width: 760px; border-collapse: collapse; }
 .tag-table th { text-align: left; font-size: .85rem; color: #536258; }
@@ -282,7 +289,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
   .rung-comment, .leaf-tag, .leaf.has-problem .leaf-tag { color: black; }
   .rung.is-current, .branch.is-selected, .branch-path.is-selected { background: none; }
   .editor .leaf[aria-pressed="true"], .editor .leaf:hover { background: none; box-shadow: none; }
-  .editor .leaf.has-problem { color: black; }
+  .editor .leaf.has-problem, .editor .leaf.has-warning, .leaf.has-warning .leaf-tag { color: black; }
   .editor .empty-path[aria-pressed="true"] { border: 1px dashed #87998e; color: #536258; }
   .editor :focus-visible { outline: none; }
   .printed-tags h2 { margin: 24px 0 8px; break-after: avoid; }

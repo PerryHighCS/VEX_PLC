@@ -6,9 +6,10 @@ import { isCoilType, type Branch, type Element, type Project } from '../project/
 
 /** A problem to show beside a rung or element. No sourceId means the whole project. */
 export interface Diagnostic { message: string; sourceId?: number }
+/** Diagnostics are errors that block the upload; warnings point out likely mistakes and block nothing. */
 export type ProjectCompilation =
-  | { ok: true; program: Omit<Program, 'hardware'>; hardwareTags: HardwareTag[] }
-  | { ok: false; diagnostics: Diagnostic[] };
+  | { ok: true; program: Omit<Program, 'hardware'>; hardwareTags: HardwareTag[]; warnings: Diagnostic[] }
+  | { ok: false; diagnostics: Diagnostic[]; warnings: Diagnostic[] };
 
 const isBranch = (element: Element): element is Branch => element.type === 'branch';
 const hasCoil = (series: readonly Element[]): boolean =>
@@ -21,11 +22,16 @@ const hasCoil = (series: readonly Element[]): boolean =>
 export function compileProject(project: Project): ProjectCompilation {
   const diagnostics: Diagnostic[] = [];
   const report = (message: string, sourceId?: number) => { diagnostics.push({ message, ...(sourceId === undefined ? {} : { sourceId }) }); };
+  const warnings: Diagnostic[] = [];
   const roles = new Map(project.tags.map(tag => [tag.name, tag.role]));
   const used = new Set<string>();
   const readers = new Map<string, number>();
   // A tag has one ordinary coil, or any number of set and reset coils.
   const writers = new Map<string, { id: number; latch: boolean }>();
+  // Where each tag is first written and every place it is read, by rung index, to catch a read that only
+  // sees the last scan's value because every coil for that tag comes later.
+  const firstWrite = new Map<string, number>();
+  const reads: { tag: string; id: number; rung: number }[] = [];
   const networks: Network[] = [];
   let total = 0;
 
@@ -33,7 +39,7 @@ export function compileProject(project: Project): ProjectCompilation {
   if (!project.rungs.length) report('Add a rung to the program.');
   if (project.rungs.length > limits.networks) report(`A program can have at most ${limits.networks} rungs.`);
 
-  for (const rung of project.rungs) {
+  for (const [rungIndex, rung] of project.rungs.entries()) {
     const evaluate: Instruction[] = [];
     const sources: number[] = [];
     let depth = 0;
@@ -74,7 +80,10 @@ export function compileProject(project: Project): ProjectCompilation {
         emit(['AND'], rung.id);
         return;
       }
-      if (resolve(element) && !readers.has(element.tag)) readers.set(element.tag, element.id);
+      if (resolve(element)) {
+        if (!readers.has(element.tag)) readers.set(element.tag, element.id);
+        reads.push({ tag: element.tag, id: element.id, rung: rungIndex });
+      }
       emit(['READ', element.tag], element.id);
       if (element.type === 'nc') emit(['NOT'], element.id);
       else if (element.type === 'rising') emit(['RISE'], element.id);
@@ -102,6 +111,7 @@ export function compileProject(project: Project): ProjectCompilation {
       }
       const latch = last.type !== 'coil';
       if (resolve(last)) {
+        if (!firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
         const other = writers.get(last.tag);
         if (roles.get(last.tag) === 'input') report(`${last.tag} is an input. A coil needs an output or internal bit.`, last.id);
         else if (other && !latch && !other.latch) report(`Another coil already controls ${last.tag}. Combine the conditions on one rung.`, last.id);
@@ -134,7 +144,16 @@ export function compileProject(project: Project): ProjectCompilation {
   for (const [tag, id] of readers) {
     if (roles.get(tag) !== 'input' && !writers.has(tag)) report(`No coil controls ${tag}.`, id);
   }
-  if (diagnostics.length) return { ok: false, diagnostics };
+  // Rungs run in order, so a read above every coil for its tag sees the value from the scan before. That is
+  // sometimes meant, as in the rung order test, so it is a warning.
+  for (const { tag, id, rung } of reads) {
+    const written = firstWrite.get(tag);
+    if (roles.get(tag) !== 'input' && written !== undefined && written > rung) {
+      warnings.push({ message: `${tag} is read here before rung ${written + 1} sets it, so it sees the value from the scan before. ` +
+        `To use this scan's value, move the rung that sets ${tag} above this one.`, sourceId: id });
+    }
+  }
+  if (diagnostics.length) return { ok: false, diagnostics, warnings };
 
   // Declared but undrawn tags stay in the project and need no port.
   const tags = project.tags.filter(tag => used.has(tag.name));
@@ -143,5 +162,5 @@ export function compileProject(project: Project): ProjectCompilation {
     tags: tags.map(({ name, role }) => ({ name, type: 'bool', role })),
     networks,
   };
-  return { ok: true, program, hardwareTags: hardwareTags(tags) };
+  return { ok: true, program, hardwareTags: hardwareTags(tags), warnings };
 }

@@ -84,6 +84,13 @@ export default function EditorApp() {
     }
     return found;
   }, [compiled]);
+  const warnings = useMemo(() => {
+    const found = new Map<number, string[]>();
+    for (const { message, sourceId } of compiled.warnings) {
+      if (sourceId !== undefined) found.set(sourceId, [...(found.get(sourceId) ?? []), message]);
+    }
+    return found;
+  }, [compiled]);
   // Only tags on the ladder need a port, including while the ladder is unfinished.
   const uses = useMemo(() => tagUses(project), [project]);
   const mapped = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
@@ -231,16 +238,21 @@ export default function EditorApp() {
     const row = project.tags.findIndex(tag => tag.name === name);
     setTimeout(() => document.querySelectorAll('#tags-panel tbody tr')[row]?.querySelector<HTMLElement>('.setup-button')?.focus(), 0);
   }
-  const ladderProblems = compiled.ok ? [] : compiled.diagnostics.map(({ message, sourceId }) => {
+  const listed = (warning: boolean) => ({ message, sourceId }: { message: string; sourceId?: number }) => {
     const at = sourceId === undefined ? null : locate(project, sourceId);
-    return at ? { text: `Rung ${at.rung + 1}: ${message}`, onGo: () => goTo(at) } : { text: message };
-  });
+    return at ? { text: `Rung ${at.rung + 1}: ${message}`, warning, onGo: () => goTo(at) } : { text: message, warning };
+  };
+  // Errors first, then warnings.
+  const ladderProblems = [...(compiled.ok ? [] : compiled.diagnostics.map(listed(false))), ...compiled.warnings.map(listed(true))];
+  const warningCount = compiled.warnings.length;
+  const warned = warningCount ? `${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}` : '';
   const tagProblems = unready.map(name => ({ text: `Set up ${name}`, onGo: () => goToTag(name) }));
   const uploadBlocked = problemCount ? 'Fix the ladder problems first' : unready.length ? 'Set up the tags first' :
     ready ? undefined : 'The program is too large';
-  const status = problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` :
-    unready.length ? `No errors. Next, set up ${unready.join(', ')} in Tags.` :
-    ready ? 'No errors. Ready to upload.' : 'No errors, but the program and its comments are too large to upload.';
+  const noErrors = warned ? `No errors, ${warned}.` : 'No errors.';
+  const status = problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix${warned ? `, ${warned}` : ''}` :
+    unready.length ? `${noErrors} Next, set up ${unready.join(', ')} in Tags.` :
+    ready ? `${noErrors} Ready to upload.` : `${noErrors.slice(0, -1)}, but the program and its comments are too large to upload.`;
   return <main className="editor">
     <header>
       <div className="brand">
@@ -293,7 +305,7 @@ export default function EditorApp() {
             <button type="button" className="secondary" onClick={() => save(new Blob([draft.unreadable!], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button></p>}
         </section>
         <TabBar label="Program parts" current={tab} onSelect={setTab} tabs={[
-          { id: 'ladder', label: 'Ladder', warning: problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` : '', problems: ladderProblems },
+          { id: 'ladder', label: 'Ladder', warning: problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` : warned, problems: ladderProblems },
           { id: 'tags', label: 'Tags', warning: unready.length ? `${unready.length} to set up` : '', problems: tagProblems },
         ]}>
           <button type="button" className="secondary" disabled={!state.past.length} onClick={() => dispatch({ type: 'undo' })}>Undo</button>
@@ -317,13 +329,13 @@ export default function EditorApp() {
         <h2 className="visually-hidden">Ladder</h2>
         <div className="workspace">
           <div className="canvas-column">
-            <LadderCanvas project={project} sel={sel} problems={problems} onSelect={next => dispatch({ type: 'select', sel: next })}
+            <LadderCanvas project={project} sel={sel} problems={problems} warnings={warnings} onSelect={next => dispatch({ type: 'select', sel: next })}
               onChange={edit => change(edit)} onMove={(from, slot) => change(current => moveTo(current, from, slot))}
               onResize={(branch, side, by) => change(current => resize(current, branch, side, by))}
               onEdit={() => setTimeout(() => editField.current?.focus(), 0)} />
             {!project.rungs.length && <p className="note">This program has no rungs. Add one to start.</p>}
           </div>
-          <aside aria-label="Selected item"><Inspector project={project} sel={sel} problems={problems} editField={editField} onChange={change} /></aside>
+          <aside aria-label="Selected item"><Inspector project={project} sel={sel} problems={problems} warnings={warnings} editField={editField} onChange={change} /></aside>
         </div>
       </div>
       <div id="tags-panel" role="tabpanel" aria-labelledby="tags-tab" hidden={tab !== 'tags'}>

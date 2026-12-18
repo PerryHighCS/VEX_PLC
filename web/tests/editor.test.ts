@@ -28,7 +28,10 @@ describe('inserting', () => {
     const order = rungOrderExample();
     expect(text(order)).toEqual(['Button /Pressed (Before)', 'Button (Pressed)', 'Button /Pressed (After)',
       'Button [Before, InOrder] (InOrder)', 'Button [After, OutOfOrder] (OutOfOrder)']);
-    expect(compileProject(order).ok).toBe(true);
+    const compiled = compileProject(order);
+    expect(compiled.ok).toBe(true);
+    // Before reads Pressed above the rung that sets it, which is the point of the example.
+    expect(compiled.warnings).toHaveLength(1);
     expect(openProject(saveProject(order)).ok).toBe(true);
   });
   it('builds Find the fault with its planted fault, and it compiles', () => {

@@ -90,6 +90,27 @@ describe('compileProject', () => {
     ]);
     expect(result.program.networks[0].instructionSourceNodeIds).toEqual([1000, 1, 1, 1, 2]);
   });
+  it('warns, without blocking, when a contact reads a bit that only a later rung sets', () => {
+    const warnings = (rungs: Element[][]) => {
+      const result = compileProject(project(rungs, ['I0', 'M0', 'Q0']));
+      expect(result.ok).toBe(true);
+      return result.warnings.map(({ message, sourceId }) => [sourceId, message]);
+    };
+    // M0 is read in rung 1 but set in rung 2, so rung 1 sees the last scan's value.
+    expect(warnings([[leaf('no', 1, 'M0'), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'I0'), leaf('coil', 4, 'M0')]])).toEqual([[1,
+      'M0 is read here before rung 2 sets it, so it sees the value from the scan before. To use this scan\'s value, move the rung that sets M0 above this one.']]);
+    // An edge contact counts too, and a later set coil does not help when no coil comes first.
+    expect(warnings([[leaf('rising', 1, 'M0'), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'I0'), leaf('set', 4, 'M0')],
+      [leaf('no', 5, 'I0'), leaf('reset', 6, 'M0')]]).map(([id]) => id)).toEqual([1]);
+    // A seal-in on its own rung, a bit set in an earlier rung, and an input are fine.
+    expect(warnings([[branch([leaf('no', 1, 'I0')], [leaf('no', 2, 'Q0')]), leaf('coil', 3, 'Q0')]])).toEqual([]);
+    expect(warnings([[leaf('no', 1, 'I0'), leaf('coil', 2, 'M0')], [leaf('no', 3, 'M0'), leaf('coil', 4, 'Q0')]])).toEqual([]);
+    expect(warnings([[leaf('no', 1, 'I0'), leaf('set', 2, 'M0')], [leaf('nc', 3, 'M0'), leaf('coil', 4, 'Q0')], [leaf('no', 5, 'I0'), leaf('reset', 6, 'M0')]])).toEqual([]);
+    // Warnings come with errors too, so both can show.
+    const both = compileProject(project([[leaf('no', 1, 'M0'), leaf('coil', 2, '')], [leaf('no', 3, 'I0'), leaf('coil', 4, 'M0')]], ['I0', 'M0', 'Q0']));
+    expect(both.ok).toBe(false);
+    expect(both.warnings.map(warning => warning.sourceId)).toEqual([1]);
+  });
   it('accepts a tag that is only ever set', () => {
     expect(compileProject(project([[leaf('no', 1, 'I0'), leaf('set', 2, 'M0')], [leaf('no', 3, 'M0'), leaf('coil', 4, 'Q0')]],
       ['I0', 'M0', 'Q0'])).ok).toBe(true);
