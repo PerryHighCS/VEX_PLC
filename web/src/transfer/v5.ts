@@ -38,6 +38,11 @@ export interface BrainConnection {
 let kept: { port: SerialPort; name: string } | null = null;
 /** Each listed slot's program file identity, so a delete never removes a program the person was not shown. */
 let identities: (string | null)[] = [];
+/**
+ * Program files whose package turned out not to be a VEX PLC program, though their settings said so. Listing
+ * again keeps them from offering an upgrade, which only a different file at that slot brings back.
+ */
+let rejected = new Set<string>();
 let state: BrainConnection = { connected: null, notice: '', slots: null, runtimes: null, busy: false };
 const listeners = new Set<() => void>();
 /** The browser fires disconnect at the port when it is unplugged, and it bubbles to navigator.serial. */
@@ -50,7 +55,7 @@ function update(next: { port: SerialPort; name: string } | null, notice = '') {
     next?.port.addEventListener('disconnect', unplugged);
   }
   const same = next !== null && kept?.port === next.port;
-  if (!same) identities = [];
+  if (!same) { identities = []; rejected = new Set(); }
   kept = next;
   state = { connected: next?.name ?? null, notice, slots: same ? state.slots : null, runtimes: same ? state.runtimes : null, busy: state.busy };
   for (const listener of listeners) listener();
@@ -67,9 +72,12 @@ function setSlots(slots: SlotContents | null, runtimes: SlotRuntimes | null) {
 }
 function setListing(listing: SlotListing) {
   if (!kept) return;
-  // A slot found not to hold a VEX PLC program stays marked while it holds the same file.
-  const runtimes = listing.runtimes.map((runtime, index) =>
-    state.runtimes?.[index] === 'other' && identities[index] && identities[index] === listing.identities[index] ? 'other' : runtime);
+  // A slot whose package was found not to be a VEX PLC program stays marked while it holds the same file.
+  // Any other listing is taken as read, so a settings file that could not be read once is not remembered.
+  const runtimes = listing.runtimes.map((runtime, index) => {
+    const identity = listing.identities[index];
+    return identity && rejected.has(identity) ? 'other' : runtime;
+  });
   identities = listing.identities;
   setSlots(listing.slots, runtimes);
 }
@@ -394,17 +402,19 @@ export async function upgradeSlotV5(
     const name = text && iniProgramName(text);
     if (text === null || !name) throw new Error(`Could not read the program's name in slot ${slot + 1}, so it was not changed.`);
     // Only a program whose settings mark it as a VEX PLC program is read, and its package must agree.
-    const notOurs = () => {
-      // Remember it, so the slot no longer offers an upgrade.
-      setSlot(slot, listedName ?? name, identities[slot] ?? null, 'other');
+    const notOurs = (remember: boolean) => {
+      // A package that is not one is remembered, so listing again does not offer the upgrade.
+      const identity = identities[slot] ?? null;
+      if (remember && identity) rejected.add(identity);
+      setSlot(slot, listedName ?? name, identity, 'other');
       return new Error(`Slot ${slot + 1} does not hold a VEX PLC program, so it was not changed.`);
     };
-    if (iniRuntime(text) === 'other') throw notOurs();
+    if (iniRuntime(text) === 'other') throw notOurs(false);
     let payload: SlotPayload;
     try {
       payload = await readSlotPayload(connection, route, slot, progress);
     } catch (error) {
-      if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) throw notOurs();
+      if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) throw notOurs(true);
       throw error;
     }
     await writeSlot(connection, route, slot, name, payload.program, progress, payload.project ?? undefined, iniDescription(text));

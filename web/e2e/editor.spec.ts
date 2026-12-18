@@ -739,6 +739,10 @@ test('uploads the description and marks the program type on the Brain', async ({
   // The description sits under the program name, and the example comes with its own.
   const description = page.getByLabel('Program Description', { exact: true });
   await expect(description).toHaveValue('Start runs the motor until Stop.');
+  // Only the project file's limit applies, and the field says so instead of keeping text it could not save.
+  await description.fill('x'.repeat(2049));
+  await description.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Use a description of at most 2048 bytes.');
   // Double quotes cannot go in the settings file, so they are written as single ones.
   await description.fill('Starts the "conveyor"');
   await description.press('Enter');

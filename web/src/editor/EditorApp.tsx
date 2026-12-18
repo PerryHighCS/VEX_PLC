@@ -302,7 +302,14 @@ export default function EditorApp() {
                 return problem || null;
               }} />
               <CommitField label="Program Description" hideLabel placeholder="Program Description" value={project.description ?? ''}
-                onCommit={entered => { change(current => setDescription(current, entered)); return null; }} />
+                onCommit={entered => {
+                  // The project file's limit, so the field never keeps text the project refused.
+                  if (new TextEncoder().encode(entered).length > projectLimits.commentBytes) {
+                    return `Use a description of at most ${projectLimits.commentBytes} bytes.`;
+                  }
+                  change(current => setDescription(current, entered));
+                  return null;
+                }} />
             </div>
             <StatusBar status={status} problems={ladderProblems} />
           </div>
