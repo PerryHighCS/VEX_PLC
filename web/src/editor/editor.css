@@ -1,5 +1,7 @@
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.editor { padding-top: 24px; --wire: #35584a; --line: 2.5px; --row: 24px; --sel: #c17625; }
+/* --line is a whole number of pixels: boxes are drawn to whole pixels and SVG strokes are not, so only then do
+   the wires and the symbols' strokes come out the same weight. */
+.editor { padding-top: 24px; --wire: #35584a; --line: 3px; --row: 24px; --sel: #c17625; }
 .editor header { margin-bottom: 20px; }
 .editor .brand { flex-wrap: wrap; }
 .editor h1 { font-size: 1.5rem; margin: 0; letter-spacing: -.01em; flex: 1; }
@@ -126,7 +128,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .rung-comment { margin: 0; padding: 10px 14px 0; font-size: .9rem; color: #456455; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rung-line { overflow-x: auto; padding-block: 18px; }
 .rung-line > .series { width: max-content; min-width: 100%; }
-/* Every cell puts its wire at the same height (--row + 16px), so pieces join by aligning their tops. */
+/* Every cell puts its wire at the same height (--row + 15px down, var(--line) thick), so pieces join by aligning their tops. */
 .series { display: flex; align-items: flex-start; flex: 1; }
 .wire { flex: 0 0 14px; margin-top: calc(var(--row) + 15px); height: var(--line); background: var(--wire); }
 .wire.grow { flex: 1 0 24px; }
@@ -161,10 +163,11 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .branch-path::before { left: 0; }
 .branch-path::after { right: 0; }
 .branch-path:first-of-type::before, .branch-path:first-of-type::after { top: calc(var(--row) + 15px); }
-.branch-path:last-of-type::before, .branch-path:last-of-type::after { bottom: auto; height: calc(var(--row) + 27px); }
+/* Down to the bottom of the last path's wire, which sits below the 10px gap between paths. */
+.branch-path:last-of-type::before, .branch-path:last-of-type::after { bottom: auto; height: calc(var(--row) + 25px + var(--line)); }
 .editor .empty-path { margin-top: calc(var(--row) + 1px); height: 30px; padding: 0 10px; border: 1px dashed #87998e; background: white; color: #536258; font-size: .8rem; font-weight: 400; white-space: nowrap; }
 .editor .empty-path[aria-pressed="true"] { border: 2px solid var(--sel); color: #7c4612; }
-.branch-handle { position: absolute; z-index: 2; top: calc(var(--row) + 9px); width: 14px; height: 14px; border-radius: 50%; background: var(--sel); border: 2px solid white; cursor: ew-resize; touch-action: none; }
+.branch-handle { position: absolute; z-index: 2; top: calc(var(--row) + 15px + var(--line) / 2 - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--sel); border: 2px solid white; cursor: ew-resize; touch-action: none; }
 /* Where a dragged branch end can land is laid out here, unseen, then removed. */
 .ladder-measure { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .branch-handle.left { left: -6px; }
