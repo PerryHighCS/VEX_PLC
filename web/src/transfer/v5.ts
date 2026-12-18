@@ -195,13 +195,15 @@ export async function connectV5(serial: Serial, progress: (message: string) => v
 export async function eraseSlotV5(serial: Serial, slot: ZerobaseSlotNumber, progress: (message: string) => void): Promise<boolean> {
   const erased = await withV5(serial, progress, async (connection, route) => {
     progress(`Deleting slot ${slot + 1} ${route}…`);
-    const files = await listUserFiles(connection);
-    // The settings first: if either delete fails, the program is still listed and deleting again finishes the job,
-    // skipping whichever file is already gone.
+    // The settings first: if a delete fails, the program is still listed and deleting again finishes the job.
+    // A Brain erases a slot's .bin along with its .ini, and refuses to erase a file that is gone, so each file
+    // is checked before its erase, and a refused erase counts only if the file is still there.
     for (const [file, what] of [[`slot_${slot + 1}.ini`, 'settings file'], [`slot_${slot + 1}.bin`, 'program']]) {
-      if (!files.has(file)) continue;
+      if (!(await listUserFiles(connection)).has(file)) continue;
       const removed = await connection.removeFile(file);
-      if (removed.isErr()) throw new Error(`Could not delete slot ${slot + 1}'s ${what}: ${removed.error.message}. Try deleting it again.`);
+      if (removed.isErr() && (await listUserFiles(connection)).has(file)) {
+        throw new Error(`Could not delete slot ${slot + 1}'s ${what}: ${removed.error.message}. Try deleting it again.`);
+      }
     }
     if (state.slots) setSlots(state.slots.map((held, index) => index === slot ? null : held));
     return true;

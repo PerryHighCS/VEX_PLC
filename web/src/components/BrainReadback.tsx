@@ -29,6 +29,12 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
     setStatus(null);
     setError('');
   }, [opened]); // Only on opening, never as a transfer ends.
+  useEffect(() => {
+    // Another Brain action, such as a delete or refresh, makes the last download's result out of date.
+    if (!brain.busy || busy) return;
+    setStatus(null);
+    setError('');
+  }, [brain.busy]);
   if (!window.isSecureContext || !('serial' in navigator)) return null;
 
   async function read() {

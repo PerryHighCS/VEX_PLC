@@ -71,7 +71,14 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
           return [...u32(address), ...part];
         }
         case 0x12: return [];
-        case 0x1b: delete files[nameAt(view, 2)]; return []; // Erase a file.
+        case 0x1b: { // Erase a file. As on a real Brain, erasing a slot's .ini takes its .bin with it, and erasing
+          // a file that is not there is refused (CDC2_NACK_FILE on hardware).
+          const name = nameAt(view, 2);
+          if (!(name in files)) throw new Error(`No file ${name}`);
+          delete files[name];
+          if (name.endsWith('.ini')) delete files[name.replace(/\.ini$/, '.bin')];
+          return [];
+        }
         default: throw new Error(`Unexpected packet ${request[5]}`); // Answered with a NACK.
       }
     }

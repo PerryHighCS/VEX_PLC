@@ -475,6 +475,13 @@ test('clears an upload result when the panel opens again', async ({ page }) => {
   await menu(page, 'Upload to Brain');
   await expect(result).toHaveCount(0);
   await expect(page.getByRole('radio', { name: /^Slot 3/ })).toBeChecked();
+  // Another Brain action, such as a delete, clears the result too.
+  await page.getByRole('button', { name: 'Upload to VEX' }).click();
+  await expect(result).toContainText('Upload failed.');
+  await brain(page).getByRole('button', { name: 'Delete From the Brain from slot 3' }).click();
+  await page.getByRole('dialog', { name: 'Delete the program in slot 3?' }).getByRole('button', { name: 'Delete program' }).click();
+  await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Empty');
+  await expect(result).toHaveCount(0);
 });
 
 test('moves, adds, and deletes rungs from the buttons and the drag handle', async ({ page }) => {

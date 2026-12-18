@@ -31,6 +31,12 @@ export default function ProgramDownload({ program, project, opened }: {
     setUploadStatus(null);
     setFailure(null);
   }, [opened]); // Only on opening, never as a transfer ends.
+  useEffect(() => {
+    // Another Brain action, such as a delete or refresh, makes the last upload's result out of date.
+    if (!brain.busy || busy) return;
+    setUploadStatus(null);
+    setFailure(null);
+  }, [brain.busy]);
   const name = fileName(program?.name ?? '');
   const json = program && programJson(program);
   // Results describe the exact program they were for, so any later change hides them,
