@@ -31,6 +31,7 @@ public:
 // cells_per_update tags, and a page change draws its frame in one update and its tags in later ones, so
 // the screen work after a scan stays short and bounded; the rest waits for the next scan.
 // A Test fault button, held for test_fault_hold_ms, asks the caller to stop the program as a fault would.
+// Letting go too soon shows how long to hold it, for hint_ms.
 class TagMonitor {
 public:
   static constexpr int screen_width = 480, screen_height = 240;
@@ -41,7 +42,7 @@ public:
   static constexpr Rect previous_button{368, 84, 52, 50};
   static constexpr Rect next_button{424, 84, 52, 50};
   static constexpr int columns = 3, rows = 8, cell_width = 120, cell_height = 26, grid_top = 30;
-  static constexpr std::uint64_t redraw_ms = 100, rate_ms = 1000, test_fault_hold_ms = 2000;
+  static constexpr std::uint64_t redraw_ms = 100, rate_ms = 1000, test_fault_hold_ms = 2000, hint_ms = 1500;
   static constexpr std::size_t cells_per_update = 8;
   // Characters that fit in a tag's cell.
   static constexpr std::size_t name_chars = 10;
@@ -77,7 +78,8 @@ private:
   void draw_page();
   void draw_header(std::uint64_t rate, bool has_rate);
   void draw_cell(const Cell& cell, std::int64_t value);
-  void draw_test_button(bool held);
+  enum class TestLabel { ready, holding, hint };
+  void draw_test_button(TestLabel label);
   Screen& screen_;
   std::string name_;
   std::vector<std::string> names_;
@@ -87,12 +89,12 @@ private:
   std::vector<std::int64_t> drawn_;  // not_drawn until drawn on this page, else the value shown.
   static constexpr std::int64_t not_drawn = std::numeric_limits<std::int64_t>::min();
   std::size_t page_ = 0, pages_ = 1;
-  bool shown_ = false, has_drawn_ = false, pressed_ = false, holding_ = false, faulted_ = false;
+  bool shown_ = false, has_drawn_ = false, pressed_ = false, holding_ = false, faulted_ = false, hinting_ = false;
   // page_pending_: a page was chosen and its frame not yet drawn. behind_: a redraw pass hit its limit and
   // continues from next_cell_ at the next update, before any earlier cell is revisited.
   bool page_pending_ = false, behind_ = false;
   std::size_t next_cell_ = 0;
-  std::uint64_t last_draw_ = 0, rate_start_ = 0, rate_scans_ = 0, hold_start_ = 0;
+  std::uint64_t last_draw_ = 0, rate_start_ = 0, rate_scans_ = 0, hold_start_ = 0, hint_start_ = 0;
   bool has_rate_start_ = false;
 };
 } // namespace plc_vex
