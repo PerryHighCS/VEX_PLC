@@ -431,6 +431,8 @@ test('a dragged branch end jumps to the places it can go, and lands where it sho
   await expect.poll(at).toBeCloseTo(start.x, 0);
   await page.mouse.move(stop.x + stop.width * 0.6, y, { steps: 3 });
   await expect.poll(at).toBeGreaterThan(stop.x + stop.width - 10);
+  // The rung shows the result while dragging: Stop is already inside the branch, before the release.
+  await expect(stopIn).toBeVisible();
   const wide = await at();
   // It never goes over the coil.
   await page.mouse.move(coil.x + coil.width + 40, y, { steps: 3 });
@@ -444,8 +446,10 @@ test('a dragged branch end jumps to the places it can go, and lands where it sho
   stop = (await stopCell())!;
   await page.mouse.move(now.x + 7, y); await page.mouse.down();
   await page.mouse.move(stop.x + stop.width * 0.2, y, { steps: 4 });
-  // Giving Stop back returns the branch to its first width, and the dot to where it began.
+  // Giving Stop back returns the branch to its first width, and the dot to where it began. Stop moves out of the
+  // branch while dragging, so the dot never sits on it.
   await expect.poll(at).toBeCloseTo(start.x, 0);
+  await expect(stopIn).toHaveCount(0);
   await page.mouse.up();
   await expect(stopIn).toHaveCount(0);
   await expect.poll(at).toBeCloseTo(start.x, 0);

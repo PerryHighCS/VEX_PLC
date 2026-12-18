@@ -28,13 +28,21 @@ export function rungSlotAt(ladder: HTMLElement, y: number): number {
   }).length;
 }
 
-/** How many neighbours a branch end dragged to x takes in (> 0) or gives back (< 0). */
-export function stretchBy(branch: HTMLElement, side: 'left' | 'right', x: number): number {
+/** The middles of a branch's neighbours and of its own first-path cells, taken when an end's drag begins. */
+export type StretchCells = { outside: number[]; span: number[] };
+export function stretchCells(branch: HTMLElement, side: 'left' | 'right'): StretchCells {
   const siblings = cells(branch.parentElement);
   const at = siblings.indexOf(branch);
-  const span = cells(branch.querySelector('[data-series]'));
   const right = side === 'right';
-  const outside = right ? siblings.slice(at + 1) : siblings.slice(0, at);
-  const taken = outside.filter(cell => right ? center(cell) < x : center(cell) > x).length;
-  return taken || -span.filter(cell => right ? center(cell) > x : center(cell) < x).length;
+  return { outside: (right ? siblings.slice(at + 1) : siblings.slice(0, at)).map(center),
+    span: cells(branch.querySelector('[data-series]')).map(center) };
+}
+/**
+ * How many neighbours a branch end dragged to x takes in (> 0) or gives back (< 0), by where the cells were when
+ * the drag began: the drawing shows the result while dragging, and must not move what the pointer is over.
+ */
+export function stretchBy({ outside, span }: StretchCells, side: 'left' | 'right', x: number): number {
+  const right = side === 'right';
+  const taken = outside.filter(middle => right ? middle < x : middle > x).length;
+  return taken || -span.filter(middle => right ? middle > x : middle < x).length;
 }

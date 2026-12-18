@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { isCoilType, projectLimits, type Element, type Leaf, type LeafType, type Project } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
-import { dropSlotAt, rungSlotAt, stretchBy } from './drag';
+import { dropSlotAt, rungSlotAt, stretchBy, stretchCells, type StretchCells } from './drag';
 import { canResize, dropRung, remove, resize, shiftRung, type Edit, type Selection, type Side } from './edit';
 
 export const leafNames: Record<LeafType, string> = {
@@ -35,13 +35,15 @@ const hasCoil = (element: Element): boolean =>
   isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : isCoilType(element.type);
 
 type Drag = ({ kind: 'element'; from: LadderSel; x: number; y: number; moved: boolean } |
-  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean; reach?: Reach } |
+  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean; cells?: StretchCells; reach?: Reach } |
   { kind: 'rung'; from: number; x: number; y: number; moved: boolean }) & { pointer?: number; last?: { x: number; y: number } };
 
 /** Where a dragged branch end can go: `min` to `max` stretches found so far, built one step at a time. */
 type Reach = {
   min: number;
   max: number;
+  /** The project and selection a stretch already found leaves. */
+  edit: (by: number) => Edit;
   /** One more step (1 widens, -1 narrows) beyond those found; null when the end can go no further. */
   extend: (step: 1 | -1) => number | null;
   /** Where the end lands for a stretch already found, measured once. */
@@ -94,10 +96,12 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   const [drop, setDrop] = useState<DropSlot | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [rungDrop, setRungDrop] = useState<number | null>(null);
-  const [pull, setPull] = useState<{ side: Side; dx: number } | null>(null);
-  const selected = sel ? keyOf(sel) : '';
-  const branchTrail = sel && branchOf(project.rungs, sel);
-  const activeBranch = sel && branchTrail ? keyOf({ rung: sel.rung, trail: branchTrail }) : '';
+  // While a branch end is dragged, the drawing shows the rung as the drop will leave it.
+  const [pull, setPull] = useState<{ side: Side; preview: Edit } | null>(null);
+  const shown = pull?.preview ?? { project, sel };
+  const selected = shown.sel ? keyOf(shown.sel) : '';
+  const branchTrail = shown.sel && branchOf(shown.project.rungs, shown.sel);
+  const activeBranch = shown.sel && branchTrail ? keyOf({ rung: shown.sel.rung, trail: branchTrail }) : '';
 
   // One tab stop for the drawing; arrow keys move within it.
   useEffect(() => {
@@ -163,29 +167,32 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     const pointer = event.pointerId;
     drag.current = { ...next, pointer };
     event.currentTarget.setPointerCapture(pointer);
-    // A drag always ends, even when its own element misses the release: it drops where it last showed.
-    // Only its own pointer ends it; losing the window's focus cancels it.
-    const missed = (event: globalThis.PointerEvent) => {
-      if (event.pointerId === pointer && (event.type === 'pointerup' || event.buttons === 0)) finish(false, drag.current?.last);
+    // The window follows the drag, so it goes on when the drawing redraws the element it began on, and ends even
+    // when the release is missed: a move with no button down drops it where it last showed. Only its own pointer
+    // moves or ends it; losing the window's focus cancels it.
+    const moved = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== pointer) return;
+      if (event.buttons === 0) finish(false, drag.current?.last);
+      else onPointerMove(event);
     };
+    const released = (event: globalThis.PointerEvent) => { if (event.pointerId === pointer) finish(false, { x: event.clientX, y: event.clientY }); };
     const cancelled = (event: globalThis.PointerEvent) => { if (event.pointerId === pointer) finish(true); };
     const cancel = () => finish(true);
-    window.addEventListener('pointerup', missed);
-    window.addEventListener('pointermove', missed);
+    window.addEventListener('pointermove', moved);
+    window.addEventListener('pointerup', released);
     window.addEventListener('pointercancel', cancelled);
     window.addEventListener('blur', cancel);
     unwatch.current = () => {
-      window.removeEventListener('pointerup', missed);
-      window.removeEventListener('pointermove', missed);
+      window.removeEventListener('pointermove', moved);
+      window.removeEventListener('pointerup', released);
       window.removeEventListener('pointercancel', cancelled);
       window.removeEventListener('blur', cancel);
       unwatch.current = null;
     };
   }
-  function onPointerMove(event: PointerEvent<HTMLElement>) {
+  function onPointerMove(event: globalThis.PointerEvent) {
     const active = drag.current;
-    // A move with no button down is a missed release: the window's listener drops it where it last showed.
-    if (!active || event.pointerId !== active.pointer || event.buttons === 0) return;
+    if (!active) return;
     const distance = active.kind === 'branch' ? Math.abs(event.clientX - active.x) : Math.hypot(event.clientX - active.x, event.clientY - active.y);
     if (!active.moved && distance < 6) return;
     active.moved = true;
@@ -193,21 +200,32 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     if (active.kind === 'element') setDrop(dropSlotAt(event.clientX, event.clientY));
     else if (active.kind === 'rung') setRungDrop(rungSlotAt(root.current!, event.clientY));
     else {
-      // The end jumps to the nearest place it can go, so the drop shows where the branch will end.
+      if (!active.cells) {
+        // The drawing is about to change under the pointer: let go of focus inside the rung, or the browser scrolls
+        // it to follow a focused element that moves to another path.
+        const line = lineOf(active.branch.rung);
+        if (line?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      }
+      // The rung shows the nearest result the end can reach, so the dot sits where the branch will end.
       const stretch = stretchTo(active, event.clientX);
-      if (stretch) setPull({ side: active.side, dx: stretch.dx });
+      if (stretch) setPull({ side: active.side, preview: active.reach!.edit(stretch.by) });
     }
   }
-  /** The allowed stretch for a branch end dragged to x, and how far its handle moves to show it. */
+  const lineOf = (rung: number) => root.current?.querySelectorAll(':scope > .rung')[rung]?.querySelector('.rung-line');
+  /** The allowed stretch for a branch end dragged to x. */
   function stretchTo(active: Extract<Drag, { kind: 'branch' }>, x: number) {
-    const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(active.branch)}"]`);
-    const line = root.current?.querySelectorAll(':scope > .rung')[active.branch.rung]?.querySelector('.rung-line');
-    if (!element || !line) return null;
+    const line = lineOf(active.branch.rung);
+    if (!active.cells) {
+      const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(active.branch)}"]`);
+      if (!element) return null;
+      active.cells = stretchCells(element, active.side);
+    }
+    if (!line) return null;
     const reach = active.reach ??= reachOf(active.branch, active.side);
     const at = x - line.getBoundingClientRect().left;
-    // The cells the pointer has passed, in the rung as drawn now, decide the stretch. A merged nested branch can
-    // free more steps than the drawing shows, so the stretch goes on while each further step ends nearer the pointer.
-    const estimate = stretchBy(element, active.side, x);
+    // The cells the pointer has passed, where they were when the drag began, decide the stretch. A merged nested
+    // branch can free more steps than were drawn, so the stretch goes on while each further step ends nearer the pointer.
+    const estimate = stretchBy(active.cells, active.side, x);
     const step = estimate < 0 ? -1 : 1;
     while (step * (step > 0 ? reach.max : reach.min) < step * estimate && reach.extend(step) !== null);
     let by = Math.max(reach.min, Math.min(reach.max, estimate));
@@ -219,10 +237,9 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
         by += step;
       }
     }
-    const dx = reach.end(by)! - reach.end(0)!;
     // Measured: clear the copy, so nothing of it stays while the pointer moves.
     reach.idle();
-    return { by, dx };
+    return { by };
   }
   /**
    * The results a branch end can reach, each made by one more resize step from the last, and where each puts the
@@ -232,7 +249,8 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
    */
   function reachOf(branch: LadderSel, side: Side): Reach {
     const ladder = root.current!;
-    const live = ladder.querySelectorAll(':scope > .rung')[branch.rung]?.querySelector('.rung-line');
+    // Scrolled as the rung was when the drag began; the preview may clamp it after.
+    const scroll = lineOf(branch.rung)?.scrollLeft ?? 0;
     const host = document.createElement('div');
     host.className = 'ladder-measure';
     host.setAttribute('aria-hidden', 'true');
@@ -245,6 +263,7 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     let drawn = false;
     const reach: Reach = {
       min: 0, max: 0,
+      edit: by => edits.get(by)!,
       extend(step) {
         const last = step > 0 ? reach.max : reach.min;
         const from = edits.get(last)!;
@@ -268,7 +287,7 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
         const cell = host.querySelector(`[data-cell="${keyOf({ rung: 0, trail })}"]`);
         if (!line || !cell) return undefined;
         // Scrolled as the rung is now; a narrower result clamps it, as the rung will after the drop.
-        line.scrollLeft = live?.scrollLeft ?? 0;
+        line.scrollLeft = scroll;
         const box = cell.getBoundingClientRect();
         ends.set(by, (side === 'right' ? box.right : box.left) - line.getBoundingClientRect().left);
         return ends.get(by);
@@ -310,20 +329,8 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     }
     const by = stretchTo(active, event.clientX)?.by;
     active.reach?.close();
-    if (!by) return;
-    // A focused element the resize moves to another path is drawn anew, and the browser scrolls the rung to follow
-    // it, away from where the dot showed. The pointer made this edit, so let go of the focus first.
-    const line = root.current?.querySelectorAll(':scope > .rung')[active.branch.rung]?.querySelector('.rung-line');
-    if (line?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-    onResize(active.branch, active.side, by);
+    if (by) onResize(active.branch, active.side, by);
   }
-  const ours = (event: PointerEvent<HTMLElement>) => !!drag.current && event.pointerId === drag.current.pointer;
-  const dragging = {
-    onPointerMove,
-    onPointerUp: (event: PointerEvent<HTMLElement>) => { if (ours(event)) finish(false, { x: event.clientX, y: event.clientY }); },
-    onPointerCancel: (event: PointerEvent<HTMLElement>) => { if (ours(event)) finish(true); },
-    onLostPointerCapture: (event: PointerEvent<HTMLElement>) => { if (ours(event)) finish(false, drag.current!.last); },
-  };
 
   function drawLeaf(leaf: Leaf, at: LadderSel) {
     const key = keyOf(at);
@@ -335,7 +342,7 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
       aria-pressed={key === selected} title={[leaf.tag, comment, ...(trouble ?? []), ...(caution ?? []).map(text => `Warning: ${text}`)].filter(Boolean).join('\n')}
       aria-label={`${leafNames[leaf.type]}, ${leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
       onClick={event => { event.stopPropagation(); choose(at); }} onDoubleClick={onEdit}
-      onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })} {...dragging}>
+      onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })}>
       <span className="leaf-tag">{leaf.tag || '?'}</span>
       <LeafSymbol type={leaf.type} />
     </button>
@@ -344,9 +351,8 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   function drawBranch(paths: Element[][], at: LadderSel) {
     const key = keyOf(at);
     const handle = (side: Side) => <span className={`branch-handle ${side}${pull?.side === side ? ' is-pulled' : ''}`} aria-hidden="true" title="Drag to resize the branch"
-      style={pull?.side === side ? { transform: `translateX(${pull.dx}px)` } : undefined}
       onClick={event => event.stopPropagation()}
-      onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'branch', branch: at, side, x: event.clientX, moved: false }); }} {...dragging} />;
+      onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'branch', branch: at, side, x: event.clientX, moved: false }); }} />;
     return <div className={`branch${key === selected ? ' is-selected' : ''}`} data-cell={key}>
       {key === activeBranch && <>{handle('left')}{handle('right')}</>}
       {paths.map((path, index) => {
@@ -386,7 +392,7 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   }
 
   return <><ol className="ladder" ref={root} onKeyDown={onKeyDown} aria-label="Ladder rungs">
-    {project.rungs.map((rung, index) => {
+    {shown.project.rungs.map((rung, index) => {
       const at = { rung: index, trail: [] };
       const trouble = problems.get(rung.id);
       const last = project.rungs.length - 1;
@@ -394,9 +400,9 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
       // A tool that disables or removes itself hands focus to the rung it acted on.
       const act = (change: (project: Project) => Edit, leaves = false) => { refocus.current = leaves; onChange(change); };
       const grip = <span className="rung-handle" aria-hidden="true" title="Drag to move this rung"
-        onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'rung', from: index, x: event.clientX, y: event.clientY, moved: false }); }} {...dragging}>
+        onPointerDown={event => { event.preventDefault(); begin(event, { kind: 'rung', from: index, x: event.clientX, y: event.clientY, moved: false }); }}>
         <svg viewBox="0 0 18 8" width="18" height="8"><path d="M3 2h.01M9 2h.01M15 2h.01M3 6h.01M9 6h.01M15 6h.01" /></svg></span>;
-      return <li key={rung.id} className={`rung${sel?.rung === index ? ' is-current' : ''}${rungDrop === index ? ' drop-above' : ''}${index === last && rungDrop === last + 1 ? ' drop-below' : ''}`}>
+      return <li key={rung.id} className={`rung${shown.sel?.rung === index ? ' is-current' : ''}${rungDrop === index ? ' drop-above' : ''}${index === last && rungDrop === last + 1 ? ' drop-below' : ''}`}>
         <div className={`rung-bar${keyOf(at) === selected ? ' is-selected' : ''}${trouble ? ' has-problem' : ''}`} role="group" aria-label={`Rung ${index + 1} actions`}
           onClick={event => { if (!(event.target as HTMLElement).closest('button')) choose(at); }}>
           {grip}
