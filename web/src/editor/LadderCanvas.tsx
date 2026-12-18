@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { isCoilType, type Element, type Leaf, type LeafType, type Project } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
-import { dropSlotAt, rungSlotAt, stretchBy, stretchEdge } from './drag';
-import { dropRung, remove, resizeRange, shiftRung, type Edit, type Selection, type Side } from './edit';
+import { dropSlotAt, rungSlotAt, stretchBy } from './drag';
+import { dropRung, remove, resize, resizeRange, shiftRung, type Edit, type Selection, type Side } from './edit';
 
 export const leafNames: Record<LeafType, string> = {
   no: 'Normally open contact', nc: 'Normally closed contact', rising: 'Rising edge contact', falling: 'Falling edge contact',
@@ -33,7 +35,7 @@ const hasCoil = (element: Element): boolean =>
   isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : isCoilType(element.type);
 
 type Drag = ({ kind: 'element'; from: LadderSel; x: number; y: number; moved: boolean } |
-  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean } |
+  { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean; ends?: Map<number, number> } |
   { kind: 'rung'; from: number; x: number; y: number; moved: boolean }) & { pointer?: number; last?: { x: number; y: number } };
 
 export const icons = {
@@ -176,17 +178,55 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     else if (active.kind === 'rung') setRungDrop(rungSlotAt(root.current!, event.clientY));
     else {
       // The end jumps to the nearest place it can go, so the drop shows where the branch will end.
-      const stretch = stretchTo(active.branch, active.side, event.clientX);
+      const stretch = stretchTo(active, event.clientX);
       if (stretch) setPull({ side: active.side, dx: stretch.dx });
     }
   }
   /** The allowed stretch for a branch end dragged to x, and how far its handle moves to show it. */
-  function stretchTo(branch: LadderSel, side: Side, x: number) {
-    const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(branch)}"]`);
+  function stretchTo(active: Extract<Drag, { kind: 'branch' }>, x: number) {
+    const element = root.current?.querySelector<HTMLElement>(`[data-cell="${keyOf(active.branch)}"]`);
     if (!element) return null;
+    active.ends ??= measureEnds(active.branch, active.side);
+    const reach = [...active.ends.keys()];
+    const by = Math.max(Math.min(0, ...reach), Math.min(Math.max(0, ...reach), stretchBy(element, active.side, x)));
+    return { by, dx: (active.ends.get(by) ?? 0) - (active.ends.get(0) ?? 0) };
+  }
+  /**
+   * Where the branch end lands for each stretch it can make, from the rung's start. Each result is laid out
+   * off screen by this same drawing, so wires, coils at the rail, merged branches, and placeholders all count.
+   */
+  function measureEnds(branch: LadderSel, side: Side): Map<number, number> {
+    const ends = new Map<number, number>();
+    const ladder = root.current;
+    if (!ladder?.parentElement) return ends;
     const { min, max } = resizeRange(project, branch, side);
-    const by = Math.max(min, Math.min(max, stretchBy(element, side, x)));
-    return { by, dx: by && stretchEdge(element, side, by) - stretchEdge(element, side, 0) };
+    const host = document.createElement('div');
+    host.className = 'ladder-measure';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.width = `${ladder.offsetWidth}px`;
+    ladder.parentElement.append(host);
+    const measuring = createRoot(host);
+    const none = new Map<number, string[]>();
+    const ignore = () => {};
+    try {
+      for (let by = min; by <= max; ++by) {
+        const edit = by ? resize(project, branch, side, by) : { project, sel: branch };
+        const trail = edit.sel && branchOf(edit.project.rungs, edit.sel);
+        if (!trail) continue;
+        const alone = { ...edit.project, rungs: [edit.project.rungs[branch.rung]] };
+        flushSync(() => measuring.render(<LadderCanvas project={alone} sel={null} problems={none} warnings={none}
+          onSelect={ignore} onMove={ignore} onResize={ignore} onEdit={ignore} onChange={ignore} />));
+        const cell = host.querySelector(`[data-cell="${keyOf({ rung: 0, trail })}"]`);
+        const line = host.querySelector('.rung-line > .series');
+        if (!cell || !line) continue;
+        const box = cell.getBoundingClientRect();
+        ends.set(by, (side === 'right' ? box.right : box.left) - line.getBoundingClientRect().left);
+      }
+    } finally {
+      measuring.unmount();
+      host.remove();
+    }
+    return ends;
   }
   /** End the drag: dropped at `at`, or cancelled. */
   function finish(cancelled: boolean, at?: { x: number; y: number }) {
@@ -211,7 +251,7 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
       onChange(current => dropRung(current, active.from, slot));
       return;
     }
-    const by = stretchTo(active.branch, active.side, event.clientX)?.by;
+    const by = stretchTo(active, event.clientX)?.by;
     if (by) onResize(active.branch, active.side, by);
   }
   const ours = (event: PointerEvent<HTMLElement>) => !!drag.current && event.pointerId === drag.current.pointer;

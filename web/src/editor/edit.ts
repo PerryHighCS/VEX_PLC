@@ -3,7 +3,7 @@ import { flattenBranches } from '../project/branches';
 import { createAssignments, settingSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, settingTags, validName } from '../project/file';
-import { isCoilType, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+import { isCoilType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
   type Rung } from '../project/types';
 import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
   resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
@@ -131,17 +131,17 @@ export function canResize(project: Project, sel: Selection, side: Side, by: 1 | 
 }
 /** How far one end of the selected branch can move: `min` gives back that many elements, `max` takes in that many. */
 export function resizeRange(project: Project, sel: Selection, side: Side): { min: number; max: number } {
-  const trail = sel && branchOf(project.rungs, sel);
-  if (!sel || !trail) return { min: 0, max: 0 };
-  const branch = elementAt(project.rungs, { rung: sel.rung, trail }) as Branch;
-  const outer = seriesAt(project.rungs, sel.rung, trail.slice(0, -1))!;
-  const index = trail[trail.length - 1];
-  if (side === 'right' && hasCoil(branch)) return { min: 0, max: 0 };
-  let max = 0;
-  if (side === 'left') max = index;
-  else while (index + 1 + max < outer.length && !hasCoil(outer[index + 1 + max])) ++max;
-  // A first path left empty (by deleting its elements) cannot give any back.
-  return { min: Math.min(0, 1 - branch.paths[0].length), max };
+  // Counted in the same steps resize takes, so merging a nested branch that is left alone counts too.
+  const steps = (step: 1 | -1) => {
+    let edit: Edit = { project, sel };
+    let count = 0;
+    while (count < projectLimits.elements && canResize(edit.project, edit.sel, side, step)) {
+      edit = resize(edit.project, edit.sel!, side, step);
+      ++count;
+    }
+    return count;
+  };
+  return { min: 0 - steps(-1) || 0, max: steps(1) };
 }
 export function resize(project: Project, sel: LadderSel, side: Side, by: number): Edit {
   let edit: Edit = { project, sel };

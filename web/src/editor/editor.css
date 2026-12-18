@@ -164,6 +164,8 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .branch-handle { position: absolute; z-index: 2; top: calc(var(--row) + 9px); width: 14px; height: 14px; border-radius: 50%; background: var(--sel); border: 2px solid white; cursor: ew-resize; touch-action: none; }
 /* The dot slides between the places it can reach while dragged, and lands without sliding when dropped. */
 .branch-handle.is-pulled { transition: transform 90ms ease-out; }
+/* Where a dragged branch end can land is laid out here, unseen, then removed. */
+.ladder-measure { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .branch-handle.is-pulled { transition: none; } }
 .branch-handle.left { left: -6px; }
 .branch-handle.right { right: -6px; }
