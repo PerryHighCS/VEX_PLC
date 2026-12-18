@@ -3,12 +3,9 @@
 
 namespace plc_vex {
 namespace {
-const char* role_heading(plc::Role role) {
-  switch (role) {
-  case plc::Role::input: return "Inputs";
-  case plc::Role::output: return "Outputs";
-  default: return "Internal bits";
-  }
+std::string role_heading(plc::Role role, bool continued) {
+  const char* name = role == plc::Role::input ? "Inputs" : role == plc::Role::output ? "Outputs" : "Internal bits";
+  return continued ? std::string(name) + " (cont.)" : name;
 }
 // Text sits 19 pixels below the top of its 26-pixel row, leaving room for descenders.
 constexpr int baseline = 19, inset = 6;
@@ -36,6 +33,11 @@ void TagMonitor::show(const plc::LoadedProgram& program) {
         headings_.push_back({role, page, {0, grid_top + static_cast<int>(row) * cell_height, columns * cell_width, cell_height}});
         next_row();
         any = true;
+      }
+      // A role that runs onto a new page repeats its heading there.
+      if (row == 0 && column == 0 && page > 0 && headings_.back().page < page) {
+        headings_.push_back({role, page, {0, grid_top, columns * cell_width, cell_height}, true});
+        next_row();
       }
       cells_.push_back({tag, page, {static_cast<int>(column) * cell_width, grid_top + static_cast<int>(row) * cell_height, cell_width, cell_height}});
       if (++column == columns) next_row();
@@ -81,7 +83,7 @@ void TagMonitor::draw_page() {
     screen_.text(next_button.x + 21, next_button.y + 32, ">", Ink::white, Ink::gray);
   }
   for (const auto& heading : headings_) {
-    if (heading.page == page_) screen_.text(heading.area.x + 2, heading.area.y + baseline, role_heading(heading.role), Ink::green, Ink::black);
+    if (heading.page == page_) screen_.text(heading.area.x + 2, heading.area.y + baseline, role_heading(heading.role, heading.continued), Ink::green, Ink::black);
   }
   drawn_.assign(names_.size(), -1);
   has_drawn_ = false;  // A new page fills in at the next update, without waiting out redraw_ms.

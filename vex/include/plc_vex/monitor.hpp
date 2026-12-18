@@ -41,7 +41,8 @@ public:
   static constexpr std::size_t name_chars = 10;
 
   struct Cell { std::size_t tag; std::size_t page; Rect area; };
-  struct Heading { plc::Role role; std::size_t page; Rect area; };
+  // continued: a role whose tags began on an earlier page; its heading repeats at the top of each later one.
+  struct Heading { plc::Role role; std::size_t page; Rect area; bool continued = false; };
   enum class Action { none, test_fault };
 
   explicit TagMonitor(Screen& screen) : screen_(screen) {}

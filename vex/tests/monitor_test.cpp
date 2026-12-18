@@ -96,6 +96,21 @@ int main() {
   for (int i = 0; i < 30; ++i) many.push_back({"Bit" + std::to_string(i), Role::internal});
   monitor.show(program(many));
   check(monitor.pages() == 4, "72 tags with headings take four pages");
+  // Every page starts with the heading of the role its first tag belongs to, marked continued when the role began earlier.
+  for (std::size_t page = 0; page < monitor.pages(); ++page) {
+    const TagMonitor::Heading* top = nullptr;
+    for (const auto& heading : monitor.headings()) if (heading.page == page && heading.area.y == TagMonitor::grid_top) top = &heading;
+    check(top != nullptr, "each page starts with a heading");
+    for (const auto& cell : monitor.cells()) {
+      if (cell.page != page) continue;
+      check(many[cell.tag].second == top->role, "a page's first heading names its first tags' role");
+      break;
+    }
+    std::size_t began = page;
+    for (const auto& heading : monitor.headings()) if (heading.role == top->role && !heading.continued) began = heading.page;
+    check(top->continued == (began < page), "a heading is marked continued exactly when its role began on an earlier page");
+  }
+  check(monitor.headings()[1].continued && monitor.headings()[1].role == Role::input && monitor.headings()[1].page == 1, "inputs continue on page 2");
   for (const auto& heading : monitor.headings()) {
     check(heading.area.y < TagMonitor::grid_top + (TagMonitor::rows - 1) * TagMonitor::cell_height, "a heading never ends a page");
   }
