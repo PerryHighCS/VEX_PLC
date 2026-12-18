@@ -93,6 +93,7 @@ void TagMonitor::draw_page() {
   }
   drawn_.assign(names_.size(), -1);
   has_drawn_ = false;  // A new page fills in at the next update, without waiting out redraw_ms.
+  behind_ = false; next_cell_ = 0;
 }
 
 void TagMonitor::draw_cell(const Cell& cell, bool on) {
@@ -123,11 +124,17 @@ std::size_t TagMonitor::update(const plc::Values& values, std::uint64_t now_ms, 
     draw_page();
     return 0;
   }
-  if (has_drawn_ && !behind_ && now_ms - last_draw_ < redraw_ms) return 0;
-  if (!behind_) last_draw_ = now_ms;
+  // A redraw pass walks the page's cells once, at most cells_per_update a call. It resumes where it stopped,
+  // so cells that keep changing cannot starve later ones, and a new pass starts at most every redraw_ms.
+  if (!behind_) {
+    if (has_drawn_ && now_ms - last_draw_ < redraw_ms) return 0;
+    last_draw_ = now_ms;
+    next_cell_ = 0;
+  }
   std::size_t drawn = 0;
   behind_ = false;
-  for (const auto& cell : cells_) {
+  for (; next_cell_ < cells_.size(); ++next_cell_) {
+    const Cell& cell = cells_[next_cell_];
     if (cell.page != page_) continue;
     const signed char value = values[cell.tag] ? 1 : 0;
     if (drawn_[cell.tag] == value) continue;

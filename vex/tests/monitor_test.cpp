@@ -141,6 +141,24 @@ int main() {
   check(monitor.touch(true, previous.x + 5, previous.y + 5, 20300) == TagMonitor::Action::none && monitor.page() == 3,
     "holding an arrow pages once");
 
+  // Tags that change every scan cannot starve later ones: a pass resumes where it stopped and is throttled.
+  std::vector<std::pair<std::string, Role>> nine;
+  for (int i = 0; i < 9; ++i) nine.push_back({"Busy" + std::to_string(i), Role::input});
+  monitor.show(program(nine));
+  Values busy{};
+  check(monitor.update(busy, 40000, 0) == TagMonitor::cells_per_update, "a pass draws the first eight");
+  for (int i = 0; i < 8; ++i) busy[i] = !busy[i];  // The first eight change while the pass is pending.
+  screen.clear();
+  check(monitor.update(busy, 40020, 1) == 1 && screen.find("Busy8") && !screen.find("Busy0"), "the pass finishes with the ninth, not the first eight again");
+  check(monitor.update(busy, 40040, 2) == 0, "the next pass waits out redraw_ms");
+  check(monitor.update(busy, 40100, 5) == TagMonitor::cells_per_update, "then starts again with the eight changes");
+  for (std::uint64_t now = 40120; now < 41000; now += 20) {
+    for (int i = 0; i < 8; ++i) busy[i] = !busy[i];
+    busy[8] = now == 40500;
+    check(monitor.update(busy, now, 0) <= TagMonitor::cells_per_update, "bounded while busy");
+  }
+  check(screen.find("Busy8") && screen.find("Busy8")->background == Ink::black, "the ninth keeps up with its changes");
+
   // One page has no arrows, and they do nothing.
   monitor.show(latch);
   monitor.touch(true, next.x + 5, next.y + 5, 30000);
