@@ -59,11 +59,11 @@ void TagMonitor::show(const plc::LoadedProgram& program) {
   }
   pages_ = cells_.empty() ? 1 : cells_.back().page + 1;
   page_ = 0;
-  shown_ = true; has_drawn_ = false; pressed_ = holding_ = faulted_ = false; has_rate_start_ = false;
+  shown_ = true; has_drawn_ = false; pressed_ = holding_ = faulted_ = hinting_ = false; has_rate_start_ = false;
   page_pending_ = behind_ = false;
   screen_.fill({0, 0, screen_width, screen_height}, Ink::black);
   draw_header(0, false);
-  draw_test_button(false);
+  draw_test_button(TestLabel::ready);
   draw_page();
 }
 
@@ -81,11 +81,12 @@ void TagMonitor::draw_header(std::uint64_t rate, bool has_rate) {
   }
 }
 
-void TagMonitor::draw_test_button(bool held) {
+void TagMonitor::draw_test_button(TestLabel label) {
+  const bool held = label == TestLabel::holding;
   screen_.fill(test_button, held ? Ink::white : Ink::gray);
   const Ink ink = held ? Ink::black : Ink::white, back = held ? Ink::white : Ink::gray;
   if (held) screen_.text(test_button.x + 14, test_button.y + 28, "Holding", ink, back);
-  else screen_.text(test_button.x + 4, test_button.y + 28, "Test fault", ink, back);
+  else screen_.text(test_button.x + 4, test_button.y + 28, label == TestLabel::hint ? "Hold 2 sec" : "Test fault", ink, back);
 }
 
 void TagMonitor::draw_page() {
@@ -170,16 +171,23 @@ TagMonitor::Action TagMonitor::touch(bool pressing, int x, int y, std::uint64_t 
   const bool began = pressing && !pressed_;
   pressed_ = pressing;
   if (began) {
-    if (test_button.contains(x, y)) { holding_ = true; faulted_ = false; hold_start_ = now_ms; draw_test_button(true); }
+    if (test_button.contains(x, y)) {
+      holding_ = true; faulted_ = hinting_ = false; hold_start_ = now_ms; draw_test_button(TestLabel::holding);
+    }
     else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; page_pending_ = true; }
     else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; page_pending_ = true; }
     return Action::none;
   }
-  if (!holding_) return Action::none;
-  // Lifting the finger, or sliding it off the button, cancels the hold.
+  if (!holding_) {
+    if (hinting_ && now_ms - hint_start_ >= hint_ms) { hinting_ = false; draw_test_button(TestLabel::ready); }
+    return Action::none;
+  }
+  // Lifting the finger, or sliding it off the button, cancels the hold. Lifting it too soon says how long to hold.
   if (!pressing || !test_button.contains(x, y)) {
     holding_ = false;
-    draw_test_button(false);
+    hinting_ = !pressing && !faulted_;
+    hint_start_ = now_ms;
+    draw_test_button(hinting_ ? TestLabel::hint : TestLabel::ready);
     return Action::none;
   }
   if (!faulted_ && now_ms - hold_start_ >= test_fault_hold_ms) { faulted_ = true; return Action::test_fault; }

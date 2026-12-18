@@ -82,16 +82,27 @@ int main() {
   const int tx = test.x + 5, ty = test.y + 5;
   check(monitor.touch(true, tx, ty, 3000) == TagMonitor::Action::none && screen.find("Holding"), "press shows the hold");
   check(monitor.touch(true, tx, ty, 4000) == TagMonitor::Action::none, "not yet");
-  check(monitor.touch(false, tx, ty, 4100) == TagMonitor::Action::none && screen.find("Test fault"), "an early release cancels");
-  check(monitor.touch(true, tx, ty, 5000) == TagMonitor::Action::none, "press again");
-  check(monitor.touch(true, 10, 200, 6000) == TagMonitor::Action::none, "sliding off cancels");
+  // Letting go too soon says how long to hold, inside the button, then the button returns.
+  check(monitor.touch(false, tx, ty, 4100) == TagMonitor::Action::none && screen.texts.back().text == "Hold 2 sec", "an early release cancels, with a hint");
+  check(screen.texts.back().x + 10 * static_cast<int>(screen.texts.back().text.size()) <= test.x + test.width, "the hint fits the button");
+  check(monitor.touch(false, 0, 0, 4100 + TagMonitor::hint_ms - 1) == TagMonitor::Action::none && screen.texts.back().text == "Hold 2 sec", "the hint stays a moment");
+  check(monitor.touch(false, 0, 0, 4100 + TagMonitor::hint_ms) == TagMonitor::Action::none && screen.texts.back().text == "Test fault", "then the button returns");
+  check(monitor.touch(true, tx, ty, 4500 + TagMonitor::hint_ms) == TagMonitor::Action::none && screen.texts.back().text == "Holding", "press again");
+  check(monitor.touch(true, 10, 200, 6000) == TagMonitor::Action::none && screen.texts.back().text == "Test fault", "sliding off cancels, without a hint");
   check(monitor.touch(true, tx, ty, 7500) == TagMonitor::Action::none, "sliding back does not resume a hold");
   check(monitor.touch(false, 0, 0, 7600) == TagMonitor::Action::none, "release");
   check(monitor.touch(true, tx, ty, 8000) == TagMonitor::Action::none, "press");
   check(monitor.touch(true, tx, ty, 9999) == TagMonitor::Action::none, "just short of two seconds");
   check(monitor.touch(true, tx, ty, 10000) == TagMonitor::Action::test_fault, "held for two seconds");
   check(monitor.touch(true, tx, ty, 10500) == TagMonitor::Action::none, "asks once per hold");
-  check(monitor.touch(false, tx, ty, 10600) == TagMonitor::Action::none, "release after the fault");
+  check(monitor.touch(false, tx, ty, 10600) == TagMonitor::Action::none && screen.texts.back().text == "Test fault", "release after the fault, without a hint");
+  // A hint is cut short by a new press.
+  monitor.touch(true, tx, ty, 11000); monitor.touch(false, tx, ty, 11100);
+  check(screen.texts.back().text == "Hold 2 sec", "hint after a tap");
+  check(monitor.touch(true, tx, ty, 11200) == TagMonitor::Action::none && screen.texts.back().text == "Holding", "a press during the hint holds");
+  monitor.touch(true, tx, ty, 11300 + TagMonitor::hint_ms);
+  check(screen.texts.back().text == "Holding", "the ended hint does not redraw over a hold");
+  monitor.touch(false, tx, ty, 11400 + TagMonitor::hint_ms);
 
   // Many tags page; a heading never ends a page; touching the arrows pages and redraws.
   std::vector<std::pair<std::string, Role>> many;
