@@ -1,4 +1,5 @@
 // Student-facing edits on a ladder project. Pure: no React, browser, or storage access.
+import { flattenBranches } from '../project/branches';
 import { createAssignments, settingSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, settingTags, validName } from '../project/file';
@@ -34,7 +35,7 @@ function seriesAt(rungs: readonly Rung[], rung: number, home: readonly number[])
 }
 const homeOf = (sel: LadderSel) => selKind(sel) === 'element' ? sel.trail.slice(0, -1) : sel.trail;
 
-/** Number new rungs and elements (ID 0 or absent); existing IDs never change. */
+/** Number new rungs and elements (ID 0 or absent); existing IDs never change. Nested single branches merge. */
 function commit(project: Project, edit: LadderEdit<Leaf> | LadderEdit<Element>): Edit {
   let last = 0;
   const visit = (elements: readonly Element[]) => elements.forEach(element => {
@@ -44,9 +45,13 @@ function commit(project: Project, edit: LadderEdit<Leaf> | LadderEdit<Element>):
   for (const rung of project.rungs) { last = Math.max(last, rung.id); visit(rung.elements); }
   const number = (element: Element): Element => isBranch(element) ?
     { type: 'branch', paths: element.paths.map(path => path.map(number)) } : { ...element, id: element.id || ++last };
-  const rungs = edit.rungs.map((rung): Rung =>
-    ({ id: (rung as Partial<Rung>).id || ++last, comment: rung.comment, elements: (rung.elements as Element[]).map(number) }));
-  return { project: { ...project, rungs }, sel: edit.sel };
+  let sel = edit.sel;
+  const rungs = edit.rungs.map((rung, index): Rung => {
+    const flat = flattenBranches((rung.elements as Element[]).map(number), sel && sel.rung === index ? sel.trail : null);
+    if (sel && sel.rung === index) sel = { rung: index, trail: flat.trail ?? [] };
+    return { id: (rung as Partial<Rung>).id || ++last, comment: rung.comment, elements: flat.series };
+  });
+  return { project: { ...project, rungs }, sel };
 }
 
 function insertAt(project: Project, rung: number, home: number[], index: number, leaf: Leaf): Edit {
