@@ -72,6 +72,10 @@ int main() {
 
   // Long names are cut to fit their cell.
   check(TagMonitor::fit("OutOfOrder", 10) == "OutOfOrder" && TagMonitor::fit("ConveyorBelt", 10) == "ConveyorB.", "names cut with a dot");
+  // Characters, not bytes: \u00e9 is two bytes in UTF-8 and is never split.
+  check(TagMonitor::fit("ABCDEFGH\u00e9Z", 10) == "ABCDEFGH\u00e9Z", "a ten-character name with a two-byte letter fits");
+  check(TagMonitor::fit("ABCDEFGH\u00e9ZZ", 10) == "ABCDEFGH\u00e9.", "a cut keeps the two-byte letter whole");
+  check(TagMonitor::fit("\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9", 10) == "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9.", "a cut between two-byte letters");
 
   // A short touch on Test fault does nothing; holding it for two seconds asks for the fault, once.
   const auto& test = TagMonitor::test_button;
@@ -117,11 +121,19 @@ int main() {
   for (const auto& cell : monitor.cells()) check(!cell.area.overlaps(TagMonitor::badge), "every page keeps the badge clear");
   check(screen.find("1/4") && screen.find(">"), "page number and arrows");
   Values none{};
-  check(monitor.update(none, 20000, 0) == 21, "first page: 21 inputs");
+  // Each update draws at most cells_per_update tags; the rest follow in the next updates, without waiting.
+  check(monitor.update(none, 20000, 0) == TagMonitor::cells_per_update, "a bounded first update");
+  check(monitor.update(none, 20001, 0) == TagMonitor::cells_per_update, "the next update continues at once");
+  check(monitor.update(none, 20002, 0) == 21 - 2 * TagMonitor::cells_per_update, "and finishes the page: 21 inputs");
+  check(monitor.update(none, 20003, 0) == 0, "then waits for changes");
   const auto& next = TagMonitor::next_button;
+  screen.clear();
   monitor.touch(true, next.x + 5, next.y + 5, 20010); monitor.touch(false, 0, 0, 20020);
-  check(monitor.page() == 1 && screen.find("2/4"), "next page");
-  check(monitor.update(none, 20030, 0) > 0 && screen.find("In21"), "the new page draws at once");
+  check(monitor.page() == 1 && screen.fills.empty() && screen.texts.empty(), "a touch on an arrow draws nothing itself");
+  check(monitor.update(none, 20030, 0) == 0 && screen.find("2/4") && !screen.find("In21"), "the next update draws the new page's frame");
+  std::size_t total = 0;
+  for (std::uint64_t now = 20031, drawn = 1; drawn; ++now) { drawn = monitor.update(none, now, 0); check(drawn <= TagMonitor::cells_per_update, "bounded"); total += drawn; }
+  check(total == 19 && screen.find("In21"), "then its 19 tags, a few at a time");
   const auto& previous = TagMonitor::previous_button;
   monitor.touch(true, previous.x + 5, previous.y + 5, 20100); monitor.touch(false, 0, 0, 20110);
   monitor.touch(true, previous.x + 5, previous.y + 5, 20200);

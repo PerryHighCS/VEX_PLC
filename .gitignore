@@ -11,3 +11,7 @@ vex/bin/
 vex/build/
 vex/.vscode/
 .vscode/settings.json
+
+# Crash dumps from a toolchain that crashed.
+core
+core.[0-9]*

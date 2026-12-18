@@ -133,7 +133,9 @@ static void display() {
       brain.Screen.print("Embedded program exceeds 1 MiB.");
     } else if (status.error == plc_vex::ControllerError::test) {
       brain.Screen.print("The Test fault button was held.");
-      brain.Screen.newLine(); brain.Screen.print("Every output got its fault shutdown.");
+      // The controller sends each output its shutdown; it cannot confirm a device received it.
+      brain.Screen.newLine(); brain.Screen.print("Sent the fault shutdown to every output.");
+      brain.Screen.newLine(); brain.Screen.print("Check that each device stopped.");
     } else if (status.io.tag < controller.program().tag_names.size()) {
       brain.Screen.print("Check tag %s (I/O error %d)", controller.program().tag_names[status.io.tag].c_str(), static_cast<int>(status.io.error));
     }
@@ -170,9 +172,14 @@ int main() {
       if (now < previous) epoch += (std::uint64_t{1} << 32);
       previous = now;
       controller.poll(epoch + now);
-      // Read the tags only between scans, through the controller's read-only view.
-      if (controller.running()) {
+      // Read the tags only between scans, through the controller's read-only view, and draw right after a
+      // scan, so the bounded screen work uses the time before the next one.
+      static std::uint64_t drawn_after = 0;
+      if (controller.running() && controller.scans() != drawn_after) {
+        drawn_after = controller.scans();
         monitor.update(controller.values(), epoch + now, controller.scans());
+      }
+      if (controller.running()) {
         const bool pressing = brain.Screen.pressing();
         if (monitor.touch(pressing, pressing ? brain.Screen.xPosition() : 0, pressing ? brain.Screen.yPosition() : 0, epoch + now) ==
             plc_vex::TagMonitor::Action::test_fault) {
