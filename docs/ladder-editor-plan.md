@@ -166,12 +166,12 @@ Requested 2026-12-18: while a program runs, the Brain screen shows its tags, so 
 Requested 2026-12-18: after the Brain application changes, bring programs already on a Brain up to date without finding their project files.
 
 - [x] Mark the Brain application's version in its binary (`VEXPLC_RUNTIME` in `runtime/include/plc/loader.hpp`), matched by `runtimeVersion` in `web/src/packaging/v5.ts` and checked by a unit test against the committed template. Raise both whenever a change to `runtime/` or `vex/` changes the application.
-- [x] Stamp every upload's `.ini` file with the version of the application it used, and read it while listing slots. Since 2026-12-18 the stamp is the program type, `[project] ide = "VEXPLC N.0"`, which the Brain shows as the program's type; the description is the student's own note from the project (see [the project format](project-format.md)). Uploads before then stamped `description = "VEX PLC runtime N"`, which is still read as their version, and an upgrade clears it from the description.
+- [x] Stamp every upload's `.ini` file with the version of the application it used, and read it while listing slots. Since 2026-12-18 the stamp is the program type, `[project] ide = "VEXPLC N"`, which the Brain shows as the program's type; the description is the student's own note from the project (see [the project format](project-format.md)). Uploads before then stamped `description = "VEX PLC runtime N"`, which is still read as their version, and an upgrade clears it from the description.
 - [x] Only a program whose `.ini` file carries either stamp is treated as a VEX PLC program. A program without one, such as one from VEXcode, or whose `.ini` file cannot be read, offers no upgrade. Programs uploaded before any stamp no longer offer one either: download them and upload them again.
 - [x] In the slot list, a dashed up arrow on a VEX PLC program with an older stamp reads the program, packages the same program and diagram with the current application, and writes it back to the same slot under the same name. Like delete, it first checks the slot still holds the listed program. A slot that turns out not to hold a VEX PLC program is left unchanged and stops offering the upgrade.
 - [ ] Check on hardware: upgrade a program uploaded before this change, then confirm it runs, keeps its name, and opens the same diagram; a fresh upload shows no arrow.
-- [x] Check on hardware (2026-12-18): a fresh upload shows its program type as `VEX PLC 3`.
-- [ ] Check on hardware: the type shows as `VEXPLC 3.0`, the description typed under the program name shows on the Brain, and a VEXcode program in another slot shows no arrow.
+- [x] Check on hardware (2026-12-18): the Brain shows the program type (checked as `VEXPLC 3.0`, then shortened to `VEXPLC 3`) and the description. It shows only about the first 47 characters of the description, wrapped onto two lines, though the `.ini` file holds 256.
+- [ ] Check on hardware: a VEXcode program in another slot shows no arrow.
 
 ### 3. Integer tags, timers, and counters
 

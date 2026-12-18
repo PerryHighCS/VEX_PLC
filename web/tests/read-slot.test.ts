@@ -72,10 +72,10 @@ test('marks VEX PLC programs and their Brain application version in the .ini fil
   const ini = config.createIni();
   expect(iniRuntime(ini)).toBe(runtimeVersion);
   expect(iniDescription(ini)).toBe("Starts the 'conveyor' with a button");
-  // The program type fits the .ini file's 16 characters, through version 9999999.
-  expect(programType(9_999_999).length).toBeLessThanOrEqual(16);
-  expect(config.createIni()).toContain(`"VEXPLC ${runtimeVersion}.0"`);
-  expect(iniRuntime('[project]\nide = "VEXPLC 3"\n')).toBe('other');
+  // The program type fits the .ini file's 16 characters, through version 999999999.
+  expect(programType(999_999_999).length).toBeLessThanOrEqual(16);
+  expect(config.createIni()).toContain(`"VEXPLC ${runtimeVersion}"`);
+  expect(iniRuntime('[project]\nide = "VEXPLC 3.0"\n')).toBe('other');
   config.project.ide = programType(null);
   expect(iniRuntime(config.createIni())).toBe('unknown');
   expect(iniText('x'.repeat(300))).toHaveLength(256);

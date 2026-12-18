@@ -6,7 +6,6 @@ import { validateAssignments } from '../hardware/assignments';
 import { fileName, save } from '../packaging/save';
 import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary, disconnectBrain } from '../transfer/v5';
-import { descriptionLength } from '../transfer/read-slot';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
 import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
@@ -302,12 +301,8 @@ export default function EditorApp() {
                 if (!problem) change(current => ({ ...current, name }));
                 return problem || null;
               }} />
-              <CommitField label="Description" hideLabel placeholder="Description" value={project.description ?? ''}
-                onCommit={entered => {
-                  if (Array.from(entered).length > descriptionLength) return `Use a description of at most ${descriptionLength} characters.`;
-                  change(current => setDescription(current, entered));
-                  return null;
-                }} />
+              <CommitField label="Program Description" hideLabel placeholder="Program Description" value={project.description ?? ''}
+                onCommit={entered => { change(current => setDescription(current, entered)); return null; }} />
             </div>
             <StatusBar status={status} problems={ladderProblems} />
           </div>

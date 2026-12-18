@@ -140,7 +140,7 @@ export const iniProgramName = (text: string) => iniValue(text, 'program', 'name'
  * The program type an upload writes into the .ini file's [project] ide, which the Brain shows: it marks the
  * program as a VEX PLC program and records the Brain application's version. 16 characters at most.
  */
-export const programType = (version: number | null) => version === null ? 'VEXPLC' : `VEXPLC ${version}.0`;
+export const programType = (version: number | null) => version === null ? 'VEXPLC' : `VEXPLC ${version}`;
 /** How uploads before the program type marked the version: in the description, which is now the student's. */
 const oldStamp = /^VEX PLC runtime (\d+)$/;
 /**
@@ -148,7 +148,7 @@ const oldStamp = /^VEX PLC runtime (\d+)$/;
  * without a version; 'other' for any program without the mark, such as one from VEXcode.
  */
 export function iniRuntime(text: string): number | 'unknown' | 'other' {
-  const type = /^VEXPLC(?: (\d+)\.0)?$/.exec(iniValue(text, 'project', 'ide') ?? '');
+  const type = /^VEXPLC(?: (\d+))?$/.exec(iniValue(text, 'project', 'ide') ?? '');
   if (type) return type[1] === undefined ? 'unknown' : Number(type[1]);
   const stamp = oldStamp.exec(iniValue(text, 'program', 'description') ?? '');
   return stamp ? Number(stamp[1]) : 'other';
