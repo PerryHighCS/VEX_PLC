@@ -68,6 +68,15 @@ async function mapLatch(page: Page) {
   await setUp(page, 'Motor', 'H', 'led');
 }
 const brain = (page: Page) => page.getByRole('dialog', { name: 'Upload to Brain' });
+/** A program stored in slot 3 of the fake Brain. */
+const stored = JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
+  rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} });
+const prompts = (page: Page) => page.evaluate(() => (window as unknown as { portPrompts: number }).portPrompts);
+/** Connect from the Brain panel, as every transfer needs. */
+async function connect(panel: Locator) {
+  await panel.getByRole('button', { name: 'Connect' }).click();
+  await expect(panel.locator('.brain-connection [role="status"]')).toHaveText('Connected: V5 Brain via USB');
+}
 async function downloadBinary(page: Page) {
   const path = await downloaded(page, 'Export VEX binary');
   return extractV5Payload(readFileSync(path));
@@ -440,29 +449,39 @@ test('shows setup conflicts on the tags and needs no port for unused ones', asyn
   await page.screenshot({ path: test.info().outputPath('tags.png'), fullPage: true });
 });
 
-test('clears an upload result when the program changes', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true,
-    value: { async requestPort() { throw new Error('Cable unplugged.'); } } }));
+test('clears an upload result when the panel opens again', async ({ page }) => {
+  const release = await fakeBrain(page, stored);
   await page.goto('./');
+  await release();
   await menu(page, 'Load example', 'Motor latch');
   await mapLatch(page);
   await menu(page, 'Upload to Brain');
-  await page.getByLabel('Brain slot (replaces its program)').selectOption({ label: 'Slot 3' });
-  await expect(brain(page).locator('.program-download button')).toHaveText(['Upload to VEX']);
+  // Everything waits for a connection.
+  await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toBeDisabled();
+  await expect(brain(page).getByRole('button', { name: 'Upload to VEX' })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('upload-unconnected.png') });
+  await connect(brain(page));
+  await brain(page).getByRole('radio', { name: /^Slot 3/ }).check();
+  // The editor exports files from its menu, not from this panel.
+  await expect(brain(page).locator('.download-files')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('upload-panel.png') });
+  // The fake Brain refuses the upload.
   await page.getByRole('button', { name: 'Upload to VEX' }).click();
   const result = brain(page).getByRole('alert');
-  await expect(result).toContainText('Cable unplugged.');
+  await expect(result).toContainText('Upload failed.');
   await page.screenshot({ path: test.info().outputPath('upload-failed.png') });
-  // Closing the panel alone keeps the result and the chosen slot.
+  // Opening the panel again starts without the finished result, and keeps the chosen slot.
   await page.keyboard.press('Escape');
-  await menu(page, 'Upload to Brain');
-  await expect(result).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.getByLabel('Comment for Motor').fill('Conveyor');
   await menu(page, 'Upload to Brain');
   await expect(result).toHaveCount(0);
-  await expect(page.getByLabel('Brain slot (replaces its program)')).toHaveValue('2');
+  await expect(page.getByRole('radio', { name: /^Slot 3/ })).toBeChecked();
+  // Another Brain action, such as a delete, clears the result too.
+  await page.getByRole('button', { name: 'Upload to VEX' }).click();
+  await expect(result).toContainText('Upload failed.');
+  await brain(page).getByRole('button', { name: 'Delete From the Brain from slot 3' }).click();
+  await page.getByRole('dialog', { name: 'Delete the program in slot 3?' }).getByRole('button', { name: 'Delete program' }).click();
+  await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Empty');
+  await expect(result).toHaveCount(0);
 });
 
 test('moves, adds, and deletes rungs from the buttons and the drag handle', async ({ page }) => {
@@ -534,7 +553,7 @@ test('opens and closes the program menu from the keyboard', async ({ page }) => 
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await menu(page, 'Download from Brain');
   const panel = page.getByRole('dialog', { name: 'Download from Brain' });
-  await expect(panel.getByLabel('Slot to read')).toBeVisible();
+  await expect(panel.getByRole('radiogroup', { name: 'Slot to read' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Download program' })).toBeDisabled();
   await expect(panel.getByRole('button', { name: 'Upload to VEX' })).toBeHidden();
   await page.screenshot({ path: test.info().outputPath('download-panel.png') });
@@ -844,20 +863,18 @@ test('deletes only the branch line whose trash can is pressed', async ({ page })
 });
 
 test('shows reading a slot in the same progress bar as uploading', async ({ page }) => {
-  // A port that never finishes opening holds the transfer at its first step.
-  await page.addInitScript(() => {
-    const port = Object.assign(new EventTarget(), { readable: null, writable: null, getInfo: () => ({ usbVendorId: 10376, usbProductId: 1281 }), open: () => new Promise(() => {}) });
-    Object.defineProperty(navigator, 'serial', { configurable: true,
-      value: Object.assign(new EventTarget(), { requestPort: async () => port, getPorts: async () => [port] }) });
-  });
+  // The fake Brain holds the read at the file details.
+  await fakeBrain(page, stored);
   await page.goto('./');
   await menu(page, 'Download from Brain');
-  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
-  await page.getByRole('button', { name: 'Download program' }).click();
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await panel.getByRole('button', { name: 'Download program' }).click();
   const bar = page.getByRole('progressbar', { name: 'VEX download' });
   await expect(bar).toBeVisible();
-  await expect(bar).toHaveAttribute('aria-valuetext', 'Connecting to VEX…');
-  await expect(page.locator('.transfer-progress')).toHaveText('Connecting to VEX…');
+  await expect(bar).toHaveAttribute('aria-valuetext', 'Reading slot 3 via Brain USB…');
+  await expect(page.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
   // Show it part way, as it looks while reading.
   await bar.evaluate(element => { (element as HTMLProgressElement).value = 40; });
   await page.screenshot({ path: test.info().outputPath('read-progress.png') });
@@ -1132,13 +1149,13 @@ test('blocks uploads when the program and diagram do not fit together', async ({
 
 for (const replaced of [false, true]) {
   test(`${replaced ? 'keeps a program chosen during' : 'opens the diagram from'} a Brain download`, async ({ page }) => {
-    const release = await fakeBrain(page, JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
-      rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} }));
+    const release = await fakeBrain(page, stored);
     await page.goto('./');
     await menu(page, 'Download from Brain');
     const panel = page.getByRole('dialog', { name: 'Download from Brain' });
-    await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
-    await page.getByRole('button', { name: 'Download program' }).click();
+    await connect(panel);
+    await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+    await panel.getByRole('button', { name: 'Download program' }).click();
     await expect(panel.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
     const name = page.getByLabel('Program name');
     if (!replaced) {
@@ -1158,14 +1175,14 @@ for (const replaced of [false, true]) {
 }
 
 test('keeps edits made while a Brain download runs', async ({ page }) => {
-  const release = await fakeBrain(page, JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
-    rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} }));
+  const release = await fakeBrain(page, stored);
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
   await menu(page, 'Download from Brain');
   const panel = page.getByRole('dialog', { name: 'Download from Brain' });
-  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 3' });
-  await page.getByRole('button', { name: 'Download program' }).click();
+  await connect(panel);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await panel.getByRole('button', { name: 'Download program' }).click();
   await expect(panel.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
   // The download had nothing to replace when it started; these edits came later.
   await panel.getByRole('button', { name: 'Close' }).click();
@@ -1181,10 +1198,159 @@ test('points to the other port when the Brain does not answer', async ({ page })
   await fakeBrain(page, '{}', true);
   await page.goto('./');
   await menu(page, 'Download from Brain');
-  await page.getByLabel('Slot to read').selectOption({ label: 'Slot 1' });
-  await page.getByRole('button', { name: 'Download program' }).click();
-  await expect(page.getByRole('dialog', { name: 'Download from Brain' }).getByRole('alert'))
-    .toContainText('A Brain has two USB ports: choose the other one', { timeout: 15_000 });
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await panel.getByRole('button', { name: 'Connect' }).click();
+  await expect(panel.getByRole('alert')).toContainText('A Brain has two USB ports: choose the other one', { timeout: 15_000 });
+  // A port that never answered is not kept, so everything still waits for a connection.
+  await expect(panel.locator('.brain-connection [role="status"]')).toContainText('Not connected.');
+  await expect(panel.getByRole('radio', { name: /^Slot 1/ })).toBeDisabled();
+});
+
+test('keeps the Brain port for every transfer until Disconnect or an unplug', async ({ page }) => {
+  const release = await fakeBrain(page, stored);
+  await page.goto('./');
+  await release();
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  const status = panel.locator('.brain-connection [role="status"]');
+  async function download() {
+    await menu(page, 'Download from Brain');
+    await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+    await panel.getByRole('button', { name: 'Download program' }).click();
+    await expect(panel).toBeHidden();
+  }
+  await menu(page, 'Download from Brain');
+  await expect(status).toHaveText('Not connected.');
+  await connect(panel);
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  // Two transfers, one picker.
+  await download();
+  await download();
+  expect(await prompts(page)).toBe(1);
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true });
+  await expect(disconnect).toContainText('Connected: V5 Brain via USB');
+
+  // Disconnect from the menu: everything waits for Connect, which asks again.
+  await disconnect.click();
+  await expect(page.locator('.toast')).toContainText('Disconnected from the V5 Brain via USB.');
+  await menu(page, 'Download from Brain');
+  await expect(status).toContainText('Not connected.');
+  await expect(panel.getByRole('button', { name: 'Download program' })).toBeDisabled();
+  await connect(panel);
+  expect(await prompts(page)).toBe(2);
+
+  // And from the panel.
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(status).toContainText('Not connected.');
+  await expect(panel.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
+  await connect(panel);
+  expect(await prompts(page)).toBe(3);
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  // Unplugged between transfers: the panel says so, and the menu offers no Disconnect.
+  await page.evaluate(() => (window as unknown as { unplugBrain: () => void }).unplugBrain());
+  await menu(page, 'Download from Brain');
+  await expect(status).toHaveText('The V5 Brain was unplugged. Plug it in and connect again.');
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('brain-unplugged.png') });
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  await expect(disconnect).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});
+
+test('connects to list what each slot holds', async ({ page }) => {
+  const release = await fakeBrain(page, stored);
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  const slot = (n: number) => panel.getByRole('radio', { name: new RegExp(`^Slot ${n}\\b`) });
+  // Before connecting, the slots are only numbers, and cannot be chosen.
+  await expect(slot(3)).toHaveAccessibleName('Slot 3');
+  await expect(slot(3)).toBeDisabled();
+  await connect(panel);
+  expect(await prompts(page)).toBe(1);
+  await expect(slot(3)).toHaveAccessibleName('Slot 3 From the Brain');
+  await expect(slot(1)).toHaveAccessibleName('Slot 1 Empty');
+  // Only a slot with a program can be read.
+  await expect(slot(1)).toBeDisabled();
+  await expect(slot(3)).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('brain-slots.png') });
+  // The arrow at the top of the list lists them again, without a prompt.
+  await panel.getByRole('button', { name: 'Refresh the slot list' }).click();
+  await expect(slot(3)).toHaveAccessibleName('Slot 3 From the Brain');
+  expect(await prompts(page)).toBe(1);
+  // Reading it needs no second prompt.
+  await slot(3).check();
+  await panel.getByRole('button', { name: 'Download program' }).click();
+  await expect(page.getByLabel('Program name')).toHaveValue('From the Brain');
+  expect(await prompts(page)).toBe(1);
+  // The upload list shows the same names, and Disconnect forgets them.
+  await menu(page, 'Load example', 'Motor latch');
+  await mapLatch(page);
+  await menu(page, 'Upload to Brain');
+  const upload = page.getByRole('dialog', { name: 'Upload to Brain' });
+  await expect(upload.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  await upload.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(upload.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3');
+});
+
+test('deletes a program from a slot after asking', async ({ page }) => {
+  const release = await fakeBrain(page, stored);
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  const trash = panel.getByRole('button', { name: 'Delete From the Brain from slot 3' });
+  // Only a slot with a program has a trash can.
+  await expect(panel.getByRole('button', { name: /^Delete .* from slot/ })).toHaveCount(1);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await trash.click();
+  const ask = page.getByRole('dialog', { name: 'Delete the program in slot 3?' });
+  await expect(ask).toContainText('From the Brain will be removed from the Brain. This cannot be undone.');
+  await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('slot-delete.png') });
+  await page.keyboard.press('Escape');
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  // Another tool writes slot 3 again while the question is open: nothing is deleted, and the list is read again.
+  await trash.click();
+  await page.evaluate(() => (window as unknown as { replaceSlotProgram: () => void }).replaceSlotProgram());
+  await ask.getByRole('button', { name: 'Delete program' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Slot 3 changed since the list was read, so nothing was deleted.');
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  // Now the list is current, so the delete goes ahead.
+  await trash.click();
+  await ask.getByRole('button', { name: 'Delete program' }).click();
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Empty');
+  await expect(panel.getByRole('button', { name: /^Delete .* from slot/ })).toHaveCount(0);
+  // The deleted slot is no longer chosen, so there is nothing to download, and listing again agrees.
+  await expect(panel.getByRole('button', { name: 'Download program' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Refresh the slot list' }).click();
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Empty');
+});
+
+test('lets go of the Brain port when it is unplugged during a transfer', async ({ page }) => {
+  const release = await fakeBrain(page, stored);
+  await page.goto('./');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  const status = panel.locator('.brain-connection [role="status"]');
+  await menu(page, 'Download from Brain');
+  await connect(panel);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await panel.getByRole('button', { name: 'Download program' }).click();
+  // The read is held at the file details.
+  await expect(panel.locator('.transfer-progress')).toHaveText('Reading slot 3 via Brain USB…');
+  await page.screenshot({ path: test.info().outputPath('brain-connected.png') });
+  await page.evaluate(() => (window as unknown as { unplugBrain: () => void }).unplugBrain());
+  await expect(status).toHaveText('The V5 Brain was unplugged. Plug it in and connect again.');
+  await release();
+  // The transfer under way fails, opens nothing, and its error stays readable.
+  await expect(panel.getByRole('alert')).toContainText('Could not read the PLC program.');
+  await expect(page.getByLabel('Program name')).toHaveValue('');
+  await expect(panel.getByRole('button', { name: 'Download program' })).toBeDisabled();
 });
 
 test('prints the name, ladder, and tags from either tab', async ({ page }) => {

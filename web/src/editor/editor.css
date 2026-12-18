@@ -303,3 +303,51 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
   .printed-tags :is(th, td) { padding: 5px 8px; border: 1px solid #87998e; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
   .printed-tags :is(th, td):last-child { text-align: right; overflow-wrap: normal; }
 }
+/* The connection heads the Brain panel: the message, then its button. Below it, everything waits for a connection. */
+.brain-panel-body { display: flex; flex-direction: column; gap: 16px; }
+.brain-connection { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px;
+  border: 1px solid #d9dfd7; border-radius: 8px; background: #f6f8f5; }
+.brain-connection p { display: flex; align-items: center; gap: 8px; margin: 0; }
+.connected-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #2e8b57; }
+
+/* The slot list's heading, with a borderless refresh arrow on the right. */
+.slot-picker { margin: 0 0 12px; min-width: 0; }
+.slot-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin-bottom: 6px; }
+.slot-legend { font-weight: 700; }
+.brain-panel .slot-picker .icon-button { display: inline-grid; flex: none; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: #245f43; }
+.brain-panel .slot-picker .icon-button:hover:not(:disabled) { background: #eef2ec; }
+.brain-panel .slot-picker .icon-button:disabled { background: none; color: #8a968d; }
+.icon-button svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinning { animation: none; } }
+/* The panel's Close is an X, borderless like the refresh arrow. */
+.editor .brain-panel .close-button { display: grid; flex: none; place-items: center; width: 40px; height: 40px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: #33433a; }
+.editor .brain-panel .close-button:hover { background: #eef2ec; }
+.close-button svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+
+/* Slots: a radio group shown as a full-width list, one row per slot, joined into one box. A row holding a program
+   ends in a trash can. */
+.brain-panel .slot-picker .slot-pills { display: flex; flex-direction: column; border: 1px solid #c9d2c6; border-radius: 8px; overflow: hidden; }
+.brain-panel .slot-picker .slot-row { display: flex; align-items: center; border-top: 1px solid #e3e8e1; background: white; }
+.brain-panel .slot-picker .slot-row:first-child { border-top: 0; }
+.brain-panel .slot-picker .slot-pill { position: relative; display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 40px;
+  margin: 0; padding: 8px 12px; font-size: 1rem; font-weight: 400; cursor: pointer; }
+.brain-panel .slot-picker .slot-pill input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.slot-number { flex: none; min-width: 4.5em; font-weight: 700; }
+.slot-program { flex: 1; min-width: 0; overflow: hidden; color: #33433a; text-overflow: ellipsis; white-space: nowrap; }
+.brain-panel .slot-picker .slot-row.empty .slot-program { font-style: italic; color: #6b7a70; }
+.brain-panel .slot-picker .slot-row:hover { background: #eef2ec; }
+.brain-panel .slot-picker .slot-row:has(input:checked) { background: #245f43; color: white; }
+.brain-panel .slot-picker .slot-row:has(input:checked) .slot-program { color: #e3efe7; }
+.brain-panel .slot-picker .slot-pill:has(input:focus-visible) { outline: 3px solid #8cc5a5; outline-offset: -3px; }
+/* A chosen slot keeps its colors while the list is locked, so its light text stays readable. */
+.brain-panel .slot-picker .slot-row:has(input:disabled:not(:checked)) { background: #f6f8f5; }
+.brain-panel .slot-picker .slot-pill:has(input:disabled) { cursor: not-allowed; }
+.brain-panel .slot-picker .slot-pill:has(input:disabled) > span { opacity: .55; }
+.brain-panel .slot-picker .slot-delete { margin-right: 6px; color: #a33a26; }
+.brain-panel .slot-picker .slot-row:has(input:checked) .slot-delete { color: #ffd9d0; }
+.brain-panel .slot-picker .slot-row:has(input:checked) .slot-delete:hover:not(:disabled) { background: rgb(255 255 255 / .15); }
+.needs-connection { opacity: .5; }
