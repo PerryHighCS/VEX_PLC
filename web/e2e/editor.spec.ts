@@ -545,6 +545,56 @@ test('a branch end lands where its dot showed, whatever the drop does to the lay
   ]);
 });
 
+test('a branch-end drag acts only on what it showed: undo cancels it, the preview edits nothing, a lost pointer drops it', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await page.evaluate(() => window.addEventListener('pointerdown', event => { (window as unknown as { pointer: number }).pointer = event.pointerId; }));
+  const handle = page.locator('.branch-handle.right');
+  const stopIn = page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ });
+  const stop = () => page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox();
+  const leaves = rungs(page).first().locator('.leaf');
+  async function press(to: (box: { x: number; width: number }) => number) {
+    const start = (await handle.boundingBox())!;
+    const target = to((await stop())!);
+    await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
+    await page.mouse.move(target, start.y + 7, { steps: 4 });
+    await expect(handle).toHaveClass(/is-pulled/);
+  }
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  // Widen over Stop, as an edit to undo.
+  await press(box => box.x + box.width * 0.7);
+  await page.mouse.up();
+  await expect(stopIn).toBeVisible();
+  // Undo while a narrowing drag shows Stop out: the drag is cancelled, the release does nothing, and redo still works.
+  await press(box => box.x + box.width * 0.2);
+  await expect(stopIn).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.branch-handle.is-pulled')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(stopIn).toBeVisible();
+  // Delete on a previewed element does nothing; the drop then does what the preview showed.
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  await press(box => box.x + box.width * 0.2);
+  const count = await leaves.count();
+  await rungs(page).getByRole('button', { name: /contact, Stop/ }).focus();
+  await page.keyboard.press('Delete');
+  await expect(leaves).toHaveCount(count);
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+  await expect(leaves).toHaveCount(count);
+  // Losing the pointer's capture drops the branch where its dot showed.
+  await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
+  await press(box => box.x + box.width * 0.7);
+  await page.evaluate(() => document.querySelector('.ladder')!.dispatchEvent(new PointerEvent('lostpointercapture',
+    { bubbles: true, pointerId: (window as unknown as { pointer: number }).pointer })));
+  await expect(page.locator('.branch-handle.is-pulled')).toHaveCount(0);
+  await expect(stopIn).toBeVisible();
+  await page.mouse.up();
+  await expect(stopIn).toBeVisible();
+});
+
 test('a branch end dragged and released where the drawing cannot see still lands where its dot showed', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
