@@ -1,4 +1,4 @@
-import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setHardware, setRungComment, updateTag, type Edit } from './edit';
+import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, setDescription, setHardware, setRungComment, updateTag, type Edit } from './edit';
 import type { Project } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -206,7 +206,7 @@ export interface ExampleInfo {
   outputs?: number;
   build: () => Project;
 }
-export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
+const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Getting started', examples: [
     { name: 'Motor latch', summary: 'Start turns a motor on, and it stays on until Stop.', output: 'motor', build: latchExample },
     { name: 'Find the fault', summary: 'A latch with a planted mistake to find and fix.', output: 'motor', build: faultExample },
@@ -225,6 +225,9 @@ export const exampleGroups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', output: 'led', build: edgeExample },
   ] },
 ];
+/** Each example's summary is also its description, which an upload shows on the Brain. */
+export const exampleGroups = groups.map(group => ({ ...group, examples: group.examples.map(example =>
+  ({ ...example, build: () => setDescription(example.build(), example.summary) })) }));
 
 /** What to wire up for an example, counted from its input and output tags. */
 export function neededHardware(example: ExampleInfo): { device: 'button' | 'motor' | 'led'; count: number }[] {

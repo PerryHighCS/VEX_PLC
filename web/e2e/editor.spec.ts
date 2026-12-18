@@ -736,8 +736,9 @@ test('uploads the description and marks the program type on the Brain', async ({
   await release();
   await menu(page, 'Load example', 'Motor latch');
   await mapLatch(page);
-  // The description sits under the program name.
+  // The description sits under the program name, and the example comes with its own.
   const description = page.getByLabel('Description', { exact: true });
+  await expect(description).toHaveValue('Start turns a motor on, and it stays on until Stop.');
   await description.fill('x'.repeat(257));
   await description.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('Use a description of at most 256 characters.');
@@ -755,7 +756,7 @@ test('uploads the description and marks the program type on the Brain', async ({
   await brain(page).getByRole('button', { name: 'Upload to VEX' }).click();
   await expect(brain(page).getByRole('status').filter({ hasText: 'Uploaded to slot 3' })).toBeVisible();
   const ini = await page.evaluate(() => (window as unknown as { brainFile: (name: string) => string }).brainFile('slot_3.ini'));
-  expect(ini).toMatch(/ide\s*=\s*"VEX PLC \d+"/);
+  expect(ini).toMatch(/ide\s*=\s*"VEXPLC \d+\.0"/);
   expect(ini).toMatch(/description\s*=\s*"Starts the 'conveyor'"/);
   // The new program is current, so it offers no upgrade either.
   await expect(brain(page).getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 Motor_latch');
@@ -763,7 +764,7 @@ test('uploads the description and marks the program type on the Brain', async ({
   // The description is part of the project: Undo takes it back.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(description).toHaveValue('');
+  await expect(description).toHaveValue('Start turns a motor on, and it stays on until Stop.');
 });
 
 test('moves, adds, and deletes rungs from the buttons and the drag handle', async ({ page }) => {
@@ -1599,7 +1600,7 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
   const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
   // The program type now marks the version, and the description no longer holds the old stamp.
-  expect(await brainFile('slot_3.ini')).toMatch(/ide\s*=\s*"VEX PLC \d+"/);
+  expect(await brainFile('slot_3.ini')).toMatch(/ide\s*=\s*"VEXPLC \d+\.0"/);
   expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*""/);
   expect(await brainFile('slot_3.ini')).toMatch(/name\s*=\s*"From the Brain"/);
   // The upgraded binary carries the same program bytes and diagram, and the production C++ core still runs the latch.
@@ -1655,7 +1656,7 @@ test('leaves a slot unchanged when it holds no VEX PLC program, or its name cann
 
 test('never saves the list placeholder as a program name when upgrading', async ({ page }) => {
   // A settings file without a name: the list shows a placeholder, which must not become the program's name.
-  const release = await fakeBrain(page, stored, false, { acceptUploads: true, ini: '[project]\nide         = "VEX PLC 1"\n[program]\nversion     = "1"\n' });
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, ini: '[project]\nide         = "VEXPLC 1.0"\n[program]\nversion     = "1"\n' });
   await page.goto('./');
   await release();
   await menu(page, 'Download from Brain');

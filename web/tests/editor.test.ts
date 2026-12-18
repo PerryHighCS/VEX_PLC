@@ -87,6 +87,13 @@ describe('inserting', () => {
     const all = exampleGroups.flatMap(group => group.examples);
     expect(new Set(all.map(example => example.name)).size).toBe(all.length);
     for (const example of all) expect(example.build().name).toBe(example.name);
+    // Each one's summary is its description, which fits the Brain's 256 characters and saves unchanged.
+    for (const example of all) {
+      const built = example.build();
+      expect(built.description).toBe(example.summary);
+      expect(Array.from(example.summary).length).toBeLessThanOrEqual(256);
+      expect(openProject(saveProject(built))).toEqual({ ok: true, project: built });
+    }
     const needs = Object.fromEntries(all.map(example => [example.name, neededHardware(example)]));
     expect(needs['Motor latch']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Rung order test']).toEqual([{ device: 'button', count: 1 }, { device: 'led', count: 2 }]);
