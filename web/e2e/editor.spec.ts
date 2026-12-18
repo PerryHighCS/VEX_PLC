@@ -1047,7 +1047,15 @@ test('loads the rung order test and Find the fault', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Rung order test');
   await expect(rungs(page)).toHaveCount(5);
-  await expect(page.getByText('No errors. Next, set up Button, InOrder, OutOfOrder in Tags.')).toBeVisible();
+  // Rung 1 reads Pressed before rung 2 sets it, on purpose: a warning that blocks nothing.
+  await expect(page.getByText('No errors, 1 warning. Next, set up Button, InOrder, OutOfOrder in Tags.')).toBeVisible();
+  await expect(tab(page, 'Ladder')).toHaveAccessibleName('Ladder, 1 warning');
+  const before = rungs(page).first().getByRole('button', { name: /contact, Pressed/ });
+  await expect(before).toHaveAccessibleName(/Warning: Pressed is read here before rung 2 sets it/);
+  await page.getByRole('button', { name: /^No errors, 1 warning/ }).click();
+  await page.getByRole('button', { name: /^Warning: Rung 1: Pressed is read here/ }).click();
+  await expect(before).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('complementary', { name: 'Selected item' })).toContainText('Warning: Pressed is read here before rung 2 sets it');
   await page.screenshot({ path: test.info().outputPath('rung-order.png'), fullPage: true });
   await menu(page, 'Load example', 'Find the fault');
   await expect(page.getByLabel('Program name')).toHaveValue('Find the fault');

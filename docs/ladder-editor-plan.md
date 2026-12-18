@@ -54,7 +54,7 @@ Add a versioned project format holding rungs, comments, tags, and hardware setti
 ### IR v2 and scan behavior
 
 1. Read all inputs once at the start of the scan.
-2. Evaluate rungs top to bottom. Each write is visible to later rungs immediately.
+2. Evaluate rungs top to bottom. Each write is visible to later rungs immediately. A contact that reads an output or internal bit above every coil for it sees the previous scan's value; the editor warns about it but still compiles it, since the Rung order test does it on purpose. Warnings never block Upload or Export.
 3. Update physical outputs together after every rung succeeds.
 
 IR v2 is the only version the Brain runs; IR v1, used by the retired MakersDeck converter, was removed. Timers use the timestamp supplied to each scan; the interpreter still does not read a clock or access hardware.

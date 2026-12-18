@@ -5,10 +5,11 @@ import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRu
 import { LeafSymbol, leafNames } from './LadderCanvas';
 import TagPicker from './TagPicker';
 
-export default function Inspector({ project, sel, problems, editField, onChange }: {
+export default function Inspector({ project, sel, problems, warnings, editField, onChange }: {
   project: Project;
   sel: Selection;
   problems: ReadonlyMap<number, string[]>;
+  warnings: ReadonlyMap<number, string[]>;
   /** The main field for the selection, focused by Enter or a double-click on the drawing. */
   editField: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   onChange: (change: (project: Project, sel: Selection) => Edit | Project, merge?: string) => void;
@@ -18,6 +19,7 @@ export default function Inspector({ project, sel, problems, editField, onChange 
   const leaf = selectedLeaf(project, sel);
   const whole = sel.trail.length === 0;
   const trouble = problems.get(leaf?.id ?? rung.id) ?? [];
+  const caution = warnings.get(leaf?.id ?? rung.id) ?? [];
   const mover = (side: Side, by: 1 | -1, label: string) => <button type="button" className="secondary" aria-label={label} title={label}
     disabled={!canResize(project, sel, side, by)} onClick={() => onChange((current, at) => resize(current, at!, side, by))}>
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={(side === 'left') === (by === 1) ? 'M19 12H5M11 6L5 12L11 18' : 'M5 12H19M13 6L19 12L13 18'} /></svg></button>;
@@ -25,6 +27,7 @@ export default function Inspector({ project, sel, problems, editField, onChange 
   return <div className="inspector">
     <h3>{leaf ? <><LeafSymbol type={leaf.type} /> {leafNames[leaf.type]}</> : whole ? `Rung ${sel.rung + 1}` : 'Branch'}</h3>
     {trouble.map(message => <p key={message} className="field-error">{message}</p>)}
+    {caution.map(message => <p key={message} className="field-warning"><span className="problem-kind">Warning: </span>{message}</p>)}
     {leaf && <>
       <TagPicker key={leaf.id} project={project} value={leaf.tag} inputRef={editField as RefObject<HTMLInputElement>}
         roles={isCoilType(leaf.type) ? ['output', 'internal'] : ['input', 'output', 'internal']}
