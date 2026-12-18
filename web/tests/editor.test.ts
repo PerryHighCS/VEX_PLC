@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
-  moveTo, remove, renameTag, resize, setHardware, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
+  moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
 import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
-import { branch, latchProject, leaf, project } from '../test-support/project';
+import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
-const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', coil: '(', set: '(S ', reset: '(R ' } as const;
+const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', eq: '= ', ne: '≠ ', gt: '> ', ge: '≥ ', lt: '< ', le: '≤ ',
+  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ' } as const;
 const draw = (series: Element[]): string => series.map(element => element.type === 'branch' ?
   `[${element.paths.map(draw).join(', ')}]` : `${marks[element.type]}${element.tag}${marks[element.type].startsWith('(') ? ')' : ''}`).join(' ');
 const text = (edit: Edit | Project) => ('project' in edit ? edit.project : edit).rungs.map(rung => draw(rung.elements));
@@ -232,7 +233,7 @@ describe('tags', () => {
   });
   it('changes role, deletes, and checks names', () => {
     const source = latchProject();
-    expect(updateTag(source, 'Q0', { role: 'internal' }).hardware).not.toHaveProperty('Q0');
+    expect(setTagKind(source, 'Q0', 'internal').hardware).not.toHaveProperty('Q0');
     expect(updateTag(source, 'Q0', { comment: 'Lamp' }).hardware.Q0).toBe(source.hardware.Q0);
     const deleted = deleteTag(source, 'I1');
     expect(text(deleted)).toEqual(['[I0, Q0] / (Q0)']);
@@ -304,5 +305,46 @@ describe('browser draft', () => {
       storeDraft(drafts, 'key', saveProject(latchProject()), unsaved);
       expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, unsaved });
     }
+  });
+});
+
+describe('integer tags, compares, and Move', () => {
+  const counting = () => project([[valued('gt', 1, 'Count', 'Limit'), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'A'), valued('move', 4, 'Limit', 5)]],
+    ['A', 'Q0', 'Count', 'Limit'], { Count: 0, Limit: 9 });
+  it('starts new compares and Moves at 0, and keeps a value only on them', () => {
+    const contact = insertContact(one(Q()), at(0), 'ge', 'Count');
+    expect(selectedLeaf(contact.project, contact.sel)).toMatchObject({ type: 'ge', tag: 'Count', value: 0 });
+    const coil = insertCoil(one(A()), at(0), 'Count', 'move');
+    expect(selectedLeaf(coil.project, coil.sel)).toMatchObject({ type: 'move', tag: 'Count', value: 0 });
+    const plain = updateLeaf(counting(), 1, { type: 'no' });
+    expect(selectedLeaf(plain, at(0))).toEqual({ type: 'no', id: 1, tag: 'Count' });
+    expect(selectedLeaf(updateLeaf(plain, 1, { type: 'eq' }), at(0))).toEqual({ type: 'eq', id: 1, tag: 'Count', value: 0 });
+    expect(selectedLeaf(updateLeaf(counting(), 1, { type: 'lt' }), at(0))).toMatchObject({ value: 'Limit' });
+  });
+  it('renames, deletes, and counts tags used as values', () => {
+    expect(tagUses(counting()).get('Limit')).toBe(2);
+    const renamed = renameTag(counting(), 'Limit', 'Most');
+    expect(selectedLeaf(renamed, at(0))).toMatchObject({ tag: 'Count', value: 'Most' });
+    expect(selectedLeaf(renamed, { rung: 1, trail: [1] })).toMatchObject({ tag: 'Most', value: 5 });
+    const deleted = deleteTag(counting(), 'Limit');
+    expect(selectedLeaf(deleted, at(0))).toMatchObject({ tag: 'Count', value: '' });
+    expect(selectedLeaf(deleted, { rung: 1, trail: [1] })).toMatchObject({ tag: '', value: 5 });
+    expect(openProject(saveProject(deleted)).ok).toBe(true);
+  });
+  it('adds integer tags, changes kinds, and sets start values', () => {
+    const added = addTag(one(Q()), 'Total', 'integer');
+    expect(added.tags.at(-1)).toEqual({ name: 'Total', role: 'internal', comment: '', type: 'int', initial: 0 });
+    expect(setInitial(added, 'Total', -12).tags.at(-1)).toMatchObject({ initial: -12 });
+    expect(setInitial(added, 'A', 3).tags[0]).toEqual({ name: 'A', role: 'internal', comment: '' });
+    const bit = setTagKind(setInitial(added, 'Total', 4), 'Total', 'internal');
+    expect(bit.tags.at(-1)).toEqual({ name: 'Total', role: 'internal', comment: '' });
+    const output = setTagKind(added, 'Total', 'output');
+    expect(output.tags.at(-1)).toEqual({ name: 'Total', role: 'output', comment: '' });
+    expect(output.hardware).toHaveProperty('Total');
+    const integer = setTagKind(output, 'Total', 'integer');
+    expect(integer.tags.at(-1)).toEqual({ name: 'Total', role: 'internal', comment: '', type: 'int', initial: 0 });
+    expect(integer.hardware).not.toHaveProperty('Total');
+    expect(setTagKind(setInitial(added, 'Total', 4), 'Total', 'integer').tags.at(-1)).toMatchObject({ initial: 4 });
+    for (const project of [added, bit, output, integer]) expect(openProject(saveProject(project)).ok).toBe(true);
   });
 });

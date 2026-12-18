@@ -11,17 +11,31 @@ export const projectLimits = {
   commentBytes: 2_048,
 } as const;
 
-export const contactTypes = ['no', 'nc', 'rising', 'falling'] as const;
-export const coilTypes = ['coil', 'set', 'reset'] as const;
+/** Compare contacts: on when the element's integer tag is equal, not equal, greater, and so on, than its value. */
+export const compareTypes = ['eq', 'ne', 'gt', 'ge', 'lt', 'le'] as const;
+export const contactTypes = ['no', 'nc', 'rising', 'falling', ...compareTypes] as const;
+/** MOVE copies its value into its integer tag while the rung is on. */
+export const coilTypes = ['coil', 'set', 'reset', 'move'] as const;
+export type CompareType = typeof compareTypes[number];
 export type ContactType = typeof contactTypes[number];
 export type CoilType = typeof coilTypes[number];
 export type LeafType = ContactType | CoilType;
 export const isCoilType = (type: LeafType): type is CoilType => (coilTypes as readonly string[]).includes(type);
-/** A contact or coil. An empty tag marks an element the student has not finished. */
+/** Elements whose tag is an integer tag, and which have a value. */
+export const isIntegerType = (type: LeafType): type is CompareType | 'move' => type === 'move' || (compareTypes as readonly string[]).includes(type);
+/** The smallest and largest integer a tag can hold: 32 bits. */
+export const integerRange = { min: -2_147_483_648, max: 2_147_483_647 } as const;
+/** An integer value: a whole number, or the name of an integer tag ("" while unchosen). */
+export type Value = number | string;
+/**
+ * A contact or coil. An empty tag marks an element the student has not finished. Compare contacts and MOVE
+ * coils also have a value: a compare's other side, or what MOVE copies.
+ */
 export interface Leaf {
   type: LeafType;
   id: number;
   tag: string;
+  value?: Value;
 }
 export interface Branch {
   type: 'branch';
@@ -34,11 +48,18 @@ export interface Rung {
   comment: string;
   elements: Element[];
 }
+/**
+ * A bit is ON or OFF. An integer tag (type "int") holds a whole number, starting at `initial`; integer tags are
+ * internal until sensors bring integer inputs. Bits have neither field, so they save as before integers existed.
+ */
 export interface ProjectTag {
   name: string;
   role: 'input' | 'output' | 'internal';
   comment: string;
+  type?: 'int';
+  initial?: number;
 }
+export const isInteger = (tag: ProjectTag | undefined) => tag?.type === 'int';
 export interface Project {
   format: 'vex-plc-project';
   version: 1;

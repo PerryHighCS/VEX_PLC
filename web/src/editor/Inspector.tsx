@@ -1,9 +1,39 @@
 import type { RefObject } from 'react';
-import { isCoilType, type LeafType, type Project } from '../project/types';
+import { isCoilType, isIntegerType, type Leaf, type LeafType, type Project } from '../project/types';
+import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
-  type Edit, type Selection, type Side } from './edit';
+  type Edit, type Selection, type Side, type TagKind } from './edit';
 import { LeafSymbol, leafNames } from './LadderCanvas';
 import TagPicker from './TagPicker';
+import { readWhole, wholeProblem } from './Tags';
+
+type Change = (change: (project: Project, sel: Selection) => Edit | Project, merge?: string) => void;
+
+/** The kinds of tag an element's own tag can be. */
+const kindsFor = (type: LeafType): TagKind[] =>
+  isIntegerType(type) ? ['integer'] : isCoilType(type) ? ['output', 'internal'] : ['input', 'output', 'internal'];
+
+/** A compare's other side, or what a Move copies: a whole number, or an integer tag. */
+function ValueField({ project, leaf, onChange }: { project: Project; leaf: Leaf; onChange: Change }) {
+  const label = leaf.type === 'move' ? 'Value to move' : 'Compared with';
+  const fromTag = typeof leaf.value === 'string';
+  const set = (value: number | string) => onChange(current => updateLeaf(current, leaf.id, { value }));
+  return <fieldset className="value-field">
+    <legend>{label}</legend>
+    <select aria-label={`${label}: a number or a tag`} value={fromTag ? 'tag' : 'number'} onChange={event => set(event.target.value === 'tag' ? '' : 0)}>
+      <option value="number">A number</option>
+      <option value="tag">An integer tag</option>
+    </select>
+    {fromTag ? <TagPicker key={`${leaf.id}:value`} project={project} value={leaf.value as string} kinds={['integer']} label={`${label} tag`}
+      onPick={set} onCreate={(name, kind) => onChange(current => updateLeaf(addTag(current, name, kind), leaf.id, { value: name }))} /> :
+      <CommitField key={`${leaf.id}:number`} label={`${label}, number`} value={String(leaf.value ?? 0)} onCommit={text => {
+        const number = readWhole(text);
+        if (number === null) return wholeProblem;
+        set(number);
+        return null;
+      }} />}
+  </fieldset>;
+}
 
 export default function Inspector({ project, sel, problems, warnings, editField, onChange }: {
   project: Project;
@@ -12,7 +42,7 @@ export default function Inspector({ project, sel, problems, warnings, editField,
   warnings: ReadonlyMap<number, string[]>;
   /** The main field for the selection, focused by Enter or a double-click on the drawing. */
   editField: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
-  onChange: (change: (project: Project, sel: Selection) => Edit | Project, merge?: string) => void;
+  onChange: Change;
 }) {
   const rung = sel && project.rungs[sel.rung];
   if (!sel || !rung) return <p className="note">Select a rung or an element to edit it.</p>;
@@ -30,7 +60,7 @@ export default function Inspector({ project, sel, problems, warnings, editField,
     {caution.map(message => <p key={message} className="field-warning"><span className="problem-kind">Warning: </span>{message}</p>)}
     {leaf && <>
       <TagPicker key={leaf.id} project={project} value={leaf.tag} inputRef={editField as RefObject<HTMLInputElement>}
-        roles={isCoilType(leaf.type) ? ['output', 'internal'] : ['input', 'output', 'internal']}
+        kinds={kindsFor(leaf.type)}
         onPick={tag => onChange(current => updateLeaf(current, leaf.id, { tag }))}
         onCreate={(name, role) => onChange(current => updateLeaf(addTag(current, name, role), leaf.id, { tag: name }))} />
       <label htmlFor="element-type">{isCoilType(leaf.type) ? 'Coil type' : 'Contact type'}</label>
@@ -39,13 +69,23 @@ export default function Inspector({ project, sel, problems, warnings, editField,
           <option value="coil">Coil (on while the rung is on)</option>
           <option value="set">Set (turns the tag on and leaves it on)</option>
           <option value="reset">Reset (turns the tag off and leaves it off)</option>
+          <option value="move">Move (copies a value into an integer tag while the rung is on)</option>
         </> : <>
           <option value="no">Normally open (on when the tag is on)</option>
           <option value="nc">Normally closed (on when the tag is off)</option>
           <option value="rising">Rising edge (on for one scan when the tag turns on)</option>
           <option value="falling">Falling edge (on for one scan when the tag turns off)</option>
+          <optgroup label="Compare an integer tag">
+            <option value="eq">Equal (=)</option>
+            <option value="ne">Not equal (≠)</option>
+            <option value="gt">Greater than (&gt;)</option>
+            <option value="ge">Greater or equal (≥)</option>
+            <option value="lt">Less than (&lt;)</option>
+            <option value="le">Less or equal (≤)</option>
+          </optgroup>
         </>}
       </select>
+      {isIntegerType(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

@@ -8,18 +8,27 @@ import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
 import { icons } from './LadderCanvas';
 import SetupPopup from './SetupPopup';
-import { addTag, deleteTag, renameTag, setHardware, tagNameProblem, tagUses, updateTag } from './edit';
+import { addTag, deleteTag, kindOf, renameTag, setHardware, setInitial, setTagKind, tagNameProblem, tagUses, updateTag, type TagKind } from './edit';
+import { integerRange } from '../project/types';
 
-export const roleNames: Record<ProjectTag['role'], string> = { input: 'Input', output: 'Output', internal: 'Internal bit' };
-type Role = ProjectTag['role'];
+/** Bits are inputs, outputs, or internal; integers are internal, holding a whole number. */
+export const kindNames: Record<TagKind, string> = { input: 'Input', output: 'Output', internal: 'Internal bit', integer: 'Integer' };
+
+/** A whole number an integer tag can hold, typed with an optional minus sign; null for anything else. */
+export function readWhole(text: string): number | null {
+  if (!/^[-−]?\d+$/.test(text)) return null;
+  const number = Number(text.replace('−', '-'));
+  return number >= integerRange.min && number <= integerRange.max ? number : null;
+}
+export const wholeProblem = `Enter a whole number from ${integerRange.min.toLocaleString('en-US')} to ${integerRange.max.toLocaleString('en-US')}.`;
 
 function NewTag({ project, onAdd }: {
   project: Project;
-  onAdd: (name: string, role: Role) => void;
+  onAdd: (name: string, kind: TagKind) => void;
 }) {
   const id = useId();
   const [name, setName] = useState('');
-  const [role, setRole] = useState<Role>('input');
+  const [role, setRole] = useState<TagKind>('input');
   const [error, setError] = useState('');
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -35,8 +44,8 @@ function NewTag({ project, onAdd }: {
       <input id={`${id}-name`} value={name} autoComplete="off" spellCheck={false} aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined} onChange={event => { setName(event.target.value); setError(''); }} /></div>
     <div><label htmlFor={`${id}-role`}>New tag type</label>
-      <select id={`${id}-role`} value={role} onChange={event => setRole(event.target.value as Role)}>
-        {Object.entries(roleNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      <select id={`${id}-role`} value={role} onChange={event => setRole(event.target.value as TagKind)}>
+        {Object.entries(kindNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></div>
     <button className="secondary">Add tag</button>
     {error && <p id={`${id}-error`} role="alert" className="field-error">{error}</p>}
@@ -82,18 +91,24 @@ export function TagTable({ project, onChange }: {
               if (!problem) onChange(current => renameTag(current, tag.name, name));
               return problem;
             }} /></td>
-            <td><select aria-label={`Type of ${tag.name}`} value={tag.role}
-              onChange={event => onChange(current => updateTag(current, tag.name, { role: event.target.value as Role }))}>
-              {Object.entries(roleNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            <td><select aria-label={`Type of ${tag.name}`} value={kindOf(tag)}
+              onChange={event => onChange(current => setTagKind(current, tag.name, event.target.value as TagKind))}>
+              {Object.entries(kindNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></td>
             <td>{physical ? <SetupPopup label={`Set up ${tag.name}`} className={`secondary setup-button${ready ? ' is-ready' : ''}`} button={<>
               <span className="visually-hidden">{tag.name}: </span>
               {ready ? <><span aria-hidden="true">✓ </span><span className="visually-hidden">Set up, </span>{deviceNames[draft.device]}, port {draft.port}</> :
                 draft.port ? 'Needs attention' : 'Set up'}
             </>}>
-              <Assignment tag={physical} draft={draft} errors={errors} tagNames={project.tags.map(item => item.name)}
+              <Assignment tag={physical} draft={draft} errors={errors} tagNames={project.tags.filter(item => item.type !== 'int').map(item => item.name)}
                 onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} />
-            </SetupPopup> : <span className="note">No port needed</span>}</td>
+            </SetupPopup> : tag.type === 'int' ? <CommitField label={`Start value of ${tag.name}`} prefix="Starts at" value={String(tag.initial ?? 0)}
+              onCommit={text => {
+                const number = readWhole(text);
+                if (number === null) return wholeProblem;
+                onChange(current => setInitial(current, tag.name, number));
+                return null;
+              }} /> : <span className="note">No port needed</span>}</td>
             <td><input aria-label={`Comment for ${tag.name}`} value={tag.comment} maxLength={200}
               onChange={event => onChange(current => updateTag(current, tag.name, { comment: event.target.value }), `tag-comment:${tag.name}`)} /></td>
             <td>{uses.get(tag.name) ?? 0}</td>

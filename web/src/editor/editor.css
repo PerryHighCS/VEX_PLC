@@ -83,6 +83,12 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .branch-tools { border: 1px solid #d9dfd7; border-radius: 8px; margin: 20px 0 0; padding: 0 12px 12px; min-width: 0; }
 .branch-tools legend { font-size: .85rem; font-weight: 600; }
 .branch-tools.is-plain { border: 0; margin: 0; padding: 0; }
+/* A compare's other side, or a Move's value: a number or an integer tag. */
+.value-field { border: 1px solid #d9dfd7; border-radius: 8px; margin: 20px 0 0; padding: 0 12px 12px; min-width: 0; }
+.value-field legend { font-size: .85rem; font-weight: 600; }
+/* A short visible prefix before a field, such as an integer tag's "Starts at". */
+.commit-field:has(> .commit-prefix) { display: flex; align-items: baseline; gap: 6px; }
+.commit-prefix { white-space: nowrap; }
 .editor .add-path { width: 100%; margin-top: 8px; }
 .branch-ends { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .branch-ends > div { display: grid; grid-template-columns: 1fr 1fr; }

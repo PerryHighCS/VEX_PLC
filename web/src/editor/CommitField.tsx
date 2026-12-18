@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 
 /** A text field applied on Enter or when leaving it, so half-typed names never reach the program. */
-export default function CommitField({ label, hideLabel = false, placeholder, value, onCommit }: {
+export default function CommitField({ label, hideLabel = false, prefix, placeholder, value, onCommit }: {
   label: string;
   hideLabel?: boolean;
+  /** Short visible text before the field, standing in for its label. */
+  prefix?: string;
   placeholder?: string;
   value: string;
   /** Apply the trimmed text, or return why it cannot be used. */
@@ -21,8 +23,9 @@ export default function CommitField({ label, hideLabel = false, placeholder, val
     if (!problem) setDraft(text);
   }
   return <div className="commit-field">
-    {!hideLabel && <label htmlFor={id}>{label}</label>}
-    <input id={id} value={draft} placeholder={placeholder} aria-label={hideLabel ? label : undefined} aria-invalid={Boolean(error)}
+    {!hideLabel && !prefix && <label htmlFor={id}>{label}</label>}
+    {prefix && <span className="commit-prefix" aria-hidden="true">{prefix}</span>}
+    <input id={id} value={draft} placeholder={placeholder} aria-label={hideLabel || prefix ? label : undefined} aria-invalid={Boolean(error)}
       aria-describedby={error ? `${id}-error` : undefined} autoComplete="off" spellCheck={false}
       onChange={event => setDraft(event.target.value)} onBlur={commit}
       onKeyDown={event => {

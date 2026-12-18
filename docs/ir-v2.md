@@ -138,8 +138,8 @@ Contract tests and browser download tests send unchanged JSON bytes to `plc_cont
 
 - One network per rung, in drawing order. `sourceNodeId` is the rung ID. Instruction sources are contact or coil IDs; instructions that belong to no single element use the rung ID.
 - Contacts in series combine with `AND`, and parallel paths with `OR`. A normally closed contact adds `NOT`; a rising or falling edge contact adds `RISE` or `FALL` after its `READ`.
-- A coil emits `WRITE`, a set coil `SET`, and a reset coil `RESET`.
+- A coil emits `WRITE`, a set coil `SET`, and a reset coil `RESET`. A compare contact emits its compare (`EQ`, `NE`, `GT`, `GE`, `LT`, or `LE`) with its tag on the left, then `AND`. A `move` coil emits `MOVE` with its value and tag. Integer tags are declared with their start values.
 - Coils end their path. Parallel coil paths run top to bottom, so a contact on a lower path sees coils written on the paths above it.
 - Only tags used on a rung are declared. Unused tags stay in the project file and need no port.
 
-The editor does not yet draw compares or `MOVE`, or declare integer tags; the core, loader, and Brain run them, and a contract test runs a hand-written program through the production runtime. See the [project format](project-format.md) for what students save and for the diagnostics. Timers, counters, and arithmetic are not yet part of this contract; the [plan](ladder-editor-plan.md) lists them. Future WebAssembly execution must load this same contract and use the shared C++ core.
+See the [project format](project-format.md) for what students save and for the diagnostics. Timers, counters, and arithmetic are not yet part of this contract; the [plan](ladder-editor-plan.md) lists them. Future WebAssembly execution must load this same contract and use the shared C++ core.

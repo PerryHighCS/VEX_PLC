@@ -1,20 +1,27 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { Project, ProjectTag } from '../project/types';
-import { tagNameProblem } from './edit';
-import { roleNames } from './Tags';
+import { kindOf, tagNameProblem, type TagKind } from './edit';
+import { kindNames } from './Tags';
 
-type Role = ProjectTag['role'];
-type Option = { name: string; role: Role; isNew: boolean };
+type Option = { name: string; role: TagKind; isNew: boolean };
+
+/** Why a tag of one kind cannot go where only others can. */
+function wrongKind(tag: ProjectTag, kinds: readonly TagKind[]): string {
+  if (kinds.includes('integer')) return `${tag.name} is a bit. This needs an integer tag.`;
+  if (tag.type === 'int') return `${tag.name} is an integer tag. Test it with a compare contact, or set it with a Move coil.`;
+  return `${tag.name} is an input, so a coil cannot use it.`;
+}
 
 /** One field that finds an existing tag or creates the one typed. */
-export default function TagPicker({ project, value, roles, inputRef, onPick, onCreate }: {
+export default function TagPicker({ project, value, kinds, label = 'Tag', inputRef, onPick, onCreate }: {
   project: Project;
   value: string;
-  /** Types this element can use. The first is offered first for a new tag. */
-  roles: Role[];
-  inputRef: RefObject<HTMLInputElement | null>;
+  /** Kinds of tag this element can use. The first is offered first for a new tag. */
+  kinds: TagKind[];
+  label?: string;
+  inputRef?: RefObject<HTMLInputElement | null>;
   onPick: (name: string) => void;
-  onCreate: (name: string, role: Role) => void;
+  onCreate: (name: string, kind: TagKind) => void;
 }) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
@@ -24,15 +31,15 @@ export default function TagPicker({ project, value, roles, inputRef, onPick, onC
   const [active, setActive] = useState(-1);
 
   const name = (typed ?? '').trim();
-  const usable = project.tags.filter(tag => roles.includes(tag.role));
+  const usable = project.tags.filter(tag => kinds.includes(kindOf(tag)));
   const taken = project.tags.find(tag => tag.name === name);
   const problem = !name || taken ? null : tagNameProblem(project, name);
-  const wrongType = taken && !roles.includes(taken.role) ? `${name} is an input, so a coil cannot use it.` : null;
+  const wrongType = taken && !kinds.includes(kindOf(taken)) ? wrongKind(taken, kinds) : null;
   // An exact match goes first, so Enter uses the tag that was typed.
   const options: Option[] = [
     ...usable.filter(tag => tag.name.toLowerCase().includes(name.toLowerCase()))
-      .sort((a, b) => Number(b.name === name) - Number(a.name === name)).map(tag => ({ name: tag.name, role: tag.role, isNew: false })),
-    ...(name && !taken && !problem ? roles.map(role => ({ name, role, isNew: true })) : []),
+      .sort((a, b) => Number(b.name === name) - Number(a.name === name)).map(tag => ({ name: tag.name, role: kindOf(tag), isNew: false })),
+    ...(name && !taken && !problem ? kinds.map(role => ({ name, role, isNew: true })) : []),
   ];
   const shown = open && options.length > 0;
 
@@ -74,19 +81,19 @@ export default function TagPicker({ project, value, roles, inputRef, onPick, onC
 
   const message = problem ?? wrongType;
   return <div className="tag-picker">
-    <label htmlFor={id}>Tag</label>
+    <label htmlFor={id}>{label}</label>
     <input id={id} ref={inputRef} role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={`${id}-list`}
       aria-activedescendant={shown && options[active] ? `${id}-${active}` : undefined}
       aria-invalid={Boolean(message)} aria-describedby={message ? `${id}-error` : undefined}
       autoComplete="off" spellCheck={false} placeholder="Choose or type a new name" value={typed ?? value}
       onFocus={event => event.target.select()} onClick={show} onBlur={leave} onKeyDown={onKeyDown}
       onChange={event => { setTyped(event.target.value); setOpen(true); setActive(event.target.value.trim() ? 0 : -1); }} />
-    <ul id={`${id}-list`} ref={list} role="listbox" aria-label="Tags" hidden={!shown}>
+    <ul id={`${id}-list`} ref={list} role="listbox" aria-label={label === 'Tag' ? 'Tags' : `${label} tags`} hidden={!shown}>
       {options.map((option, index) => <li key={`${option.isNew}:${option.role}:${option.name}`} id={`${id}-${index}`} role="option"
         aria-selected={index === active} className={option.isNew ? 'is-new' : undefined}
         onMouseDown={event => event.preventDefault()} onClick={() => pick(option)}>
-        {option.isNew ? <span>New {roleNames[option.role].toLowerCase()} “{option.name}”</span> :
-          <><span>{option.name}</span> <small>{roleNames[option.role]}</small></>}
+        {option.isNew ? <span>New {kindNames[option.role].toLowerCase()} “{option.name}”</span> :
+          <><span>{option.name}</span> <small>{kindNames[option.role]}</small></>}
       </li>)}
     </ul>
     {message && <p id={`${id}-error`} role="alert" className="field-error">{message}</p>}

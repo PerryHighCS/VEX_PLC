@@ -3,8 +3,8 @@ import { flattenBranches } from '../project/branches';
 import { createAssignments, settingSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, settingTags, validName } from '../project/file';
-import { isCoilType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
-  type Rung } from '../project/types';
+import { isCoilType, isIntegerType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+  type Rung, type Value } from '../project/types';
 import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
   resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 
@@ -71,13 +71,17 @@ export function insertContact(source: Project, selection: Selection, type: Conta
   const series = seriesAt(project.rungs, sel.rung, home);
   if (!series) return { project: source, sel: selection };
   const after = selKind(sel) === 'element' ? sel.trail[sel.trail.length - 1] + 1 : series.length;
-  return insertAt(project, sel.rung, home, Math.min(after, beforeCoil(series)), { type, id: 0, tag });
+  return insertAt(project, sel.rung, home, Math.min(after, beforeCoil(series)), makeLeaf(type, tag));
+}
+/** A new element. Compares and MOVE start with the value 0. */
+export function makeLeaf(type: LeafType, tag: string): Leaf {
+  return isIntegerType(type) ? { type, id: 0, tag, value: 0 } : { type, id: 0, tag };
 }
 
 /** Coils end a path. A second coil goes on its own branch path. */
 export function insertCoil(source: Project, selection: Selection, tag = '', type: CoilType = 'coil'): Edit {
   const { project, sel } = target(source, selection);
-  const leaf: Leaf = { type, id: 0, tag };
+  const leaf = makeLeaf(type, tag);
   let home = homeOf(sel);
   // Leave contact-only branches: their paths rejoin before the coil.
   while (home.length) {
@@ -195,8 +199,13 @@ function mapLeaves(project: Project, change: (leaf: Leaf) => Leaf): Project {
     isBranch(element) ? { ...element, paths: element.paths.map(path => path.map(visit)) } : change(element);
   return { ...project, rungs: project.rungs.map(rung => ({ ...rung, elements: rung.elements.map(visit) })) };
 }
-export function updateLeaf(project: Project, id: number, patch: { type?: LeafType; tag?: string }): Project {
-  return mapLeaves(project, leaf => leaf.id === id ? { ...leaf, ...patch } : leaf);
+/** Change an element. A compare or MOVE keeps a value, starting at 0; other types have none. */
+export function updateLeaf(project: Project, id: number, patch: { type?: LeafType; tag?: string; value?: Value }): Project {
+  return mapLeaves(project, leaf => {
+    if (leaf.id !== id) return leaf;
+    const { value, ...next } = { ...leaf, ...patch };
+    return isIntegerType(next.type) ? { ...next, value: value ?? 0 } : next;
+  });
 }
 export function selectedLeaf(project: Project, sel: Selection): Leaf | null {
   const element = sel && elementAt<Leaf>(project.rungs, sel);
@@ -225,7 +234,11 @@ export function locate(project: Project, id: number): Selection {
 export function tagUses(project: Project): Map<string, number> {
   const uses = new Map<string, number>();
   const add = (name: string) => uses.set(name, (uses.get(name) ?? 0) + 1);
-  mapLeaves(project, leaf => { if (leaf.tag) add(leaf.tag); return leaf; });
+  mapLeaves(project, leaf => {
+    if (leaf.tag) add(leaf.tag);
+    if (typeof leaf.value === 'string' && leaf.value) add(leaf.value);
+    return leaf;
+  });
   for (const name of [...uses.keys()]) {
     for (const source of settingSources([name], project.hardware)) if (project.tags.some(tag => tag.name === source)) add(source);
   }
@@ -248,8 +261,26 @@ function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string
     return [name, keep ? project.hardware[previous] : defaults[name]];
   })) };
 }
-export function addTag(project: Project, name: string, role: ProjectTag['role']): Project {
-  return withTags(project, [...project.tags, { name, role, comment: '' }]);
+/** A kind of tag: a bit with its role, or an integer, which is internal. */
+export type TagKind = ProjectTag['role'] | 'integer';
+export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? 'integer' : tag.role;
+const ofKind = (kind: TagKind): Pick<ProjectTag, 'role' | 'type' | 'initial'> =>
+  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } : { role: kind };
+export function addTag(project: Project, name: string, kind: TagKind): Project {
+  // In the order the file reader gives: name, role, comment, then an integer's type and start value.
+  const { role, ...integer } = ofKind(kind);
+  return withTags(project, [...project.tags, { name, role, comment: '', ...integer }]);
+}
+/** Make a tag another kind. An integer becoming a bit loses its start value; a bit becoming an integer starts at 0. */
+export function setTagKind(project: Project, name: string, kind: TagKind): Project {
+  return withTags(project, project.tags.map(tag => {
+    if (tag.name !== name || kindOf(tag) === kind) return tag;
+    const { type: _type, initial: _initial, ...bit } = tag;
+    return { ...bit, ...ofKind(kind), ...(kind === 'integer' && tag.type === 'int' ? { initial: tag.initial } : {}) };
+  }));
+}
+export function setInitial(project: Project, name: string, initial: number): Project {
+  return withTags(project, project.tags.map(tag => tag.name === name && tag.type === 'int' ? { ...tag, initial } : tag));
 }
 /** Point every motor setting taken from one tag at another, or at none. */
 function redirect(project: Project, from: string, to: string): Project {
@@ -259,15 +290,15 @@ function redirect(project: Project, from: string, to: string): Project {
 }
 export function renameTag(project: Project, from: string, to: string): Project {
   const next = withTags(project, project.tags.map(tag => tag.name === from ? { ...tag, name: to } : tag), { from, to });
-  return redirect(mapLeaves(next, leaf => leaf.tag === from ? { ...leaf, tag: to } : leaf), from, to);
+  return redirect(mapLeaves(next, leaf => ({ ...leaf, ...(leaf.tag === from ? { tag: to } : {}), ...(leaf.value === from ? { value: to } : {}) })), from, to);
 }
-export function updateTag(project: Project, name: string, patch: Partial<Pick<ProjectTag, 'role' | 'comment'>>): Project {
+export function updateTag(project: Project, name: string, patch: Partial<Pick<ProjectTag, 'comment'>>): Project {
   return withTags(project, project.tags.map(tag => tag.name === name ? { ...tag, ...patch } : tag));
 }
 /** Elements that used the tag stay on the ladder, unassigned. */
 export function deleteTag(project: Project, name: string): Project {
   const next = withTags(project, project.tags.filter(tag => tag.name !== name));
-  return redirect(mapLeaves(next, leaf => leaf.tag === name ? { ...leaf, tag: '' } : leaf), name, '');
+  return redirect(mapLeaves(next, leaf => ({ ...leaf, ...(leaf.tag === name ? { tag: '' } : {}), ...(leaf.value === name ? { value: '' } : {}) })), name, '');
 }
 export function setHardware(project: Project, name: string, draft: AssignmentDraft): Project {
   // Setting tags are tag names, chosen from a list, so they keep their full length.

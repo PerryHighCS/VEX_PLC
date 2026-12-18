@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeUtf8 } from '../src/ir/strict';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element } from '../src/project/types';
-import { branch, latchProject, leaf, project } from '../test-support/project';
+import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
 const rejected = (value: unknown) => {
   const result = openProject(typeof value === 'string' ? value : JSON.stringify(value));
@@ -123,5 +123,44 @@ describe('project files', () => {
     let nested: Element[] = [];
     for (let i = 0; i <= projectLimits.branchDepth; ++i) nested = [branch(nested, [])];
     expect(rejected(project([nested], []))).toContain('nested too deeply');
+  });
+});
+
+describe('integer tags, compares, and Move in project files', () => {
+  const counting = () => project([
+    [leaf('no', 1, 'I0'), valued('move', 2, 'Count', 'Limit')],
+    [valued('le', 3, 'Count', -2147483648), leaf('coil', 4, 'Q0')],
+  ], ['I0', 'Q0', 'Count', 'Limit'], { Count: -3, Limit: 2147483647 });
+  // Loosely typed so tests can break the file.
+  const broken = (edit: (data: any) => void) => {
+    const data = JSON.parse(saveProject(counting()));
+    edit(data);
+    return data;
+  };
+  it('saves and opens integer tags and valued elements', () => {
+    const source = counting();
+    const saved = JSON.parse(saveProject(source));
+    expect(saved.tags[2]).toEqual({ name: 'Count', role: 'internal', comment: '', type: 'int', initial: -3 });
+    expect(saved.rungs[0].elements[1]).toEqual({ type: 'move', id: 2, tag: 'Count', value: 'Limit' });
+    expect(openProject(saveProject(source))).toEqual({ ok: true, project: source });
+  });
+  it('saves bits as before integers existed, so older editors can open them', () => {
+    expect(Object.keys(JSON.parse(saveProject(latchProject())).tags[0])).toEqual(['name', 'role', 'comment']);
+  });
+  it('refuses broken integer tags and values', () => {
+    expect(rejected(broken(data => { data.tags[2].type = 'real'; }))).toBe('Tag Count: unsupported type.');
+    expect(rejected(broken(data => { data.tags[2].role = 'output'; }))).toBe('Tag Count: integer tags must be internal.');
+    expect(rejected(broken(data => { delete data.tags[2].initial; }))).toBe('Tag: missing initial.');
+    expect(rejected(broken(data => { data.tags[2].initial = 2147483648; }))).toMatch('start value must be a whole number');
+    expect(rejected(broken(data => { data.tags[2].initial = 1.5; }))).toMatch('start value must be a whole number');
+    expect(rejected(broken(data => { data.tags[0].initial = 0; }))).toMatch('unknown field');
+    expect(rejected(broken(data => { delete data.rungs[0].elements[1].value; }))).toBe('Rung 1 element: missing value.');
+    expect(rejected(broken(data => { data.rungs[0].elements[1].value = 'Gone'; }))).toMatch('the value must be');
+    expect(rejected(broken(data => { data.rungs[1].elements[0].value = -2147483649; }))).toMatch('the value must be');
+    expect(rejected(broken(data => { data.rungs[1].elements[0].value = true; }))).toMatch('the value must be');
+    expect(rejected(broken(data => { data.rungs[0].elements[0].value = 1; }))).toMatch('unknown field');
+  });
+  it('opens an unfinished value', () => {
+    expect(openProject(JSON.stringify(broken(data => { data.rungs[0].elements[1].value = ''; }))).ok).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, motorPairExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -223,4 +223,11 @@ it('runs integer tags, every compare, and MOVE in the production runtime', () =>
   const compares = (count: number) => ({ EQ: count === 3, NE: count !== 3, GT: count > 3, GE: count >= 3, LT: count < 3, LE: count <= 3 });
   expect(scans).toEqual([-2, 3, 3, -2147483648, -2147483648].map(count =>
     ({ I0: expect.any(Boolean), I1: expect.any(Boolean), Count: count, Limit: 3, ...compares(count) })));
+});
+
+// The editor's own compiler output for compares and Move, run in the production runtime.
+it('runs the Integer display test example from the editor', () => {
+  const scans = run(integerExample(), [{}, { Small: true }, {}, { Wide: true }, { Clear: true }, {}, { Small: true, Clear: true }]);
+  expect(scans.map(scan => scan.Count)).toEqual([7, 1234, 1234, -2147483648, 0, 0, 0]);
+  expect(scans.map(scan => scan.NotZero)).toEqual([true, true, true, true, false, false, false]);
 });
