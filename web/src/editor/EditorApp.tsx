@@ -16,7 +16,7 @@ import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
 import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
-  tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
+  setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
 import ExamplesDialog from './ExamplesDialog';
 import { editorReducer, startEditor } from './history';
@@ -263,7 +263,10 @@ export default function EditorApp() {
 
     <div className="print-only printed-title">
       <img src={`${import.meta.env.BASE_URL}plc-brain.svg`} width="40" height="40" alt="" />
-      <h1>{project.name}</h1>
+      <div>
+        <h1>{project.name}</h1>
+        {project.description && <p className="printed-description">{project.description}</p>}
+      </div>
     </div>
     <div className="panel">
       <div ref={head} className="panel-head">
@@ -291,12 +294,23 @@ export default function EditorApp() {
             ]} />
             <input ref={fileInput} type="file" hidden accept=".json,application/json" aria-label="Open a ladder project" onChange={chooseFile} />
             <input ref={binaryInput} type="file" hidden accept=".bin" aria-label="Import a VEX binary" onChange={chooseFile} />
-            <CommitField label="Program name" hideLabel placeholder="Program name" value={project.name === untitled ? '' : project.name} onCommit={entered => {
-              const name = entered || untitled;
-              const problem = tagNameProblem({ ...project, tags: [] }, name) && 'Use a program name of at most 128 bytes.';
-              if (!problem) change(current => ({ ...current, name }));
-              return problem || null;
-            }} />
+            <div className="program-fields">
+              <CommitField label="Program name" hideLabel placeholder="Program name" value={project.name === untitled ? '' : project.name} onCommit={entered => {
+                const name = entered || untitled;
+                const problem = tagNameProblem({ ...project, tags: [] }, name) && 'Use a program name of at most 128 bytes.';
+                if (!problem) change(current => ({ ...current, name }));
+                return problem || null;
+              }} />
+              <CommitField label="Program Description" hideLabel placeholder="Program Description" value={project.description ?? ''}
+                onCommit={entered => {
+                  // The project file's limit, so the field never keeps text the project refused.
+                  if (new TextEncoder().encode(entered).length > projectLimits.commentBytes) {
+                    return `Use a description of at most ${projectLimits.commentBytes} bytes.`;
+                  }
+                  change(current => setDescription(current, entered));
+                  return null;
+                }} />
+            </div>
             <StatusBar status={status} problems={ladderProblems} />
           </div>
           <p className="note file-status" role="status">{autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
@@ -348,6 +362,7 @@ export default function EditorApp() {
     <ExamplesDialog open={examplesOpen} onClose={() => setExamplesOpen(false)}
       onLoad={(example, name) => { setExamplesOpen(false); replace(example, `Loaded the example ${name}.`); }} />
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
+      description={project.description ?? ''}
       onReadStart={() => { downloading.current = ++opening.current; downloadFrom.current = current.current.text; }}
       onRead={({ project: stored }, slot) => {
         if (downloading.current !== opening.current) {

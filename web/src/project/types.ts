@@ -64,6 +64,11 @@ export interface Project {
   format: 'vex-plc-project';
   version: 1;
   name: string;
+  /**
+   * The student's note about the program, which an upload writes to the Brain as its description.
+   * Left out when empty, so editors from before it can still open the project.
+   */
+  description?: string;
   tags: ProjectTag[];
   rungs: Rung[];
   /** Settings for input and output tags, kept as text so unfinished values survive Save. */

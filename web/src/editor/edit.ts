@@ -19,6 +19,12 @@ export function blankProject(): Project {
     rungs: [{ id: 1, comment: '', elements: [] }], hardware: {} };
 }
 
+/** Set the program's description, kept after its name as a saved file lists it, and left out when empty. */
+export function setDescription(project: Project, text: string): Project {
+  const { format, version, name, description: _, ...rest } = project;
+  return { format, version, name, ...(text ? { description: text } : {}), ...rest };
+}
+
 const hasCoil = (element: Element): boolean =>
   isBranch(element) ? element.paths.some(path => path.some(hasCoil)) : isCoilType(element.type);
 const beforeCoil = (series: readonly Element[]) => {

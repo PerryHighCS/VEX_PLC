@@ -78,8 +78,10 @@ export function openProject(text: string): OpenedProject {
 function readProject(data: unknown): Project {
   requireValid(record(data) && data.format === 'vex-plc-project', 'Expected a VEX PLC ladder project.');
   requireValid(data.version === 1, 'This project was saved by a newer version of the editor.');
-  const root = object(data, ['format', 'version', 'name', 'tags', 'rungs', 'hardware'], 'Project');
+  const keys = ['format', 'version', 'name', 'tags', 'rungs', 'hardware'];
+  const root = object(data, Object.hasOwn(data, 'description') ? [...keys, 'description'] : keys, 'Project');
   requireValid(validName(root.name), 'The project name is invalid.');
+  const description = root.description === undefined ? '' : comment(root.description, 'Project description');
 
   requireValid(Array.isArray(root.tags) && root.tags.length <= projectLimits.tags, 'The project has too many tags.');
   const roles = new Map<string, ProjectTag['role']>();
@@ -150,7 +152,7 @@ function readProject(data: unknown): Project {
   const defaults = createAssignments(physical);
   const hardware: Assignments = Object.fromEntries(physical.map(({ name }) =>
     [name, saved.has(name) ? readDraft(saved.get(name), `Hardware settings for ${name}`) : defaults[name]]));
-  return { format: 'vex-plc-project', version: 1, name: root.name, tags, rungs, hardware };
+  return { format: 'vex-plc-project', version: 1, name: root.name, ...(description ? { description } : {}), tags, rungs, hardware };
 }
 
 /** A number an integer tag can hold. */
