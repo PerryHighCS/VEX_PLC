@@ -1,4 +1,4 @@
-import type { Assignments, Binding, HardwareTag, ThreeWirePort } from './types';
+import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, ThreeWirePort } from './types';
 
 export const digitalPorts: ThreeWirePort[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 export const motorPorts = Array.from({ length: 21 }, (_, index) => String(index + 1));
@@ -24,6 +24,7 @@ export function createAssignments(tags: HardwareTag[]): Assignments {
     velocityPct: '50',
     mode: 'run',
     direction: 'forward',
+    directionTag: '',
     stopMode: 'coast',
     targetPositionDeg: '',
     onPositionPct: '',
@@ -31,7 +32,28 @@ export function createAssignments(tags: HardwareTag[]): Assignments {
   }]));
 }
 
-export function validateAssignments(tags: HardwareTag[], assignments: Assignments): AssignmentValidation {
+/** Whether a draft runs a motor (rather than moving it to a position), so it has a direction. */
+const runs = (draft: AssignmentDraft | undefined) =>
+  draft?.device === 'threeWireMotor' || (draft?.device === 'motor' && draft.mode === 'run');
+
+/** Tags that set the direction of the given motor tags. They are in use as much as the motors are. */
+export function directionSources(names: Iterable<string>, assignments: Assignments): string[] {
+  const found = new Set<string>();
+  for (const name of names) {
+    const draft = Object.hasOwn(assignments, name) ? assignments[name] : undefined;
+    if (draft && runs(draft) && draft.direction === 'tag' && draft.directionTag) found.add(draft.directionTag);
+  }
+  return [...found];
+}
+
+const pairRule = 'Two motors can share a port only as a forward and reverse pair: both run, with fixed opposite directions';
+
+/**
+ * `tagNames` lists every tag in the project, for choosing a direction tag. It defaults to the tags being checked.
+ * Two motor tags that run with fixed opposite directions may share a port; exactly one ON runs it, and both ON stop it.
+ */
+export function validateAssignments(tags: HardwareTag[], assignments: Assignments,
+  tagNames: readonly string[] = tags.map(tag => tag.name)): AssignmentValidation {
   const errors: Record<string, AssignmentErrors> = Object.fromEntries(tags.map(tag => [tag.name, {}]));
   const resources = new Map<string, string[]>();
   const bindings: [string, Binding][] = [];
@@ -58,8 +80,15 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
       if (!draft.velocityPct.trim() || !Number.isFinite(velocity) || velocity < 0 || velocity > 100) {
         error.velocityPct = 'Enter a velocity from 0 to 100%.';
       }
-      if ((device === 'threeWireMotor' || draft.mode === 'run') &&
-          !['forward', 'reverse'].includes(draft.direction)) error.direction = 'Choose a direction.';
+      let direction: DirectionSetting = draft.direction === 'reverse' ? 'reverse' : 'forward';
+      if (device === 'threeWireMotor' || draft.mode === 'run') {
+        if (draft.direction === 'tag') {
+          if (!draft.directionTag) error.direction = 'Choose the tag that sets the direction.';
+          else if (draft.directionTag === tag.name) error.direction = 'Choose another tag. A motor cannot set its own direction.';
+          else if (!tagNames.includes(draft.directionTag)) error.direction = `Tag ${draft.directionTag} does not exist.`;
+          else direction = { tag: draft.directionTag };
+        } else if (!['forward', 'reverse'].includes(draft.direction)) error.direction = 'Choose a direction.';
+      }
       if (device === 'motor') {
         if (!['run', 'position'].includes(draft.mode)) error.mode = 'Choose a motor action.';
         if (!['coast', 'brake', 'hold'].includes(draft.stopMode)) error.stopMode = 'Choose a stop mode.';
@@ -70,10 +99,10 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
         if (!Object.keys(error).length) bindings.push([tag.name, {
           device, port: Number(draft.port), velocityPct: velocity, stopMode: draft.stopMode,
           ...(draft.mode === 'position' ? { mode: 'position' as const, targetPositionDeg: target } :
-            { mode: 'run' as const, direction: draft.direction }),
+            { mode: 'run' as const, direction }),
         }]);
       } else if (!Object.keys(error).length) {
-        bindings.push([tag.name, { device, port: draft.port as ThreeWirePort, velocityPct: velocity, direction: draft.direction }]);
+        bindings.push([tag.name, { device, port: draft.port as ThreeWirePort, velocityPct: velocity, direction }]);
       }
     } else if (device === 'servo') {
       for (const field of ['onPositionPct', 'offPositionPct'] as const) {
@@ -89,9 +118,21 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     }
   }
   for (const names of resources.values()) {
-    if (names.length > 1) for (const name of names) errors[name].port = `Port is also assigned to ${names.filter(other => other !== name).join(', ')}.`;
+    if (names.length < 2) continue;
+    const pair = names.length === 2 ? pairProblem(assignments[names[0]], assignments[names[1]]) : 'Only two motors can share a port.';
+    if (pair === null) continue;
+    for (const name of names) errors[name].port = `Port is also assigned to ${names.filter(other => other !== name).join(', ')}. ${pair}`;
   }
   const assigned = tags.filter(tag => Object.keys(errors[tag.name]).length === 0).length;
   if (assigned !== tags.length) return { ok: false, errors, assigned };
   return { ok: true, errors, assigned, hardware: Object.fromEntries(bindings) };
+}
+
+/** Null when two drafts on one port form a forward/reverse pair, else what is wrong. */
+function pairProblem(a: AssignmentDraft, b: AssignmentDraft): string | null {
+  if (!runs(a) || !runs(b) || a.device !== b.device) return `${pairRule}.`;
+  if (a.direction === 'tag' || b.direction === 'tag') return `${pairRule}, not directions from a tag.`;
+  if (a.direction === b.direction) return `${pairRule}. Make one forward and the other reverse.`;
+  if (a.device === 'motor' && a.stopMode !== b.stopMode) return `${pairRule}, and the same "When OFF" setting.`;
+  return null;
 }

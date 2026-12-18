@@ -97,6 +97,16 @@ StringView trimmed(StringView value) {
   return value;
 }
 
+} // namespace
+
+bool motor_pair(const HardwareBinding& a, const HardwareBinding& b) {
+  if (a.device != b.device || a.port != b.port) return false;
+  if (a.direction_tag != no_tag || b.direction_tag != no_tag || a.direction == b.direction) return false;
+  if (a.device == Device::three_wire_motor) return true;
+  return a.device == Device::motor && a.mode == MotorMode::run && b.mode == MotorMode::run && a.stop_mode == b.stop_mode;
+}
+
+namespace {
 class Validator {
   const Json& root_;
   LoadedProgram& output_;
@@ -280,11 +290,22 @@ class Validator {
     if (target.device == Device::motor || target.device == Device::three_wire_motor) {
       if (!numeric(value, "velocityPct", target.velocity_pct, 0, 100, path)) return false;
       if (target.device == Device::three_wire_motor || target.mode == MotorMode::run) {
-        std::string direction;
-        if (!text(value, "direction", direction, path)) return false;
-        if (direction == "forward") target.direction = Direction::forward;
-        else if (direction == "reverse") target.direction = Direction::reverse;
-        else return fail(path + ": unknown direction.");
+        const auto* setting = field(value, "direction", path);
+        if (!setting) return false;
+        if (setting->is_object()) {
+          // { "tag": name }: reverse while that tag is ON.
+          std::string name;
+          if (!object(*setting, {"tag"}, path + ".direction") || !text(*setting, "tag", name, path + ".direction")) return false;
+          const auto tag = indices_.find(name);
+          if (tag == indices_.end()) return fail(path + ": undeclared direction tag " + name + ".");
+          target.direction_tag = tag->second;
+        } else {
+          std::string direction;
+          if (!text(value, "direction", direction, path)) return false;
+          if (direction == "forward") target.direction = Direction::forward;
+          else if (direction == "reverse") target.direction = Direction::reverse;
+          else return fail(path + ": unknown direction.");
+        }
       }
     }
     return true;
@@ -293,7 +314,8 @@ class Validator {
     const auto* values = field(root_, "hardware", "program");
     if (!values) return false;
     if (!values->is_object()) return fail("hardware: expected an object.");
-    std::array<bool, 8> triport{}; std::array<bool, 21> smart{};
+    std::array<std::uint16_t, 8> triport; std::array<std::uint16_t, 21> smart;
+    triport.fill(no_tag); smart.fill(no_tag);
     for (auto it = values->begin(); it != values->end(); ++it) {
       const auto tag = indices_.find(it.key());
       if (tag == indices_.end()) return fail("hardware: undeclared tag " + it.key() + ".");
@@ -303,9 +325,15 @@ class Validator {
       const std::string path = "hardware." + it.key();
       if (!binding(it.value(), resolved, path)) return false;
       if ((role == Role::input) != (resolved.device == Device::digital_input)) return fail(path + ": incompatible device and tag role.");
-      bool& used = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
-      if (used) return fail(path + ": port is assigned more than once.");
-      used = true;
+      if (resolved.direction_tag == tag->second) return fail(path + ": a motor cannot take its direction from its own tag.");
+      auto& owner = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
+      if (owner == no_tag) { owner = tag->second; continue; }
+      auto& first = output_.hardware[owner];
+      if (first.partner != no_tag) return fail(path + ": port is assigned to more than two tags.");
+      if (!motor_pair(first, resolved))
+        return fail(path + ": port is assigned more than once. Only a forward/reverse motor pair may share a port.");
+      first.partner = tag->second;
+      resolved.partner = owner;
     }
     for (std::size_t i = 0; i < output_.tag_names.size(); ++i) {
       if (output_.program.tags[i] != Role::internal && output_.hardware[i].device == Device::none)

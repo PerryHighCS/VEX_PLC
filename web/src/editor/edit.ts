@@ -1,5 +1,5 @@
 // Student-facing edits on a ladder project. Pure: no React, browser, or storage access.
-import { createAssignments } from '../hardware/assignments';
+import { createAssignments, directionSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
 import { isCoilType, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
@@ -202,9 +202,14 @@ export function locate(project: Project, id: number): Selection {
   }
   return null;
 }
+/** Ladder elements using each tag, plus each motor on the ladder whose direction a tag sets. */
 export function tagUses(project: Project): Map<string, number> {
   const uses = new Map<string, number>();
-  mapLeaves(project, leaf => { if (leaf.tag) uses.set(leaf.tag, (uses.get(leaf.tag) ?? 0) + 1); return leaf; });
+  const add = (name: string) => uses.set(name, (uses.get(name) ?? 0) + 1);
+  mapLeaves(project, leaf => { if (leaf.tag) add(leaf.tag); return leaf; });
+  for (const name of [...uses.keys()]) {
+    for (const source of directionSources([name], project.hardware)) if (project.tags.some(tag => tag.name === source)) add(source);
+  }
   return uses;
 }
 
@@ -227,9 +232,14 @@ function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string
 export function addTag(project: Project, name: string, role: ProjectTag['role']): Project {
   return withTags(project, [...project.tags, { name, role, comment: '' }]);
 }
+/** Point every motor that takes its direction from one tag at another, or at none. */
+function redirect(project: Project, from: string, to: string): Project {
+  return { ...project, hardware: Object.fromEntries(Object.entries(project.hardware).map(([name, draft]) =>
+    [name, draft.directionTag === from ? { ...draft, directionTag: to } : draft])) };
+}
 export function renameTag(project: Project, from: string, to: string): Project {
   const next = withTags(project, project.tags.map(tag => tag.name === from ? { ...tag, name: to } : tag), { from, to });
-  return mapLeaves(next, leaf => leaf.tag === from ? { ...leaf, tag: to } : leaf);
+  return redirect(mapLeaves(next, leaf => leaf.tag === from ? { ...leaf, tag: to } : leaf), from, to);
 }
 export function updateTag(project: Project, name: string, patch: Partial<Pick<ProjectTag, 'role' | 'comment'>>): Project {
   return withTags(project, project.tags.map(tag => tag.name === name ? { ...tag, ...patch } : tag));
@@ -237,9 +247,11 @@ export function updateTag(project: Project, name: string, patch: Partial<Pick<Pr
 /** Elements that used the tag stay on the ladder, unassigned. */
 export function deleteTag(project: Project, name: string): Project {
   const next = withTags(project, project.tags.filter(tag => tag.name !== name));
-  return mapLeaves(next, leaf => leaf.tag === name ? { ...leaf, tag: '' } : leaf);
+  return redirect(mapLeaves(next, leaf => leaf.tag === name ? { ...leaf, tag: '' } : leaf), name, '');
 }
 export function setHardware(project: Project, name: string, draft: AssignmentDraft): Project {
-  const bounded = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, value.slice(0, 64)])) as unknown as AssignmentDraft;
+  // The direction tag is a tag name, chosen from the list, so it keeps its full length.
+  const bounded = Object.fromEntries(Object.entries(draft).map(([key, value]) =>
+    [key, key === 'directionTag' ? value : value.slice(0, 64)])) as unknown as AssignmentDraft;
   return { ...project, hardware: Object.fromEntries(Object.entries(project.hardware).map(([key, value]) => [key, key === name ? bounded : value])) };
 }

@@ -3,13 +3,15 @@ export type Binding =
   | { device: 'digitalInput'; port: ThreeWirePort }
   | { device: 'digitalOutput'; port: ThreeWirePort }
   | { device: 'led'; port: ThreeWirePort }
-  | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: number; direction: Direction }
+  | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: number; direction: DirectionSetting }
   | { device: 'servo'; port: ThreeWirePort; onPositionPct: number; offPositionPct: number }
   | { device: 'motor'; port: number; velocityPct: number; stopMode: StopMode } & (
-      { mode: 'run'; direction: Direction } | { mode: 'position'; targetPositionDeg: number }
+      { mode: 'run'; direction: DirectionSetting } | { mode: 'position'; targetPositionDeg: number }
     );
 
 export type Direction = 'forward' | 'reverse';
+/** A fixed direction, or a tag: reverse while it is ON, forward while it is OFF. */
+export type DirectionSetting = Direction | { tag: string };
 export type StopMode = 'coast' | 'brake' | 'hold';
 
 export interface HardwareTag {
@@ -24,7 +26,9 @@ export interface AssignmentDraft {
   port: string;
   velocityPct: string;
   mode: 'run' | 'position';
-  direction: Direction;
+  /** 'tag' takes the direction from directionTag. */
+  direction: Direction | 'tag';
+  directionTag: string;
   stopMode: StopMode;
   targetPositionDeg: string;
   onPositionPct: string;

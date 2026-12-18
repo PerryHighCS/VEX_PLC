@@ -36,7 +36,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 - `rungs`: run top to bottom. `elements` is a series, left to right.
 - Elements: contacts `no` (normally open), `nc` (normally closed), `rising` (rising edge, P), and `falling` (falling edge, N); coils `coil`, `set`, and `reset`; or `branch` with two or more parallel `paths`. Each path is another series. Editors from before 2026-12-17 refuse a project that uses the edge or set/reset types.
 - `id`: a positive integer, unique across all rungs and elements. It stays with the element through edits and appears in diagnostics and in the IR. Branches have no ID; problems with a branch are reported on its rung.
-- `hardware`: the mapping controls' values for input and output tags, kept as text. Missing entries get defaults.
+- `hardware`: the mapping controls' values for input and output tags, kept as text. Missing entries get defaults. `direction` is `forward`, `reverse`, or `tag`; with `tag`, `directionTag` names the tag that reverses the motor while ON, and is otherwise `""`. A tag name, it may be up to 128 UTF-8 bytes, unlike the other fields' 64 characters. Renaming or deleting that tag updates or clears it. Projects saved before `directionTag` existed open with it set to `""`.
 
 ## Unfinished and invalid files
 

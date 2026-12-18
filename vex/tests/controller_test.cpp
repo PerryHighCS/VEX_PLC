@@ -149,6 +149,56 @@ int main(int argc, char** argv) {
   hardware.shutdown(); check(driver.events.back().op=="led" && driver.events.back().value==0, "LED fault off");
   check(driver.count("digital")==0, "LED never uses digital output polarity");
 
+  // Direction from a tag: reverse while the tag is ON, switching while the motor runs.
+  binding = {}; binding.device=Device::motor; binding.port=1; binding.velocity_pct=30; binding.direction_tag=0;
+  check(bool(hardware.configure(program)), "configure direction from tag");
+  outputs = {}; outputs[2]=true;
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="run" && driver.events.back().value==30, "direction tag OFF runs forward");
+  outputs[0]=true;
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="run" && driver.events.back().value==-30, "direction tag ON runs reverse");
+  outputs[2]=false;
+  check(bool(hardware.write(outputs)) && driver.events.back().op=="stop", "run tag OFF stops whatever the direction");
+  binding.direction_tag=2;
+  check(!hardware.configure(program), "a motor cannot take its direction from its own tag");
+  binding.direction_tag=max_tags;
+  check(!hardware.configure(program), "direction tag out of range");
+  binding.direction_tag=no_tag; binding.direction=Direction::forward;
+  {
+    // A forward/reverse pair: two output tags on Smart Port 3.
+    LoadedProgram paired;
+    paired.program.tags = {Role::output, Role::output};
+    paired.program.networks = {{{{Opcode::constant,0,1},{Opcode::write,0,1}},1}, {{{Opcode::constant,0,2},{Opcode::write,1,2}},2}};
+    paired.hardware.resize(2);
+    paired.hardware[0].device=Device::motor; paired.hardware[0].port=3; paired.hardware[0].velocity_pct=40;
+    paired.hardware[0].stop_mode=StopMode::brake; paired.hardware[0].partner=1;
+    paired.hardware[1]=paired.hardware[0]; paired.hardware[1].direction=Direction::reverse; paired.hardware[1].velocity_pct=60; paired.hardware[1].partner=0;
+    const auto attaches=driver.attaches;
+    check(bool(hardware.configure(paired)) && driver.attaches==attaches+1, "a pair attaches one motor");
+    Values pair{};
+    const auto command = [&](bool forward, bool reverse) {
+      pair[0]=forward; pair[1]=reverse; driver.events.clear();
+      check(bool(hardware.write(pair)), "pair write");
+      check(driver.events.size()==1 && driver.events[0].tag==0, "one command, to the shared motor");
+      return driver.events[0];
+    };
+    auto e = command(true, false);
+    check(e.op=="run" && e.value==40, "forward tag runs forward at its speed");
+    e = command(false, true);
+    check(e.op=="run" && e.value==-60, "reverse tag runs reverse at its speed");
+    e = command(true, true);
+    check(e.op=="stop" && e.stop==StopMode::brake, "both ON stops");
+    e = command(false, false);
+    check(e.op=="stop" && e.stop==StopMode::brake, "both OFF stops");
+    driver.events.clear(); hardware.shutdown();
+    check(driver.events.size()==1 && driver.events[0].op=="stop" && driver.events[0].stop==StopMode::coast, "fault stops the shared motor once");
+    paired.hardware[1].direction=Direction::forward;
+    check(!hardware.configure(paired), "pair with the same direction rejected");
+    paired.hardware[1].direction=Direction::reverse; paired.hardware[1].partner=no_tag;
+    check(!hardware.configure(paired), "shared port without a partner rejected");
+    paired.hardware[1].partner=0; paired.hardware[1].stop_mode=StopMode::hold;
+    check(!hardware.configure(paired), "pair with different stop modes rejected");
+  }
+
   // Typed configurations cannot bypass the adapter's independent validation.
   const auto before=driver.attaches;
   binding.port=1; binding.device=Device::servo;

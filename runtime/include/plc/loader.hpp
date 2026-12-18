@@ -14,6 +14,9 @@ constexpr std::uint32_t max_scan_interval_ms = 1000;
 // Every opcode this loader accepts. The Brain binary carries this text so the
 // editor can refuse a program that an older binary would reject on the Brain.
 constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE SET RESET RISE FALL;";
+// Hardware binding features, read the same way: a direction from a tag, and forward/reverse pairs.
+constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR;";
+constexpr std::uint16_t no_tag = 0xFFFF;
 
 enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor };
 enum class Direction { forward, reverse };
@@ -25,12 +28,19 @@ struct HardwareBinding {
   std::uint8_t port = 0;
   double velocity_pct = 0;
   Direction direction = Direction::forward;
+  // Reverse while this tag is ON, forward while it is OFF; no_tag means the fixed direction applies.
+  std::uint16_t direction_tag = no_tag;
+  // The other tag of a forward/reverse pair sharing this port, or no_tag.
+  std::uint16_t partner = no_tag;
   StopMode stop_mode = StopMode::coast;
   MotorMode mode = MotorMode::run;
   double target_position_deg = 0;
   double on_position_pct = 0;
   double off_position_pct = 0;
 };
+// Two motor tags may share a port only as a forward/reverse pair: the same device in run mode,
+// fixed opposite directions, and for Smart Motors the same stop mode.
+bool motor_pair(const HardwareBinding& a, const HardwareBinding& b);
 struct LoadedProgram {
   Program program;
   std::string name;

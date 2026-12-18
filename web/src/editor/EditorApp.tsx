@@ -84,7 +84,7 @@ export default function EditorApp() {
   // Only tags on the ladder need a port, including while the ladder is unfinished.
   const uses = useMemo(() => tagUses(project), [project]);
   const mapped = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
-  const validation = validateAssignments(mapped, project.hardware);
+  const validation = validateAssignments(mapped, project.hardware, project.tags.map(tag => tag.name));
   const unready = mapped.filter(({ name }) => Object.keys(validation.errors[name]).length).map(({ name }) => name);
   const bound = compiled.ok && validation.ok ? bindHardware(compiled.program, validation.hardware) : null;
   // The diagram is stored beside the program, so both have to fit.

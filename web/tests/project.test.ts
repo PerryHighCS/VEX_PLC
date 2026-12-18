@@ -17,6 +17,16 @@ const changed = (edit: (data: any) => void) => {
 };
 
 describe('project files', () => {
+  it('reads motor direction tags, and projects saved before them', () => {
+    const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
+    const read = openProject(JSON.stringify(tagged));
+    expect(read.ok && read.project.hardware.Q0).toMatchObject({ direction: 'tag', directionTag: 'I1' });
+    const older = openProject(JSON.stringify(changed(d => { delete d.hardware.Q0.directionTag; })));
+    expect(older.ok && older.project.hardware.Q0.directionTag).toBe('');
+    expect(rejected(changed(d => { d.hardware.Q0.directionTag = 7; }))).toContain('directionTag');
+    expect(rejected(changed(d => { d.hardware.Q0.directionTag = 'x'.repeat(129); }))).toContain('directionTag');
+    expect(rejected(changed(d => { d.hardware.Q0.direction = 'sideways'; }))).toContain('direction');
+  });
   it('reads UTF-8 and refuses bytes that are not', () => {
     expect(decodeUtf8(new TextEncoder().encode('Démarrage 🚀'), 'f.json')).toBe('Démarrage 🚀');
     for (const bad of [[0xff], [0xc3], [0xed, 0xa0, 0x80]]) {

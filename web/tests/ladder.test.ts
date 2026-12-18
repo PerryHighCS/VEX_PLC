@@ -11,6 +11,17 @@ const problems = (rungs: Element[][], names: string[]) => {
 };
 
 describe('compileProject', () => {
+  it("declares a motor's direction tag, and needs a coil for one that is not an input", () => {
+    const withDirection = (source: ReturnType<typeof project>, tag: string) =>
+      ({ ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor' as const, direction: 'tag' as const, directionTag: tag } } });
+    const input = compileProject(withDirection(project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'I1', 'Q0']), 'I1'));
+    expect(input.ok && input.program.tags.map(tag => tag.name)).toEqual(['I0', 'I1', 'Q0']);
+    expect(input.ok && input.hardwareTags.map(tag => tag.name)).toEqual(['I0', 'I1', 'Q0']);
+    const bit = compileProject(withDirection(project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'M0', 'Q0']), 'M0'));
+    expect(bit.ok ? [] : bit.diagnostics).toContainEqual({ message: "No coil controls M0, which sets a motor's direction." });
+    const written = compileProject(withDirection(project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'I0'), leaf('coil', 4, 'M0')]], ['I0', 'M0', 'Q0']), 'M0'));
+    expect(written.ok).toBe(true);
+  });
   it('asks for a new program name when it has half of a surrogate pair', () => {
     const result = compileProject({ ...latchProject(), name: 'Latch\uD800' });
     expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: 'Give the program a name of 1–128 UTF-8 bytes.' });

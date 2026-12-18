@@ -238,8 +238,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(6);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(8);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
@@ -256,7 +256,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(3);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(4);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
@@ -1019,7 +1019,7 @@ test('asks before deleting a tag only when the ladder uses it', async ({ page })
   await page.getByLabel('Comment for Stop').hover();
   await page.screenshot({ path: test.info().outputPath('tag-hover.png') });
   await remove.click();
-  await expect(dialog).toContainText('The 2 ladder elements that use it will need a new tag.');
+  await expect(dialog).toContainText('The 2 places that use it will need a new tag.');
   await page.screenshot({ path: test.info().outputPath('delete-tag.png') });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(remove).toBeVisible();
@@ -1217,4 +1217,49 @@ test('prints the name, ladder, and tags from either tab', async ({ page }) => {
   await expect(rows.nth(1)).toContainText('Not set up');
   await expect(rows.nth(2)).toContainText('Smart motor, port 3: run forward at 50%, brake when OFF');
   await expect(rows.nth(3)).toContainText('None needed');
+});
+
+test('sets a motor direction from a tag, and pairs two motor tags on one port', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor direction');
+  await setUp(page, 'Run', 'A');
+  await setUp(page, 'Reverse', 'B');
+  const motor = page.getByRole('button', { name: /^Motor: / });
+  await motor.click();
+  await expect(page.getByRole('dialog', { name: 'Set up Motor' }).getByLabel('Motor direction', { exact: true })).toHaveValue('tag');
+  const source = page.getByLabel('Motor direction tag', { exact: true });
+  await expect(source).toHaveValue('Backward');
+  await expect(page.getByText('Reverse while this tag is ON.')).toBeVisible();
+  await expect(source.locator('option')).toHaveText(['Choose a tag', 'Run', 'Reverse', 'Backward']);
+  await source.selectOption('');
+  await expect(page.getByText('Choose the tag that sets the direction.')).toBeVisible();
+  await expect(source).toHaveAttribute('aria-invalid', 'true');
+  await source.selectOption('Backward');
+  await page.getByLabel('Motor port', { exact: true }).selectOption('1');
+  await expect(motor).toContainText('✓');
+  await page.keyboard.press('Escape');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).hardware.Motor).toMatchObject({ device: 'motor', port: 1, direction: { tag: 'Backward' } });
+  expect(runNative(program, [{ Run: true }, { Run: true, Reverse: true }]).map(scan => [scan.Motor, scan.Backward]))
+    .toEqual([[true, false], [true, true]]);
+
+  await menu(page, 'Load example', 'Forward and reverse pair');
+  await setUp(page, 'Forward', 'A');
+  await setUp(page, 'Back', 'B');
+  // The motor form is long enough to cover its button, so Escape closes it.
+  for (const name of ['Ahead', 'Astern']) {
+    await page.getByRole('button', { name: new RegExp(`^${name}: `) }).click();
+    await page.getByLabel(`${name} port`, { exact: true }).selectOption('4');
+    if (name === 'Ahead') await page.keyboard.press('Escape');
+  }
+  const astern = page.getByRole('button', { name: /^Astern: / });
+  await expect(astern).toContainText('✓');
+  await page.getByLabel('Astern direction', { exact: true }).selectOption('forward');
+  await expect(page.getByText(/Port is also assigned to Ahead\..*Make one forward/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Ahead: / })).toContainText('Needs attention');
+  await page.getByLabel('Astern direction', { exact: true }).selectOption('reverse');
+  await expect(astern).toContainText('✓');
+  await page.keyboard.press('Escape');
+  const pair = JSON.parse((await downloadBinary(page)).program).hardware;
+  expect([pair.Ahead, pair.Astern]).toMatchObject([{ port: 4, direction: 'forward' }, { port: 4, direction: 'reverse' }]);
 });

@@ -3,10 +3,12 @@ import { digitalPorts, motorPorts, type AssignmentErrors, type AssignmentValidat
 import type { AssignmentDraft, Assignments, HardwareTag } from '../hardware/types';
 
 type NumericField = 'velocityPct' | 'targetPositionDeg' | 'onPositionPct' | 'offPositionPct';
-export function Assignment({ tag, draft, errors, onChange }: {
+export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
   tag: HardwareTag;
   draft: AssignmentDraft;
   errors: AssignmentErrors;
+  /** Every tag in the project, to choose one that sets the direction. */
+  tagNames?: readonly string[];
   onChange: (draft: AssignmentDraft) => void;
 }) {
   const id = useId();
@@ -58,9 +60,22 @@ export function Assignment({ tag, draft, errors, onChange }: {
     {motor && (!smartMotor || draft.mode === 'run') && <>
       <label htmlFor={`${id}-direction`}>Direction</label>
       <select id={`${id}-direction`} aria-label={`${tag.name} direction`} value={draft.direction}
+        aria-invalid={Boolean(errors.direction) && draft.direction !== 'tag'}
         onChange={event => onChange({ ...draft, direction: event.target.value as AssignmentDraft['direction'] })}>
-        <option value="forward">Forward</option><option value="reverse">Reverse</option>
+        <option value="forward">Forward</option><option value="reverse">Reverse</option><option value="tag">From tag</option>
       </select>
+      {draft.direction === 'tag' && <>
+        <label htmlFor={`${id}-direction-tag`}>Direction tag</label>
+        <select id={`${id}-direction-tag`} aria-label={`${tag.name} direction tag`} value={draft.directionTag}
+          aria-invalid={Boolean(errors.direction)} aria-describedby={`${id}-direction-help${errors.direction ? ` ${id}-direction-error` : ''}`}
+          onChange={event => onChange({ ...draft, directionTag: event.target.value })}>
+          <option value="">Choose a tag</option>
+          {draft.directionTag && !tagNames.includes(draft.directionTag) && <option value={draft.directionTag}>{draft.directionTag}</option>}
+          {tagNames.filter(name => name !== tag.name).map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <p id={`${id}-direction-help`} className="note">Reverse while this tag is ON. {tag.name} runs the motor.</p>
+      </>}
+      {errors.direction && <p id={`${id}-direction-error`} className="field-error">{errors.direction}</p>}
     </>}
     {smartMotor && draft.mode === 'position' && <>
       {numeric('targetPositionDeg', 'Target position (°)')}

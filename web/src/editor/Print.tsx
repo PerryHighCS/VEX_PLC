@@ -31,10 +31,11 @@ export function useFitToPage() {
   }, []);
 }
 
+const direction = (draft: AssignmentDraft) => draft.direction === 'tag' ? `reverse while ${draft.directionTag || '(no tag)'} is ON` : draft.direction;
 function settings(draft: AssignmentDraft): string {
   switch (draft.device) {
-    case 'motor': return `: ${draft.mode === 'run' ? `run ${draft.direction}` : `go to ${draft.targetPositionDeg}°`} at ${draft.velocityPct}%, ${draft.stopMode} when OFF`;
-    case 'threeWireMotor': return `: run ${draft.direction} at ${draft.velocityPct}%`;
+    case 'motor': return `: ${draft.mode === 'run' ? `run ${direction(draft)}` : `go to ${draft.targetPositionDeg}°`} at ${draft.velocityPct}%, ${draft.stopMode} when OFF`;
+    case 'threeWireMotor': return `: run ${direction(draft)} at ${draft.velocityPct}%`;
     case 'servo': return `: ${draft.onPositionPct}% when ON, ${draft.offPositionPct}% when OFF`;
     default: return '';
   }

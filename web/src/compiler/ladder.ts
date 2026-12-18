@@ -1,4 +1,5 @@
 import { limits, type Instruction, type Network, type Program } from '../ir/types';
+import { directionSources } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
 import { isCoilType, type Branch, type Element, type Project } from '../project/types';
@@ -122,6 +123,14 @@ export function compileProject(project: Project): ProjectCompilation {
     networks.push({ sourceNodeId: rung.id, evaluate, instructionSourceNodeIds: sources });
   }
   if (total > limits.instructions) report(`The program exceeds the limit of ${limits.instructions} instructions.`);
+  // A tag that sets a motor's direction is read by the Brain even if no contact uses it.
+  for (const source of directionSources([...used], project.hardware)) {
+    if (!roles.has(source)) continue; // The motor's setup reports a missing tag.
+    used.add(source);
+    if (roles.get(source) !== 'input' && !writers.has(source) && !readers.has(source)) {
+      report(`No coil controls ${source}, which sets a motor's direction.`);
+    }
+  }
   for (const [tag, id] of readers) {
     if (roles.get(tag) !== 'input' && !writers.has(tag)) report(`No coil controls ${tag}.`, id);
   }

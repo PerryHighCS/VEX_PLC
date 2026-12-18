@@ -247,6 +247,39 @@ int main() {
     json["hardware"]["Q0"]["port"] = "A"; reject_text(json.dump(), "cross-device port conflict");
   }
   reject_change("duplicate Smart Port", [](Json& d) { add_output(d, "Q1"); d["hardware"]["Q1"] = d["hardware"]["Q0"]; });
+
+  // Direction from a tag: { "tag": name } resolves to that tag's index.
+  json = fixture(); json["hardware"]["Q0"]["direction"] = {{"tag", "I1"}};
+  loaded = accept(json, "direction from a tag");
+  check(loaded.hardware[2].direction_tag == 1, "direction tag resolves");
+  check(loaded.hardware[0].direction_tag == no_tag && loaded.hardware[2].partner == no_tag, "no tag and no partner by default");
+  reject_change("direction from its own tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Q0"}}; });
+  reject_change("undeclared direction tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Nope"}}; });
+  reject_change("direction tag extra field", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "I1"}, {"invert", true}}; });
+  reject_change("direction tag not a name", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", 1}}; });
+  reject_change("direction tag in position mode", [](Json& d) {
+    d["hardware"]["Q0"] = {{"device", "motor"}, {"port", 1}, {"mode", "position"}, {"targetPositionDeg", 90}, {"stopMode", "hold"},
+      {"velocityPct", 50}, {"direction", {{"tag", "I1"}}}}; });
+
+  // A forward/reverse pair may share a port; anything else on a shared port is rejected.
+  const auto pair = [](Json& d, Json second) { add_output(d, "Q1"); d["hardware"]["Q1"] = std::move(second); };
+  auto reversed = fixture()["hardware"]["Q0"]; reversed["direction"] = "reverse"; reversed["velocityPct"] = 25;
+  json = fixture(); pair(json, reversed);
+  loaded = accept(json, "Smart Motor forward/reverse pair");
+  check(loaded.hardware[2].partner == 3 && loaded.hardware[3].partner == 2, "pair partners name each other");
+  json = fixture(); json["hardware"]["Q0"] = {{"device", "threeWireMotor"}, {"port", "H"}, {"velocityPct", 50}, {"direction", "forward"}};
+  pair(json, {{"device", "threeWireMotor"}, {"port", "H"}, {"velocityPct", 70}, {"direction", "reverse"}});
+  accept(json, "MC29 forward/reverse pair");
+  reject_change("pair with the same direction", [&](Json& d) { auto same = reversed; same["direction"] = "forward"; pair(d, same); });
+  reject_change("pair with different stop modes", [&](Json& d) { auto other = reversed; other["stopMode"] = "brake"; pair(d, other); });
+  reject_change("pair with a direction tag", [&](Json& d) { auto other = reversed; other["direction"] = {{"tag", "I0"}}; pair(d, other); });
+  reject_change("pair with a position move", [&](Json& d) {
+    pair(d, {{"device", "motor"}, {"port", 1}, {"mode", "position"}, {"targetPositionDeg", 90}, {"stopMode", "coast"}, {"velocityPct", 50}}); });
+  reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
+  {
+    const std::string marker = feature_marker;
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR;", "feature marker lists direction tags and motor pairs");
+  }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
   for (const char* stop : {"coast", "brake", "hold"}) { json = fixture(); json["hardware"]["Q0"]["stopMode"] = stop; accept(json, "stop mode"); }
   reject_change("unknown stop", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = "stop"; });

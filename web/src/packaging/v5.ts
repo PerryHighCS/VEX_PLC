@@ -75,20 +75,35 @@ export function packageV5(template: ArrayBuffer, json: string, project = ''): Ar
 }
 
 const opcodeMarker = 'VEXPLC_OPCODES ';
+/** The words after a marker in the binary, up to its semicolon. */
+function listed(text: string, marker: string): Set<string> {
+  const at = text.indexOf(marker);
+  const end = at < 0 ? -1 : text.indexOf(';', at);
+  return new Set(end < 0 ? [] : text.slice(at + marker.length, end).split(' '));
+}
 /**
  * Refuse a program the Brain application would reject when it starts. The binary lists the opcodes its
  * loader accepts; a cached or older binary can lag behind the editor after a deploy or a rollback.
  */
 export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   const text = new TextDecoder('latin1').decode(new Uint8Array(template));
-  const at = text.indexOf(opcodeMarker);
-  const end = at < 0 ? -1 : text.indexOf(';', at);
-  const supported = new Set(end < 0 ? [] : text.slice(at + opcodeMarker.length, end).split(' '));
+  const supported = listed(text, opcodeMarker);
   const used = new Set<string>();
   for (const network of (JSON.parse(json) as { networks: { evaluate: [string, ...unknown[]][] }[] }).networks) {
     for (const [op] of network.evaluate) used.add(op);
   }
-  const missing = [...used].filter(op => !supported.has(op));
+  // Hardware features: a direction from a tag, and two motor tags sharing one port.
+  const features = listed(text, 'VEXPLC_FEATURES ');
+  const hardware = Object.values((JSON.parse(json) as { hardware?: Record<string, { device: string; port: unknown; direction?: unknown }> }).hardware ?? {});
+  const needs = new Set<string>();
+  const ports = new Set<string>();
+  for (const binding of hardware) {
+    if (typeof binding.direction === 'object' && binding.direction !== null) needs.add('DIRECTION_TAG');
+    const port = `${binding.device === 'motor' ? 'smart' : 'threeWire'}:${String(binding.port)}`;
+    if (ports.has(port)) needs.add('MOTOR_PAIR');
+    ports.add(port);
+  }
+  const missing = [...used].filter(op => !supported.has(op)).concat([...needs].filter(feature => !features.has(feature)));
   if (missing.length) {
     throw new Error(`The VEX application file this page loaded is older than the editor and cannot run ${missing.join(', ')}. ` +
       'Reload the page and try again.');

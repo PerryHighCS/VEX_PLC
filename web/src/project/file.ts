@@ -27,13 +27,17 @@ export function validName(value: unknown): value is string {
 const draftChoices = {
   device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo'],
   mode: ['run', 'position'],
-  direction: ['forward', 'reverse'],
+  direction: ['forward', 'reverse', 'tag'],
   stopMode: ['coast', 'brake', 'hold'],
 } as const;
 const draftText = ['port', 'velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'] as const;
 
 function readDraft(value: unknown, label: string): AssignmentDraft {
-  const draft = object(value, [...Object.keys(draftChoices), ...draftText], label);
+  // Projects saved before direction tags have no directionTag.
+  const saved = record(value) && !Object.hasOwn(value, 'directionTag') ? { ...value, directionTag: '' } : value;
+  const draft = object(saved, [...Object.keys(draftChoices), ...draftText, 'directionTag'], label);
+  // A tag name, which may be longer than the 64 characters of the other text fields.
+  requireValid(draft.directionTag === '' || validName(draft.directionTag), `${label}: invalid directionTag.`);
   for (const [field, choices] of Object.entries(draftChoices)) {
     requireValid((choices as readonly unknown[]).includes(draft[field]), `${label}: invalid ${field}.`);
   }
