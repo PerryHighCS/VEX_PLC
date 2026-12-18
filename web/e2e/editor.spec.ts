@@ -412,29 +412,43 @@ test('drags an element and a branch end', async ({ page }) => {
   expect(first).toMatchObject({ type: 'nc', tag: 'Stop' });
 });
 
-test('a dragged branch end jumps to the places it can go', async ({ page }) => {
+test('a dragged branch end jumps to the places it can go, and lands where it showed', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
   await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
   const handle = page.locator('.branch-handle.right');
+  const branch = page.locator('.rung-line > .series > .branch');
+  const stopIn = branch.getByRole('button', { name: /contact, Stop/ });
+  const stopCell = () => page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox();
+  const coil = (await rungs(page).getByRole('button', { name: /^Coil, Motor/ }).boundingBox())!;
+  const at = async () => (await handle.boundingBox())!.x;
   const start = (await handle.boundingBox())!;
   const y = start.y + 7;
-  const branchRight = async () => { const box = (await page.locator('.rung-line > .series > .branch').boundingBox())!; return box.x + box.width; };
-  const stop = (await page.locator('[data-cell]').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox())!;
-  const coil = (await rungs(page).getByRole('button', { name: /^Coil, Motor/ }).boundingBox())!;
-  const moved = async () => (await handle.boundingBox())!.x - start.x;
-  const toStop = stop.x + stop.width - await branchRight();
+  let stop = (await stopCell())!;
   await page.mouse.move(start.x + 7, y); await page.mouse.down();
-  // Short of Stop's middle, the end stays; past it, the end jumps to Stop's far side.
+  // Short of Stop's middle, the end stays; past it, the end jumps past Stop.
   await page.mouse.move(start.x + 15, y, { steps: 3 });
-  await expect.poll(moved).toBeCloseTo(0, 0);
+  await expect.poll(at).toBeCloseTo(start.x, 0);
   await page.mouse.move(stop.x + stop.width * 0.6, y, { steps: 3 });
-  await expect.poll(moved).toBeCloseTo(toStop, 0);
+  await expect.poll(at).toBeGreaterThan(stop.x + stop.width - 10);
+  const wide = await at();
   // It never goes over the coil.
   await page.mouse.move(coil.x + coil.width + 40, y, { steps: 3 });
-  await expect.poll(moved).toBeCloseTo(toStop, 0);
+  await expect.poll(at).toBeCloseTo(wide, 0);
+  // Dropped, the dot stays where it showed: the preview counts the branch's wires.
   await page.mouse.up();
-  await expect(page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ })).toBeVisible();
+  await expect(stopIn).toBeVisible();
+  await expect.poll(at).toBeCloseTo(wide, 0);
+  // Narrowing again lands where it showed too.
+  const now = (await handle.boundingBox())!;
+  stop = (await stopCell())!;
+  await page.mouse.move(now.x + 7, y); await page.mouse.down();
+  await page.mouse.move(stop.x + stop.width * 0.2, y, { steps: 4 });
+  // Giving Stop back returns the branch to its first width, and the dot to where it began.
+  await expect.poll(at).toBeCloseTo(start.x, 0);
+  await page.mouse.up();
+  await expect(stopIn).toHaveCount(0);
+  await expect.poll(at).toBeCloseTo(start.x, 0);
 });
 
 test('a branch end dragged and released where the drawing cannot see still lands where its dot showed', async ({ page }) => {
@@ -442,14 +456,22 @@ test('a branch end dragged and released where the drawing cannot see still lands
   await menu(page, 'Load example', 'Motor latch');
   await rungs(page).getByRole('button', { name: /contact, Start/ }).click();
   const handle = page.locator('.branch-handle.right');
+  const stopIn = page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ });
   const start = (await handle.boundingBox())!;
-  const stop = (await page.locator('[data-cell]').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox())!;
+  const stop = (await page.locator('.leaf-cell').filter({ has: page.getByRole('button', { name: /contact, Stop/ }) }).boundingBox())!;
+  // The mouse's pointer, so the test can send events as it.
+  await page.evaluate(() => window.addEventListener('pointerdown', event => { (window as unknown as { pointer: number }).pointer = event.pointerId; }, { once: true }));
   await page.mouse.move(start.x + 7, start.y + 7); await page.mouse.down();
   await page.mouse.move(stop.x + stop.width * 0.7, start.y + 7, { steps: 4 });
   await expect(handle).toHaveClass(/is-pulled/);
-  // The button comes up unseen: the next pointer move, with no button down, ends the drag.
-  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointermove', { buttons: 0, clientX: 5, clientY: 5 })));
-  await expect(page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ })).toBeVisible();
+  // Another pointer's release, outside the drawing, leaves this drag alone.
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 99, buttons: 0, clientX: 5, clientY: 5 })));
+  await expect(handle).toHaveClass(/is-pulled/);
+  // The button comes up unseen. The next move, with no button down, reaches the handle where the drag began,
+  // and still drops the branch where the dot showed.
+  await page.evaluate(([x, y]) => document.querySelector('.branch-handle.right')!.dispatchEvent(new PointerEvent('pointermove',
+    { bubbles: true, pointerId: (window as unknown as { pointer: number }).pointer, buttons: 0, clientX: x, clientY: y })), [start.x + 7, start.y + 7]);
+  await expect(stopIn).toBeVisible();
   await expect(page.locator('.branch-handle.is-pulled')).toHaveCount(0);
   await page.mouse.up();
   // The next drag works as usual: giving Stop back.
@@ -458,7 +480,7 @@ test('a branch end dragged and released where the drawing cannot see still lands
   await page.mouse.move(now.x + 7, now.y + 7); await page.mouse.down();
   await page.mouse.move(inside.x + inside.width * 0.2, now.y + 7, { steps: 4 });
   await page.mouse.up();
-  await expect(page.locator('.rung-line > .series > .branch').getByRole('button', { name: /contact, Stop/ })).toHaveCount(0);
+  await expect(stopIn).toHaveCount(0);
 });
 
 test('fits a narrow screen', async ({ page }) => {

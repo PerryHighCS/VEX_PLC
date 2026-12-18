@@ -28,14 +28,27 @@ export function rungSlotAt(ladder: HTMLElement, y: number): number {
   }).length;
 }
 
-/** Where a branch end lands after taking in `by` neighbours (> 0) or giving back `-by` of its own (< 0). */
+const width = (element: globalThis.Element) => element.getBoundingClientRect().width;
+/** A path's own width: its cells, and its wires at their basis rather than stretched to the widest path. */
+const natural = (series: globalThis.Element) => [...series.children].reduce((sum, child) =>
+  sum + (child.classList.contains('wire') ? parseFloat(getComputedStyle(child).flexBasis) || 0 : width(child)), 0);
+
+/**
+ * Where a branch end lands after taking in `by` neighbours (> 0) or giving back `-by` of its own (< 0).
+ * The branch is as wide as its widest path, wires included; cells moved in or out change only the first.
+ */
 export function stretchEdge(branch: HTMLElement, side: 'left' | 'right', by: number): number {
   const siblings = cells(branch.parentElement);
   const at = siblings.indexOf(branch);
-  const span = cells(branch.querySelector('[data-series]'));
-  const box = (cell: globalThis.Element | undefined) => cell?.getBoundingClientRect() ?? branch.getBoundingClientRect();
-  if (side === 'right') return box(by > 0 ? siblings[at + by] : by < 0 ? span[span.length - 1 + by] : undefined).right;
-  return box(by > 0 ? siblings[at - by] : by < 0 ? span[-by] : undefined).left;
+  const paths = [...branch.querySelectorAll(':scope > .branch-path > [data-series]')];
+  const span = cells(paths[0] ?? null);
+  const moved = by > 0 ? (side === 'right' ? siblings.slice(at + 1, at + 1 + by) : siblings.slice(at - by, at))
+    : by < 0 ? (side === 'right' ? span.slice(span.length + by) : span.slice(0, -by)) : [];
+  const change = Math.sign(by) * moved.reduce((sum, cell) => sum + width(cell), 0);
+  const { left } = branch.getBoundingClientRect();
+  // Cells taken from, or given back to, the left move the branch's start by their width.
+  if (side === 'left') return left - change;
+  return left + Math.max(...paths.map((path, index) => natural(path) + (index === 0 ? change : 0)));
 }
 
 /** How many neighbours a branch end dragged to x takes in (> 0) or gives back (< 0). */

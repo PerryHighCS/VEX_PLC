@@ -140,7 +140,8 @@ export function resizeRange(project: Project, sel: Selection, side: Side): { min
   let max = 0;
   if (side === 'left') max = index;
   else while (index + 1 + max < outer.length && !hasCoil(outer[index + 1 + max])) ++max;
-  return { min: 1 - branch.paths[0].length, max };
+  // A first path left empty (by deleting its elements) cannot give any back.
+  return { min: Math.min(0, 1 - branch.paths[0].length), max };
 }
 export function resize(project: Project, sel: LadderSel, side: Side, by: number): Edit {
   let edit: Edit = { project, sel };

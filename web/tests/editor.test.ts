@@ -171,6 +171,7 @@ describe('branches', () => {
     expect(resizeRange(rung, at(1, 1, 0), 'right')).toEqual({ min: -1, max: 1 });
     expect(resizeRange(one(A(), branch([Q()], [leaf('coil', 5, 'Q1')])), at(1), 'right')).toEqual({ min: 0, max: 0 });
     expect(resizeRange(rung, at(0), 'right')).toEqual({ min: 0, max: 0 });
+    expect(resizeRange(one(A(), branch([], [B()]), Q()), at(1), 'right')).toEqual({ min: 0, max: 0 });
   });
   it('moves elements, stopping contacts before the coil, and deletes them', () => {
     const rung = one(A(), B(), Q());

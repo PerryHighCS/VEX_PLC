@@ -34,7 +34,7 @@ const hasCoil = (element: Element): boolean =>
 
 type Drag = ({ kind: 'element'; from: LadderSel; x: number; y: number; moved: boolean } |
   { kind: 'branch'; branch: LadderSel; side: Side; x: number; moved: boolean } |
-  { kind: 'rung'; from: number; x: number; y: number; moved: boolean }) & { last?: { x: number; y: number } };
+  { kind: 'rung'; from: number; x: number; y: number; moved: boolean }) & { pointer?: number; last?: { x: number; y: number } };
 
 export const icons = {
   up: 'M12 19V5M6 11L12 5L18 11', down: 'M12 5V19M6 13L12 19L18 13',
@@ -139,30 +139,35 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
   }
 
   function begin(event: PointerEvent<HTMLElement>, next: Drag) {
-    if (event.button !== 0) return;
+    // One drag at a time: a second finger or pen does not start another.
+    if (event.button !== 0 || drag.current) return;
     unwatch.current?.();
-    drag.current = next;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const pointer = event.pointerId;
+    drag.current = { ...next, pointer };
+    event.currentTarget.setPointerCapture(pointer);
     // A drag always ends, even when its own element misses the release: it drops where it last showed.
+    // Only its own pointer ends it; losing the window's focus cancels it.
     const missed = (event: globalThis.PointerEvent) => {
-      if (event.type === 'pointerup' || event.buttons === 0) finish(false, drag.current?.last);
+      if (event.pointerId === pointer && (event.type === 'pointerup' || event.buttons === 0)) finish(false, drag.current?.last);
     };
+    const cancelled = (event: globalThis.PointerEvent) => { if (event.pointerId === pointer) finish(true); };
     const cancel = () => finish(true);
     window.addEventListener('pointerup', missed);
     window.addEventListener('pointermove', missed);
-    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('pointercancel', cancelled);
     window.addEventListener('blur', cancel);
     unwatch.current = () => {
       window.removeEventListener('pointerup', missed);
       window.removeEventListener('pointermove', missed);
-      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('pointercancel', cancelled);
       window.removeEventListener('blur', cancel);
       unwatch.current = null;
     };
   }
   function onPointerMove(event: PointerEvent<HTMLElement>) {
     const active = drag.current;
-    if (!active) return;
+    // A move with no button down is a missed release: the window's listener drops it where it last showed.
+    if (!active || event.pointerId !== active.pointer || event.buttons === 0) return;
     const distance = active.kind === 'branch' ? Math.abs(event.clientX - active.x) : Math.hypot(event.clientX - active.x, event.clientY - active.y);
     if (!active.moved && distance < 6) return;
     active.moved = true;
@@ -181,7 +186,7 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     if (!element) return null;
     const { min, max } = resizeRange(project, branch, side);
     const by = Math.max(min, Math.min(max, stretchBy(element, side, x)));
-    return { by, dx: stretchEdge(element, side, by) - stretchEdge(element, side, 0) };
+    return { by, dx: by && stretchEdge(element, side, by) - stretchEdge(element, side, 0) };
   }
   /** End the drag: dropped at `at`, or cancelled. */
   function finish(cancelled: boolean, at?: { x: number; y: number }) {
@@ -209,11 +214,12 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     const by = stretchTo(active.branch, active.side, event.clientX)?.by;
     if (by) onResize(active.branch, active.side, by);
   }
+  const ours = (event: PointerEvent<HTMLElement>) => !!drag.current && event.pointerId === drag.current.pointer;
   const dragging = {
     onPointerMove,
-    onPointerUp: (event: PointerEvent<HTMLElement>) => finish(false, { x: event.clientX, y: event.clientY }),
-    onPointerCancel: () => finish(true),
-    onLostPointerCapture: () => { if (drag.current) finish(false, drag.current.last); },
+    onPointerUp: (event: PointerEvent<HTMLElement>) => { if (ours(event)) finish(false, { x: event.clientX, y: event.clientY }); },
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => { if (ours(event)) finish(true); },
+    onLostPointerCapture: (event: PointerEvent<HTMLElement>) => { if (ours(event)) finish(false, drag.current!.last); },
   };
 
   function drawLeaf(leaf: Leaf, at: LadderSel) {
