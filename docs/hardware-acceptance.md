@@ -1,50 +1,58 @@
 # Physical VEX acceptance record
 
-Status: the user confirmed the embedded bench build worked on the Brain. Normal operation of the ladder examples has been checked; fault behavior of physical outputs remains unverified on hardware. Native controller tests use a fake driver and cannot establish it. Compilation and desktop tests are recorded separately in [VEX setup](../vex/README.md). Leave unchecked items pending until observed on hardware.
+Status: programs uploaded from the editor run on the Brain, and every ladder example tried so far behaves as designed. What physical outputs do on a fault is still unverified: native controller tests use a fake driver and cannot establish it. Compilation and desktop tests are recorded separately in [VEX setup](../vex/README.md). Leave an item unchecked until it is observed on hardware.
 
-Record Brain firmware, official SDK/compiler versions, application commit, device/cartridge models, SD format, wiring, operator, and test date with each result. Include observed stop/movement behavior, not just Boolean values.
+With each result, record the date, Brain firmware, VEX SDK version, application commit, devices and cartridges, wiring, and who ran it. Describe what the devices did (stopping, movement, light), not just the tag values.
 
-- [x] Download and launch the embedded bench application using official VEX tools.
+Students upload programs from the editor, which embeds them in the Brain application. The legacy SD card build ([VEX setup](../vex/README.md)) is not part of this checklist.
+
+## Brain application and transfer
+
+- [x] Download and launch the Brain application with the official VEX tools.
 - [x] Transfer a browser-packaged binary through a USB-connected V5 Controller over VEXnet. The utility reported 100% and listed `motorLatch` in slot 3.
-- [ ] Run the browser-packaged binary and verify its embedded logic and hardware settings on the Brain.
-- [x] Verify direct USB transfer of a browser-packaged binary (from the editor, on the Brain's first USB port; reported by the user, 2026-12-17).
-- [ ] Run the embedded latch build with the SD card removed and verify the screen shows `Source: embedded`.
-- [ ] With Start on A, Stop on B, and a standard 18:1 Smart Motor on port 1, verify initial OFF → Start ON → release held ON → Stop OFF → release stays OFF → Start ON.
-- [ ] Verify simultaneous Start/Stop stops the motor and repeated scans do not change latch behavior.
-- [ ] Confirm button polarity and disconnected-button behavior against actual wiring.
-- [ ] Replace `program.vex-plc.json` on SD and restart; behavior changes without recompiling the Brain application.
-- [ ] Missing card/file, malformed/duplicate-key JSON, oversized file, invalid mappings, and unavailable Smart Motor prevent actuation and show actionable diagnostics.
-- [ ] Disconnect a configured Smart Motor during execution; all remaining outputs receive shutdown commands and the controller stays stopped.
-- [ ] Verify ordinary Smart Motor coast/brake/hold behavior and fault coast behavior separately.
-- [ ] Verify position mode starts once on a rising ON, stays complete while held ON, cancels on OFF, and retriggers on another rising edge. Confirm negative targets, encoder reference, completion stop behavior, and responsive scans.
-- [x] A VEX 3-wire LED mapped as **VEX LED** works on the Brain (reported by the user, 2026-12-17; wiring and versions not recorded).
-- [x] LED startup: it flashes on, then goes off when the program starts (reported by the user, 2026-12-17). Likely cause: the port is low, which lights the LED, between being configured as an output and the first OFF command. Setting the port high before making it an output did not help (reported by the user, 2026-12-17). The driver now leaves the port alone until the tag first turns ON.
-- [x] The LED no longer flashes at program start with the rebuilt Brain binary (reported by the user, 2026-12-17; whether it was after power-on or another program was not recorded).
-- [x] The LED turns off when the program is stopped (reported by the user, 2026-12-17; how it was stopped was not recorded).
-- [ ] Verify that the LED is dark on fault.
-- [ ] Fault with a latched output (PR #9): load **Set and reset latch** with Motor on a standard Smart Motor, port 1, and press Start so the set coil holds it on. Unplug the motor: the program stops with a fault and the motor does not move again. Reconnect it and restart the program: Motor stays off until Start is pressed. Record the screen message.
-- [ ] Stop with a latched output (PR #9): with the motor latched on as above, stop the program from the Brain: the motor stops. Run it again: the motor stays off until Start.
-- [ ] Startup wait (PR #9): with an LED output whose rung is connected straight to the rail (always ON), confirm that it lights within a moment of the program starting, with no flash before that. Outputs stay as configured (off) for the first 100 ms while inputs are sampled.
-- [x] Ladder editor: uploading a program and getting it back with **Download from Brain** works through a USB-connected Controller, in about 3 seconds (reported by the user, 2026-12-17; firmware versions were not recorded).
-- [x] Ladder editor: uploading directly to the Brain over USB works (reported by the user, 2026-12-17). The Brain shows two USB serial ports and only the first works; the second, its user port for program output, gives no answer. The editor now says to choose the other port. Download from Brain over direct USB and its read time are still to be recorded.
-- [x] Ladder editor: set and reset coils, and rising and falling edge contacts. First try (user, 2026-12-17): with the button held at start, the Edge test lit the LED before release. Likely cause: the first scan ran before the Brain had sampled the new 3-wire input, so it read OFF. The controller now waits 100 ms before the first scan. With that rebuilt binary, the Edge test works (reported by the user, 2026-12-17): the held button no longer lights the LED at start. The Set and reset latch example also works, and holding Start and Stop together stops the motor (reported by the user, 2026-12-17). Push on, push off works too: each press switches the light once (reported by the user, 2026-12-17). Load **Edge test**: the light is on from press to release, and with the button held while the program starts it stays off until the next press. Load **Push on, push off**: each press switches the light once, however long it is held. Load **Set and reset latch** and check Start, Stop, and both together (Motor off).
-- [x] Ladder editor: the motor latch example works on the Brain (reported by the user, 2026-12-17). Start turns the output on, it stays on after release, and Stop turns it off.
-- [x] Ladder editor rung order: with the **Rung order test** example (program menu, **Load example**) on the Brain, holding the button lit `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder`, wiring, and versions were not recorded).
-- [x] The redrawn PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
-- [x] Rung order, failing case: with rung 3 of that test moved above rung 2, holding the button lit both LEDs, and both went off on release (reported by the user, 2026-12-17). This shows the test can catch a wrong order.
-- [ ] Ladder editor: one rung driving two outputs changes both together.
-- [ ] Verify **Digital output** with a meter or active-high device: high when ON; low when OFF and on fault.
-- [ ] Verify MC29 forward/reverse/zero speed, ordinary OFF, and fault stop.
-- [ ] Verify servo rounding, first-command centering transient, configured ON/OFF positions, startup without commanded movement, and PWM cessation on fault. Determine whether the physical mechanism remains acceptable without holding torque.
-- [ ] Verify partial initialization and reload failures stop all previously initialized outputs; no old program resumes.
-- [ ] Stop the program from the Brain with a Smart Motor, MC29 motor, servo, LED, and digital output ON. VEXos ends the program without running the controller's shutdown, so record what each device does.
-- [ ] Verify allocation-failure shutdown and abrupt application stop behavior. Record cases the software cannot control.
-- [ ] Measure load peak memory and worst-case scan time at documented file/program limits, including 20 ms scheduling; establish supported operating bounds.
+- [x] Upload from the editor and **Download from Brain** through a USB-connected Controller, in about 3 seconds (reported by the user, 2026-12-17; firmware versions not recorded).
+- [x] Upload from the editor directly to the Brain over USB (reported by the user, 2026-12-17). The Brain shows two USB serial ports and only the first works; the second, its user port for program output, never answers, and the editor now says to choose the other port.
+- [ ] **Download from Brain** over direct USB: record the read time and compare the diagram with the project saved before upload.
+- [ ] After an upload through a Controller, the Controller reconnects to the Brain.
+- [ ] The Brain shows the uploaded program's name in the chosen slot, with the chosen icon. Check each built-in icon.
+- [x] The PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
 
-Do not describe this software stop path as a safety-rated emergency stop. Publishing the student hardware workflow requires these results and resolution of any failures.
+## Ladder logic
 
-- [ ] Upload from the editor using Chrome or Edge with the USB cable attached directly to the Brain. Verify the selected slot, embedded program name, and latch behavior.
-- [ ] Repeat browser upload through a USB-connected Controller linked over VEXnet. Verify the selected slot and that the Controller reconnects to the Brain after transfer.
+- [x] **Motor latch** example: Start turns the output on, it stays on after release, and Stop turns it off (reported by the user, 2026-12-17).
+- [ ] **Motor latch** example with a Smart Motor: pressing Start and Stop together stops the motor, and holding either does not change the result over repeated scans.
+- [x] **Rung order test**: holding the button lights `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder` not recorded). With rung 3 moved above rung 2, both LEDs light and go off on release, so the test catches a wrong order (reported by the user, 2026-12-17).
+- [x] Set and reset coils, and rising and falling edge contacts (reported by the user, 2026-12-17):
+  - **Edge test**: the light is on from press to release. With the button held while the program starts, it stays off until the next press. The first try failed, because the first scan ran before the Brain had sampled the new 3-wire input; the controller now waits 100 ms before the first scan, and the rebuilt binary works.
+  - **Set and reset latch**: Start and Stop work, and both together stop the motor.
+  - **Push on, push off**: each press switches the light once, however long it is held.
+- [ ] One rung driving two outputs changes both together.
+- [ ] Button polarity, and what an unplugged button reads, match the wiring.
 
-- [ ] Download the diagram from a browser-uploaded slot over direct USB. Compare it to the project saved before upload.
-- [ ] Verify each selected built-in program icon on the Brain.
+## Devices
+
+- [x] A VEX 3-wire LED mapped as **VEX LED** lights when its tag is ON (reported by the user, 2026-12-17).
+- [x] The LED no longer flashes at program start (reported by the user, 2026-12-17). It used to: the port is low, which lights the LED, between becoming an output and the first OFF command, and setting it high first did not help. The driver now leaves the port alone until the tag first turns ON.
+- [ ] **Digital output**, checked with a meter or an active-high device: high when ON, low when OFF.
+- [ ] Smart Motor run mode: direction, speed, and the coast, brake, and hold stop modes.
+- [ ] Smart Motor position mode: one move on each rising ON, finished while held ON, cancelled by OFF, and restarted by another rising ON. Check negative targets, the startup zero position, the stop mode at the target, and that scans stay responsive during a move.
+- [ ] MC29 motor: forward, reverse, zero speed, and OFF.
+- [ ] Servo: rounding to whole percent, the brief centering at the first command, the ON and OFF positions, and no movement at startup. Decide whether the mechanism is acceptable without holding torque.
+
+## Startup, stopping, and faults
+
+- [ ] Startup wait: an LED on a rung connected straight to the rail (always ON) lights a moment after the program starts, with no flash before. Outputs stay off for the first 100 ms while inputs are sampled.
+- [x] The LED turns off when the program is stopped (reported by the user, 2026-12-17; how it was stopped not recorded).
+- [ ] Stop the program from the Brain with a Smart Motor, MC29 motor, servo, LED, and digital output all ON. VEXos ends the program without running the controller's shutdown, so record what each device does.
+- [ ] Stop with a latched output: with **Set and reset latch** holding a Smart Motor on, stop the program from the Brain; the motor stops. Run it again: the motor stays off until Start.
+- [ ] Fault with a latched output: with **Set and reset latch** holding a Smart Motor (port 1) on, unplug the motor. The program stops with a fault and the motor does not move again. Reconnect it and restart: Motor stays off until Start. Record the screen message.
+- [ ] Unplug a Smart Motor during a scan with other outputs ON: every output gets its shutdown command (motors coast, LEDs off, digital outputs low, servos released) and the program stays stopped.
+- [ ] A program whose Smart Motor is missing at start never moves anything and the screen says which tag and port.
+- [ ] LED dark on a fault, digital output low on a fault, MC29 stopped on a fault, and servo pulses stopped on a fault. A program that uses only 3-wire devices cannot be faulted on the bench yet.
+- [ ] Out-of-memory shutdown and an abrupt end of the application: record what the software cannot control.
+
+## Limits
+
+- [ ] Measure peak memory while loading and the worst-case scan time at the program limits, with 20 ms scans, to set supported operating bounds.
+
+Do not describe the software stop path as a safety-rated emergency stop. Publishing the student hardware workflow requires these results and resolution of any failures.
