@@ -70,8 +70,8 @@ async function mapLatch(page: Page) {
 }
 const brain = (page: Page) => page.getByRole('dialog', { name: 'Upload to Brain' });
 /** A program stored in slot 3 of the fake Brain. */
-/** Settings as uploads before the program type left them, stamped with Brain application version 1. */
-const stampedIni = '[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\ndescription = "VEX PLC runtime 1"\n';
+/** Settings of a VEX PLC program packaged with Brain application version 1. */
+const stampedIni = '[project]\nide         = "VEXPLC 1"\n[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\ndescription = "Kept as it was"\n';
 const stored = JSON.stringify({ format: 'vex-plc-project', version: 1, name: 'From the Brain', tags: [],
   rungs: [{ id: 1, comment: 'Stored rung', elements: [] }], hardware: {} });
 const prompts = (page: Page) => page.evaluate(() => (window as unknown as { portPrompts: number }).portPrompts);
@@ -1580,7 +1580,6 @@ test('connects to list what each slot holds', async ({ page }) => {
 test('upgrades a program packaged with an older Brain application, keeping its diagram', async ({ page }) => {
   // A compiled program the Brain runs: the latch, with its hardware settings.
   const latch = readFileSync(fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url)), 'utf8');
-  // Uploads before the program type stamped the version in the description.
   const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch, ini: stampedIni });
   await page.goto('./');
   await release();
@@ -1596,9 +1595,10 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
   const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
-  // The program type now marks the version, and the description no longer holds the old stamp.
+  // The program type now marks the current version, and the description is unchanged.
   expect(await brainFile('slot_3.ini')).toMatch(/ide\s*=\s*"VEXPLC \d+"/);
-  expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*""/);
+  expect(await brainFile('slot_3.ini')).not.toMatch(/ide\s*=\s*"VEXPLC 1"/);
+  expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*"Kept as it was"/);
   expect(await brainFile('slot_3.ini')).toMatch(/name\s*=\s*"From the Brain"/);
   // The upgraded binary carries the same program bytes and diagram, and the production C++ core still runs the latch.
   let binary = Buffer.from(await page.evaluate(() => (window as unknown as { brainBytes: (name: string) => number[] }).brainBytes('slot_3.bin')));

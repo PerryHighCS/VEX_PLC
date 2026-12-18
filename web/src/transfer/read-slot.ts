@@ -141,23 +141,17 @@ export const iniProgramName = (text: string) => iniValue(text, 'program', 'name'
  * program as a VEX PLC program and records the Brain application's version. 16 characters at most.
  */
 export const programType = (version: number | null) => version === null ? 'VEXPLC' : `VEXPLC ${version}`;
-/** How uploads before the program type marked the version: in the description, which is now the student's. */
-const oldStamp = /^VEX PLC runtime (\d+)$/;
 /**
  * The Brain application version a VEX PLC upload marked in the .ini file; 'unknown' for a VEX PLC program
  * without a version; 'other' for any program without the mark, such as one from VEXcode.
  */
 export function iniRuntime(text: string): number | 'unknown' | 'other' {
   const type = /^VEXPLC(?: (\d+))?$/.exec(iniValue(text, 'project', 'ide') ?? '');
-  if (type) return type[1] === undefined ? 'unknown' : Number(type[1]);
-  const stamp = oldStamp.exec(iniValue(text, 'program', 'description') ?? '');
-  return stamp ? Number(stamp[1]) : 'other';
+  if (!type) return 'other';
+  return type[1] === undefined ? 'unknown' : Number(type[1]);
 }
-/** The description in a VEX program .ini file, without an older upload's version stamp. */
-export function iniDescription(text: string): string {
-  const description = iniValue(text, 'program', 'description') ?? '';
-  return oldStamp.test(description) ? '' : description;
-}
+/** The description in a VEX program .ini file. */
+export const iniDescription = (text: string) => iniValue(text, 'program', 'description') ?? '';
 /** The most characters of a description the .ini file keeps. */
 export const descriptionLength = 256;
 /**

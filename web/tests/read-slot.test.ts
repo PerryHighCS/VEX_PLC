@@ -80,9 +80,8 @@ test('marks VEX PLC programs and their Brain application version in the .ini fil
   expect(iniRuntime(config.createIni())).toBe('unknown');
   expect(iniText('x'.repeat(300))).toHaveLength(256);
   // Uploads before the program type stamped the version in the description, which is not the student's.
-  const older = '[project]\nide = "Unknown"\n[program]\ndescription = "VEX PLC runtime 2"\n';
-  expect(iniRuntime(older)).toBe(2);
-  expect(iniDescription(older)).toBe('');
+  // Only the program type marks a VEX PLC program: a description never does.
+  expect(iniRuntime('[project]\nide = "Unknown"\n[program]\ndescription = "VEX PLC runtime 2"\n')).toBe('other');
   // A program without the mark, such as one from VEXcode, is not a VEX PLC program.
   expect(iniRuntime(new ProgramIniConfig().createIni())).toBe('other');
   expect(iniRuntime('[project]\nide = "VEX PLC fake"\n[program]\ndescription = "My robot"\n')).toBe('other');
