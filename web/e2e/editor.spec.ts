@@ -1297,6 +1297,33 @@ test('connects to list what each slot holds', async ({ page }) => {
   await expect(upload.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3');
 });
 
+test('upgrades a program packaged with an older Brain application, keeping its diagram', async ({ page }) => {
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  // Slot 3's settings file has no version mark, so the program may be older.
+  const upgrade = panel.getByRole('button', { name: 'Upgrade From the Brain in slot 3' });
+  await expect(panel.getByRole('button', { name: /^Upgrade / })).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('slot-upgrade.png') });
+  await upgrade.click();
+  await expect(upgrade).toHaveCount(0);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
+  expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*"VEX PLC runtime \d+"/);
+  // Listing again agrees, and the upgraded slot opens the same diagram.
+  await panel.getByRole('button', { name: 'Refresh the slot list' }).click();
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  await expect(panel.getByRole('button', { name: /^Upgrade / })).toHaveCount(0);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await panel.getByRole('button', { name: 'Download program' }).click();
+  await expect(page.getByLabel('Program name')).toHaveValue('From the Brain');
+  await expect(page.getByRole('list', { name: 'Ladder rungs' }).getByText('Stored rung')).toBeVisible();
+});
+
 test('deletes a program from a slot after asking', async ({ page }) => {
   const release = await fakeBrain(page, stored);
   await page.goto('./');

@@ -343,6 +343,8 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .brain-panel .slot-picker .slot-row:has(input:checked) { background: #245f43; color: white; }
 .brain-panel .slot-picker .slot-row:has(input:checked) .slot-program { color: #e3efe7; }
 .brain-panel .slot-picker .slot-pill:has(input:focus-visible) { outline: 3px solid #8cc5a5; outline-offset: -3px; }
+.brain-panel .slot-picker .slot-upgrade { color: #1d5c3e; }
+.brain-panel .slot-picker .slot-row:has(input:checked) .slot-upgrade { color: #d6f0de; }
 /* A chosen slot keeps its colors while the list is locked, so its light text stays readable. */
 .brain-panel .slot-picker .slot-row:has(input:disabled:not(:checked)) { background: #f6f8f5; }
 .brain-panel .slot-picker .slot-pill:has(input:disabled) { cursor: not-allowed; }

@@ -75,6 +75,18 @@ export function packageV5(template: ArrayBuffer, json: string, project = ''): Ar
 }
 
 const opcodeMarker = 'VEXPLC_OPCODES ';
+/**
+ * The Brain application's version, as runtime/include/plc/loader.hpp marks it in the binary. Uploads stamp
+ * the version of the application they used into the slot's .ini file; a slot with an older stamp, or none,
+ * can be upgraded. Programs from before version 2 have no stamp.
+ */
+export const runtimeVersion = 2;
+/** The application version marked in a Brain binary, or null without a mark. */
+export function runtimeOf(binary: ArrayBuffer | Uint8Array): number | null {
+  const bytes = binary instanceof Uint8Array ? binary : new Uint8Array(binary);
+  const [version] = [...listed(new TextDecoder('latin1').decode(bytes), 'VEXPLC_RUNTIME ')];
+  return version && /^\d+$/.test(version) ? Number(version) : null;
+}
 /** The words after a marker in the binary, up to its semicolon. */
 function listed(text: string, marker: string): Set<string> {
   const at = text.indexOf(marker);

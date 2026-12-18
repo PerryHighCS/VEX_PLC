@@ -3,13 +3,14 @@ import type { ZerobaseSlotNumber } from '@v5x/serial';
 import ConfirmDialog from '../editor/ConfirmDialog';
 import { icons } from '../editor/LadderCanvas';
 import type { SlotContents } from '../transfer/read-slot';
-import { eraseSlotV5 } from '../transfer/v5';
+import { runtimeVersion } from '../packaging/v5';
+import { eraseSlotV5, upgradeSlotV5 } from '../transfer/v5';
 import { useBrainConnection, useConnect } from './BrainConnection';
 
 /**
  * The Brain's eight slots as a list to choose from. Once the Brain's programs are listed, each row shows its
  * program's name or Empty, a button at the top lists them again, and a trash can deletes a slot's program after
- * asking. With requireProgram, empty slots cannot be chosen, as when reading one.
+ * asking. A program packaged with an older Brain application, or one with no version mark, offers an upgrade. With requireProgram, empty slots cannot be chosen, as when reading one.
  */
 export default function SlotPicker({ legend, slots, value, disabled, requireProgram, onChange }: {
   legend: string;
@@ -20,13 +21,24 @@ export default function SlotPicker({ legend, slots, value, disabled, requireProg
   onChange: (slot: number) => void;
 }) {
   const name = useId();
-  const { connected, busy: brainBusy } = useBrainConnection();
+  const { connected, busy: brainBusy, runtimes } = useBrainConnection();
   const { busy, error: listError, connect } = useConnect();
   const [deleting, setDeleting] = useState<number | null>(null);
   const [erasing, setErasing] = useState('');
   const [eraseError, setEraseError] = useState('');
   // Locked while anything uses the Brain, here or elsewhere: one operation at a time.
   const locked = disabled || brainBusy || Boolean(busy) || Boolean(erasing);
+  async function upgrade(slot: number) {
+    setEraseError('');
+    setErasing(`Upgrading slot ${slot + 1}…`);
+    try {
+      await upgradeSlotV5(navigator.serial, slot as ZerobaseSlotNumber, setErasing);
+    } catch (cause) {
+      setEraseError(`Could not upgrade the program. ${cause instanceof Error ? cause.message : ''}`);
+    } finally {
+      setErasing('');
+    }
+  }
   async function erase(slot: number) {
     setDeleting(null);
     setEraseError('');
@@ -60,6 +72,15 @@ export default function SlotPicker({ legend, slots, value, disabled, requireProg
             <span className="slot-number">Slot {index + 1}</span>
             {slots && <span className="slot-program">{program ?? 'Empty'}</span>}
           </label>
+          {connected && program && (runtimes?.[index] === 'unknown' || (typeof runtimes?.[index] === 'number' && (runtimes[index] as number) < runtimeVersion)) &&
+            <button type="button" className="secondary icon-button slot-upgrade" disabled={locked} aria-label={`Upgrade ${program} in slot ${index + 1}`}
+              title={runtimes?.[index] === 'unknown' ? 'Package this program again with the current VEX PLC software. It has no version mark, so it may be older.' :
+                `Made with VEX PLC software version ${String(runtimes?.[index])}. Package it again with version ${runtimeVersion}.`}
+              onClick={() => void upgrade(index)}>
+              {/* A dashed shaft under a solid head: a newer version waiting to go up. */}
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M12 21V9" strokeDasharray="2 3.5" /><path d="M6 10L12 4L18 10" /></svg>
+            </button>}
           {connected && program && <button type="button" className="secondary icon-button slot-delete" disabled={locked}
             aria-label={`Delete ${program} from slot ${index + 1}`} title="Delete this program from the Brain" onClick={() => setDeleting(index)}>
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={icons.remove} /></svg>

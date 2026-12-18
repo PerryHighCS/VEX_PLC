@@ -1,7 +1,7 @@
-import { iniProgramName, listSlots, listUserFiles, readSlotBinary, type SlotContents, type SlotListing } from './read-slot';
+import { iniProgramName, listSlots, listUserFiles, readSlotBinary, runtimeStamp, type SlotContents, type SlotListing, type SlotRuntime, type SlotRuntimes } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
-import { checkTemplateSupports, extractV5Payload, packageV5, type SlotPayload } from '../packaging/v5';
+import { checkTemplateSupports, extractV5Payload, packageV5, runtimeOf, type SlotPayload } from '../packaging/v5';
 
 const brainFilter = { usbVendorId: 10376, usbProductId: 1281 };
 const controllerFilter = { usbVendorId: 10376, usbProductId: 1283 };
@@ -30,13 +30,15 @@ export interface BrainConnection {
   notice: string;
   /** What each slot holds, once listed while connected; null until then. */
   slots: SlotContents | null;
+  /** The Brain application version each listed slot's program was uploaded with; see SlotListing. */
+  runtimes: SlotRuntimes | null;
   /** True while a transfer, listing or delete runs: only one can use the Brain at a time. */
   busy: boolean;
 }
 let kept: { port: SerialPort; name: string } | null = null;
 /** Each listed slot's program file identity, so a delete never removes a program the person was not shown. */
 let identities: (string | null)[] = [];
-let state: BrainConnection = { connected: null, notice: '', slots: null, busy: false };
+let state: BrainConnection = { connected: null, notice: '', slots: null, runtimes: null, busy: false };
 const listeners = new Set<() => void>();
 /** The browser fires disconnect at the port when it is unplugged, and it bubbles to navigator.serial. */
 function unplugged() {
@@ -50,29 +52,30 @@ function update(next: { port: SerialPort; name: string } | null, notice = '') {
   const same = next !== null && kept?.port === next.port;
   if (!same) identities = [];
   kept = next;
-  state = { connected: next?.name ?? null, notice, slots: same ? state.slots : null, busy: state.busy };
+  state = { connected: next?.name ?? null, notice, slots: same ? state.slots : null, runtimes: same ? state.runtimes : null, busy: state.busy };
   for (const listener of listeners) listener();
 }
 function setBusy(busy: boolean) {
   state = { ...state, busy };
   for (const listener of listeners) listener();
 }
-function setSlots(slots: SlotContents | null) {
+function setSlots(slots: SlotContents | null, runtimes: SlotRuntimes | null) {
   if (!kept) return;
   if (!slots) identities = [];
-  state = { ...state, slots };
+  state = { ...state, slots, runtimes: slots ? runtimes : null };
   for (const listener of listeners) listener();
 }
 function setListing(listing: SlotListing) {
   if (!kept) return;
   identities = listing.identities;
-  setSlots(listing.slots);
+  setSlots(listing.slots, listing.runtimes);
 }
 /** Record what one slot now holds, after this page changed it. */
-function setSlot(slot: number, name: string | null, identity: string | null) {
+function setSlot(slot: number, name: string | null, identity: string | null, runtime: SlotRuntime) {
   if (!state.slots) return;
   identities = state.slots.map((_, index) => index === slot ? identity : identities[index] ?? null);
-  setSlots(state.slots.map((held, index) => index === slot ? name : held));
+  const runtimes = state.runtimes ?? state.slots.map(() => null);
+  setSlots(state.slots.map((held, index) => index === slot ? name : held), runtimes.map((held, index) => index === slot ? runtime : held));
 }
 /** For useSyncExternalStore: the same object until the connection changes. */
 export const brainConnection = () => state;
@@ -223,7 +226,7 @@ export async function connectV5(serial: Serial, progress: (message: string) => v
       setListing(await listSlots(connection));
     } catch (error) {
       // An old list would be out of date, and offer to delete programs that may have changed: show none.
-      setSlots(null);
+      setSlots(null, null);
       throw error;
     }
     return true;
@@ -235,14 +238,8 @@ export async function connectV5(serial: Serial, progress: (message: string) => v
 export async function eraseSlotV5(serial: Serial, slot: ZerobaseSlotNumber, progress: (message: string) => void): Promise<boolean> {
   const erased = await withV5(serial, progress, async (connection, route) => {
     progress(`Deleting slot ${slot + 1} ${route}…`);
-    // Delete only the program the person was shown. If another tool changed the slot since it was listed, list
-    // the slots again so they can see what it holds now, and delete nothing.
-    const listed = identities[slot] ?? null;
-    if (!listed || (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity !== listed) {
-      setListing(await listSlots(connection));
-      throw new Error(`Slot ${slot + 1} changed since the list was read, so nothing was deleted. ` +
-        'The list now shows what each slot holds: check it, then delete again if you still mean to.');
-    }
+    // Delete only the program the person was shown.
+    await checkUnchanged(connection, slot, 'deleted', 'delete');
     // The settings first: if a delete fails, the program is still listed and deleting again finishes the job.
     // A Brain erases a slot's .bin along with its .ini, and refuses to erase a file that is gone, so each file
     // is checked before its erase, and a refused erase counts only if the file is still there.
@@ -253,10 +250,60 @@ export async function eraseSlotV5(serial: Serial, slot: ZerobaseSlotNumber, prog
         throw new Error(`Could not delete slot ${slot + 1}'s ${what}: ${removed.error.message}. Try deleting it again.`);
       }
     }
-    setSlot(slot, null, null);
+    setSlot(slot, null, null, null);
     return true;
   }, true);
   return erased === true;
+}
+
+/**
+ * Change a slot only while it holds the program the person was shown. If another tool wrote it since the list
+ * was read, list the slots again so they can see what it holds now, and change nothing.
+ */
+async function checkUnchanged(connection: V5SerialConnection, slot: number, done: string, again: string) {
+  const listed = identities[slot] ?? null;
+  if (!listed || (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity !== listed) {
+    setListing(await listSlots(connection));
+    throw new Error(`Slot ${slot + 1} changed since the list was read, so nothing was ${done}. ` +
+      `The list now shows what each slot holds: check it, then ${again} again if you still mean to.`);
+  }
+}
+
+/** Package a program with the Brain application and write it to a slot, stamped with the application's version. */
+async function writeSlot(
+  connection: V5SerialConnection, route: string, slot: ZerobaseSlotNumber, name: string, json: string,
+  progress: (message: string, percent?: number) => void, project?: string,
+) {
+  progress(`Preparing program ${route}…`);
+  const packaged = await buildV5Binary(json, project);
+  const runtime = runtimeOf(packaged);
+  const binary = await compressV5Binary(packaged);
+  const config = new ProgramIniConfig();
+  config.baseName = `slot_${slot + 1}`;
+  config.program.slot = slot;
+  config.program.name = name;
+  config.program.icon = 'USER999x.bmp';
+  if (runtime !== null) config.program.description = runtimeStamp(runtime);
+  config.setProgramDate(new Date());
+  const result = await connection.uploadProgramToDevice(config, binary, undefined, (phase, current, total) => {
+    if (phase === 'BIN' && total > 0) {
+      const percent = Math.min(100, Math.floor(100 * current / total));
+      progress(percent === 100 ? 'Finishing upload…' : `Uploading ${route}: ${percent}%`, percent);
+    }
+    else progress(`Sending program metadata ${route}…`);
+  });
+  if (result.isErr()) throw result.error;
+  if (!result.value) throw new Error('The Brain rejected the upload.');
+  // The name as the .ini file stores it, which cuts it to 32 characters, so the list matches a refresh.
+  const stored = iniProgramName(config.createIni()) ?? name;
+  // Its identity lets it be changed again without listing first. Without one, a change lists the slots first.
+  let identity: string | null = null;
+  try {
+    identity = (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity ?? null;
+  } catch {
+    // The upload still succeeded.
+  }
+  setSlot(slot, stored, identity, runtime ?? 'unknown');
 }
 
 export async function uploadV5(
@@ -268,36 +315,42 @@ export async function uploadV5(
   project?: string,
 ): Promise<boolean> {
   const transferred = await withV5(serial, progress, async (connection, route) => {
-    progress(`Preparing program ${route}…`);
-    const binary = await compressV5Binary(await buildV5Binary(json, project));
-    const config = new ProgramIniConfig();
-    config.baseName = `slot_${slot + 1}`;
-    config.program.slot = slot;
-    config.program.name = name;
-    config.program.icon = 'USER999x.bmp';
-    config.setProgramDate(new Date());
-    const result = await connection.uploadProgramToDevice(config, binary, undefined, (phase, current, total) => {
-      if (phase === 'BIN' && total > 0) {
-        const percent = Math.min(100, Math.floor(100 * current / total));
-        progress(percent === 100 ? 'Finishing upload…' : `Uploading ${route}: ${percent}%`, percent);
-      }
-      else progress(`Sending program metadata ${route}…`);
-    });
-    if (result.isErr()) throw result.error;
-    if (!result.value) throw new Error('The Brain rejected the upload.');
-    // The name as the .ini file stores it, which cuts it to 32 characters, so the list matches a refresh.
-    const stored = iniProgramName(config.createIni()) ?? name;
-    // Its identity lets it be deleted without listing again. Without one, a delete lists the slots first.
-    let identity: string | null = null;
-    try {
-      identity = (await listUserFiles(connection)).get(`slot_${slot + 1}.bin`)?.identity ?? null;
-    } catch {
-      // The upload still succeeded.
-    }
-    setSlot(slot, stored, identity);
+    await writeSlot(connection, route, slot, name, json, progress, project);
     return true;
   }, true);
   return transferred === true;
+}
+
+/** Read a slot's program and, when it came from the ladder editor, its project. */
+async function readSlotPayload(
+  connection: V5SerialConnection, route: string, slot: ZerobaseSlotNumber, progress: (message: string, percent?: number) => void,
+): Promise<SlotPayload> {
+  progress(`Reading slot ${slot + 1} ${route}…`);
+  let binary = await readSlotBinary(connection, slot + 1, (current, total) => {
+    const percent = Math.min(100, Math.floor(100 * current / total));
+    progress(`Reading slot ${slot + 1} ${route}: ${percent}%`, percent);
+  });
+  // vexcom can store a gzip-compressed application in the same slot.
+  if (binary[0] === 0x1f && binary[1] === 0x8b) {
+    const stream = new Blob([Uint8Array.from(binary)]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const reader = stream.getReader();
+    const expanded = new Uint8Array(2 * 1024 * 1024);
+    let size = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        if (chunk.value.length > expanded.length - size) throw new Error('Decompressed binary exceeds 2 MiB.');
+        expanded.set(chunk.value, size);
+        size += chunk.value.length;
+      }
+    } finally {
+      await reader.cancel();
+      reader.releaseLock();
+    }
+    binary = expanded.subarray(0, size);
+  }
+  return extractV5Payload(binary);
 }
 
 export async function readV5(
@@ -305,32 +358,34 @@ export async function readV5(
   slot: ZerobaseSlotNumber,
   progress: (message: string, percent?: number) => void,
 ): Promise<SlotPayload | null> {
-  return withV5(serial, progress, async (connection, route) => {
-    progress(`Reading slot ${slot + 1} ${route}…`);
-    let binary = await readSlotBinary(connection, slot + 1, (current, total) => {
-      const percent = Math.min(100, Math.floor(100 * current / total));
-      progress(`Reading slot ${slot + 1} ${route}: ${percent}%`, percent);
-    });
-    // vexcom can store a gzip-compressed application in the same slot.
-    if (binary[0] === 0x1f && binary[1] === 0x8b) {
-      const stream = new Blob([Uint8Array.from(binary)]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const reader = stream.getReader();
-      const expanded = new Uint8Array(2 * 1024 * 1024);
-      let size = 0;
-      try {
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          if (chunk.value.length > expanded.length - size) throw new Error('Decompressed binary exceeds 2 MiB.');
-          expanded.set(chunk.value, size);
-          size += chunk.value.length;
-        }
-      } finally {
-        await reader.cancel();
-        reader.releaseLock();
+  return withV5(serial, progress, (connection, route) => readSlotPayload(connection, route, slot, progress));
+}
+
+/**
+ * Package a slot's program again with this page's Brain application, and write it back under the same name:
+ * the program and its diagram are unchanged. Only a VEX PLC program can be upgraded. False if no port was chosen.
+ */
+export async function upgradeSlotV5(
+  serial: Serial,
+  slot: ZerobaseSlotNumber,
+  progress: (message: string, percent?: number) => void,
+): Promise<boolean> {
+  const upgraded = await withV5(serial, progress, async (connection, route) => {
+    await checkUnchanged(connection, slot, 'upgraded', 'upgrade');
+    const name = state.slots?.[slot] ?? `Program in slot ${slot + 1}`;
+    let payload: SlotPayload;
+    try {
+      payload = await readSlotPayload(connection, route, slot, progress);
+    } catch (error) {
+      if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) {
+        // Remember it, so the slot no longer offers an upgrade.
+        setSlot(slot, name, identities[slot] ?? null, 'other');
+        throw new Error(`Slot ${slot + 1} does not hold a VEX PLC program, so it was not changed.`);
       }
-      binary = expanded.subarray(0, size);
+      throw error;
     }
-    return extractV5Payload(binary);
-  });
+    await writeSlot(connection, route, slot, name, payload.program, progress, payload.project ?? undefined);
+    return true;
+  }, true);
+  return upgraded === true;
 }

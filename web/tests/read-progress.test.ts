@@ -57,18 +57,18 @@ it('keeps a port that answered until Disconnect or an unplug, and never one that
   const read = () => readV5(serial, 0, () => {});
   await read(); await read();
   expect(ports).toHaveLength(1);
-  expect(brainConnection()).toEqual({ connected: 'V5 Brain via USB', notice: '', slots: null, busy: false });
+  expect(brainConnection()).toEqual({ connected: 'V5 Brain via USB', notice: '', slots: null, runtimes: null, busy: false });
   const before = brainConnection();
   await read();
   expect(brainConnection()).toEqual(before); // A transfer is busy only while it runs.
   expect(brainConnection()).toBe(brainConnection()); // The same snapshot while nothing changes.
 
   disconnectBrain();
-  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, busy: false });
+  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, runtimes: null, busy: false });
   await read();
   expect(ports).toHaveLength(2);
   ports[1].dispatchEvent(new Event('disconnect'));
-  expect(brainConnection()).toEqual({ connected: null, notice: 'The V5 Brain was unplugged. Plug it in and connect again.', slots: null, busy: false });
+  expect(brainConnection()).toEqual({ connected: null, notice: 'The V5 Brain was unplugged. Plug it in and connect again.', slots: null, runtimes: null, busy: false });
   ports[0].dispatchEvent(new Event('disconnect')); // A port no longer kept changes nothing.
   expect(brainConnection().notice).toContain('unplugged');
 
@@ -81,7 +81,7 @@ it('keeps a port that answered until Disconnect or an unplug, and never one that
     await read();
     (globalThis as { brainSilent?: boolean }).brainSilent = true;
     await expect(read()).rejects.toThrow();
-    expect(brainConnection()).toEqual({ connected: null, notice: 'The VEX device stopped answering. Check that it is on, then connect again.', slots: null, busy: false });
+    expect(brainConnection()).toEqual({ connected: null, notice: 'The VEX device stopped answering. Check that it is on, then connect again.', slots: null, runtimes: null, busy: false });
   } finally {
     (globalThis as { brainSilent?: boolean }).brainSilent = false;
   }
@@ -111,7 +111,7 @@ it('stays disconnected when Disconnect comes during a transfer, and deletes or u
   } finally {
     delete (globalThis as { statusGate?: Promise<void> }).statusGate;
   }
-  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, busy: false });
+  expect(brainConnection()).toEqual({ connected: null, notice: '', slots: null, runtimes: null, busy: false });
   await readV5(serial, 0, () => {});
   expect(prompts).toBe(2);
 });

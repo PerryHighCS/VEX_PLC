@@ -122,16 +122,26 @@ export async function readUserFile(
 /** What each of the Brain's eight slots holds: its program's name, or null when empty. */
 export type SlotContents = (string | null)[];
 
-/** The name in a VEX program .ini file: `name = "..."` in its [program] section. */
-export function iniProgramName(text: string): string | null {
+/** A value in a VEX program .ini file's [program] section, such as `name = "..."`, or null. */
+function iniProgramValue(text: string, key: string): string | null {
   let section = '';
   for (const line of text.split(/\r?\n/)) {
     const header = /^\s*\[([^\]]+)\]/.exec(line);
     if (header) { section = header[1].trim(); continue; }
-    const entry = section === 'program' && /^\s*name\s*=\s*"?(.*?)"?\s*$/.exec(line);
+    const entry = section === 'program' && new RegExp(`^\\s*${key}\\s*=\\s*"?(.*?)"?\\s*$`).exec(line);
     if (entry) return entry[1] || null;
   }
   return null;
+}
+/** The name in a VEX program .ini file. */
+export const iniProgramName = (text: string) => iniProgramValue(text, 'name');
+
+/** The description an upload writes into the .ini file, which records the Brain application's version. */
+export const runtimeStamp = (version: number) => `VEX PLC runtime ${version}`;
+/** The Brain application version an upload stamped into the .ini file, or null when it has no stamp. */
+export function iniRuntime(text: string): number | null {
+  const stamp = /^VEX PLC runtime (\d+)$/.exec(iniProgramValue(text, 'description') ?? '');
+  return stamp ? Number(stamp[1]) : null;
 }
 
 /** A user file's size, and an identity that changes whenever the file is written again. */
@@ -153,8 +163,14 @@ export async function listUserFiles(connection: FileConnection): Promise<Map<str
   });
 }
 
-/** The slots, and the identity of each slot's program file as listed, to check before changing it. */
-export interface SlotListing { slots: SlotContents; identities: (string | null)[] }
+/**
+ * The slots; the identity of each slot's program file as listed, to check before changing it; and the
+ * Brain application version each program was uploaded with: null for an empty slot, 'unknown' without a stamp,
+ * and 'other' once a slot is found to hold a program that is not a VEX PLC program.
+ */
+export interface SlotListing { slots: SlotContents; identities: (string | null)[]; runtimes: SlotRuntimes }
+export type SlotRuntime = number | 'unknown' | 'other' | null;
+export type SlotRuntimes = SlotRuntime[];
 
 /**
  * List the slots: a slot holds a program when its slot_N.bin exists, and slot_N.ini gives the name. A name that
@@ -164,20 +180,24 @@ export async function listSlots(connection: FileConnection): Promise<SlotListing
   const files = await listUserFiles(connection);
   const slots: SlotContents = [];
   const identities: (string | null)[] = [];
+  const runtimes: SlotRuntimes = [];
   for (let slot = 1; slot <= 8; ++slot) {
     const program = files.get(`slot_${slot}.bin`);
-    if (!program?.size) { slots.push(null); identities.push(null); continue; }
-    let name: string | null = null;
+    if (!program?.size) { slots.push(null); identities.push(null); runtimes.push(null); continue; }
+    let name: string | null = null, runtime: number | null = null;
     const iniSize = files.get(`slot_${slot}.ini`)?.size ?? 0;
     if (iniSize > 0 && iniSize <= 4096) {
       try {
-        name = iniProgramName(new TextDecoder().decode(await readUserFile(connection, `slot_${slot}.ini`, 4096, `Slot ${slot} settings`)));
+        const text = new TextDecoder().decode(await readUserFile(connection, `slot_${slot}.ini`, 4096, `Slot ${slot} settings`));
+        name = iniProgramName(text);
+        runtime = iniRuntime(text);
       } catch {
-        // Only the name is lost: the slot still shows that it holds a program.
+        // Only the name and version are lost: the slot still shows that it holds a program.
       }
     }
     slots.push(name ?? `Program in slot ${slot}`);
     identities.push(program.identity);
+    runtimes.push(runtime ?? 'unknown');
   }
-  return { slots, identities };
+  return { slots, identities, runtimes };
 }

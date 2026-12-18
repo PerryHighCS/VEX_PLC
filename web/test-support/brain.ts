@@ -15,10 +15,13 @@ function slotFile(program: string, project: string): Uint8Array {
  * Give the page a synthetic Brain on USB that answers the packets used to read a slot.
  * It stops at the file details until the returned function is called. It is not evidence of how a real Brain behaves.
  */
-/** A Brain on direct USB. A silent one never answers, like the Brain's second (user) port. */
-export async function fakeBrain(page: Page, project: string, silent = false): Promise<() => Promise<void>> {
-  const program = JSON.stringify({ format: 'vex-plc', version: 2, name: 'Stored' });
-  await page.addInitScript(([stored, silent]: [number[], boolean]) => {
+/**
+ * A Brain on direct USB. A silent one never answers, like the Brain's second (user) port. It refuses uploads
+ * unless acceptUploads is set; then it stores each uploaded file, as a Brain does.
+ */
+export async function fakeBrain(page: Page, project: string, silent = false, { acceptUploads = false } = {}): Promise<() => Promise<void>> {
+  const program = JSON.stringify({ format: 'vex-plc', version: 2, name: 'Stored', tags: [], networks: [], hardware: {} });
+  await page.addInitScript(([stored, silent, acceptUploads]: [number[], boolean, boolean]) => {
     // Slot 3 holds the program, and its .ini names it, as a VEX upload leaves them.
     const ini = new TextEncoder().encode('[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\n');
     const files: Record<string, { bytes: Uint8Array; base: number; time: number }> = {
@@ -28,6 +31,10 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
     // Another tool, such as VEXcode, writing slot 3 again: its program file gets a new time.
     Object.assign(window, { replaceSlotProgram: () => { files['slot_3.bin'] = { ...files['slot_3.bin'], time: files['slot_3.bin'].time + 1 }; } });
     let current = files['slot_3.bin'];
+    // A file being uploaded: it replaces any file of that name when the transfer ends.
+    let writing: { name: string; bytes: Uint8Array; base: number } | null = null;
+    let clock = 1;
+    Object.assign(window, { brainFile: (name: string) => files[name] && new TextDecoder('latin1').decode(files[name].bytes) });
     const nameAt = (view: DataView, offset: number) => {
       const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, 24);
       return new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0) < 0 ? 24 : bytes.indexOf(0)));
@@ -65,14 +72,33 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
           const file = files[name];
           return [0, ...u32(file.bytes.length), ...u32(file.base), ...u32(0), ...new TextEncoder().encode(name.slice(-3)), 0, ...u32(0), 1, 0, 0, 0];
         }
-        case 0x11: current = files[nameAt(view, 28)]; return [...u16(4096), ...u32(current.bytes.length), ...u32(0)];
+        case 0x11: {
+          if (view.getUint8(0) === 1) { // Write: size at 4, load address at 8.
+            if (!acceptUploads) throw new Error('Uploads refused');
+            writing = { name: nameAt(view, 28), bytes: new Uint8Array(view.getUint32(4, true)), base: view.getUint32(8, true) };
+            return [...u16(4096), ...u32(writing.bytes.length), ...u32(0)];
+          }
+          current = files[nameAt(view, 28)];
+          return [...u16(4096), ...u32(current.bytes.length), ...u32(0)];
+        }
+        case 0x13: { // Write a block: address, then data, padded to a multiple of four.
+          if (!writing) throw new Error('No upload in progress');
+          const offset = view.getUint32(0, true) - writing.base;
+          // The payload runs from `at` to the two CRC bytes at the end; the data follows its 4-byte address.
+          const data = request.subarray(at + 4, request.length - 2);
+          writing.bytes.set(data.subarray(0, Math.max(0, writing.bytes.length - offset)), offset);
+          return [];
+        }
+        case 0x15: return []; // Link a file.
+        case 0x12:
+          if (writing) { files[writing.name] = { bytes: writing.bytes, base: writing.base, time: ++clock + 1 }; writing = null; }
+          return [];
         case 0x14: {
           const address = view.getUint32(0, true), size = view.getUint16(4, true);
           const part = new Uint8Array(size);
           part.set(current.bytes.subarray(address - current.base, address - current.base + size));
           return [...u32(address), ...part];
         }
-        case 0x12: return [];
         case 0x1b: { // Erase a file. As on a real Brain, erasing a slot's .ini takes its .bin with it, and erasing
           // a file that is not there is refused (CDC2_NACK_FILE on hardware).
           const name = nameAt(view, 2);
@@ -103,6 +129,6 @@ export async function fakeBrain(page: Page, project: string, silent = false): Pr
     const prompted = () => { (window as unknown as { portPrompts: number }).portPrompts += 1; return port; };
     Object.defineProperty(navigator, 'serial', { configurable: true,
       value: Object.assign(new EventTarget(), { requestPort: async () => prompted(), getPorts: async () => [port] }) });
-  }, [[...slotFile(program, project)], silent] as [number[], boolean]);
+  }, [[...slotFile(program, project)], silent, acceptUploads] as [number[], boolean, boolean]);
   return () => page.evaluate(() => (window as unknown as { releaseBrain: () => void }).releaseBrain());
 }
