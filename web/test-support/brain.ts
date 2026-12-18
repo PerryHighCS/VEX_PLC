@@ -19,11 +19,12 @@ function slotFile(program: string, project: string): Uint8Array {
  * A Brain on direct USB. A silent one never answers, like the Brain's second (user) port. It refuses uploads
  * unless acceptUploads is set; then it stores each uploaded file, as a Brain does.
  */
-export async function fakeBrain(page: Page, project: string, silent = false, { acceptUploads = false } = {}): Promise<() => Promise<void>> {
-  const program = JSON.stringify({ format: 'vex-plc', version: 2, name: 'Stored', tags: [], networks: [], hardware: {} });
-  await page.addInitScript(([stored, silent, acceptUploads]: [number[], boolean, boolean]) => {
+export async function fakeBrain(page: Page, project: string, silent = false,
+  { acceptUploads = false, program = JSON.stringify({ format: 'vex-plc', version: 2, name: 'Stored', tags: [], networks: [], hardware: {} }),
+    ini = '[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\n' } = {}): Promise<() => Promise<void>> {
+  await page.addInitScript(([stored, silent, acceptUploads, iniText]: [number[], boolean, boolean, string]) => {
     // Slot 3 holds the program, and its .ini names it, as a VEX upload leaves them.
-    const ini = new TextEncoder().encode('[program]\nversion     = "1"\nname        = "From the Brain"\nslot        = "2"\n');
+    const ini = new TextEncoder().encode(iniText);
     const files: Record<string, { bytes: Uint8Array; base: number; time: number }> = {
       'slot_3.bin': { bytes: Uint8Array.from(stored), base: 0x03800000, time: 1 },
       'slot_3.ini': { bytes: ini, base: 0x03a00000, time: 1 },
@@ -34,7 +35,10 @@ export async function fakeBrain(page: Page, project: string, silent = false, { a
     // A file being uploaded: it replaces any file of that name when the transfer ends.
     let writing: { name: string; bytes: Uint8Array; base: number } | null = null;
     let clock = 1;
-    Object.assign(window, { brainFile: (name: string) => files[name] && new TextDecoder('latin1').decode(files[name].bytes) });
+    Object.assign(window, {
+      brainFile: (name: string) => files[name] && new TextDecoder('latin1').decode(files[name].bytes),
+      brainBytes: (name: string) => files[name] && [...files[name].bytes],
+    });
     const nameAt = (view: DataView, offset: number) => {
       const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, 24);
       return new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0) < 0 ? 24 : bytes.indexOf(0)));
@@ -129,6 +133,6 @@ export async function fakeBrain(page: Page, project: string, silent = false, { a
     const prompted = () => { (window as unknown as { portPrompts: number }).portPrompts += 1; return port; };
     Object.defineProperty(navigator, 'serial', { configurable: true,
       value: Object.assign(new EventTarget(), { requestPort: async () => prompted(), getPorts: async () => [port] }) });
-  }, [[...slotFile(program, project)], silent, acceptUploads] as [number[], boolean, boolean]);
+  }, [[...slotFile(program, project)], silent, acceptUploads, ini] as [number[], boolean, boolean, string]);
   return () => page.evaluate(() => (window as unknown as { releaseBrain: () => void }).releaseBrain());
 }

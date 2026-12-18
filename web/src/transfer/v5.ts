@@ -1,4 +1,4 @@
-import { iniProgramName, listSlots, listUserFiles, readSlotBinary, runtimeStamp, type SlotContents, type SlotListing, type SlotRuntime, type SlotRuntimes } from './read-slot';
+import { iniProgramName, listSlots, listUserFiles, readSlotBinary, readUserFile, runtimeStamp, type SlotContents, type SlotListing, type SlotRuntime, type SlotRuntimes } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
 import { checkTemplateSupports, extractV5Payload, packageV5, runtimeOf, type SlotPayload } from '../packaging/v5';
@@ -67,8 +67,11 @@ function setSlots(slots: SlotContents | null, runtimes: SlotRuntimes | null) {
 }
 function setListing(listing: SlotListing) {
   if (!kept) return;
+  // A slot found not to hold a VEX PLC program stays marked while it holds the same file.
+  const runtimes = listing.runtimes.map((runtime, index) =>
+    state.runtimes?.[index] === 'other' && identities[index] && identities[index] === listing.identities[index] ? 'other' : runtime);
   identities = listing.identities;
-  setSlots(listing.slots, listing.runtimes);
+  setSlots(listing.slots, runtimes);
 }
 /** Record what one slot now holds, after this page changed it. */
 function setSlot(slot: number, name: string | null, identity: string | null, runtime: SlotRuntime) {
@@ -372,14 +375,25 @@ export async function upgradeSlotV5(
 ): Promise<boolean> {
   const upgraded = await withV5(serial, progress, async (connection, route) => {
     await checkUnchanged(connection, slot, 'upgraded', 'upgrade');
-    const name = state.slots?.[slot] ?? `Program in slot ${slot + 1}`;
+    // The name from the slot's .ini file itself, never the list's placeholder for one it could not read.
+    const listedName = state.slots?.[slot] ?? null;
+    const settings = (await listUserFiles(connection)).get(`slot_${slot + 1}.ini`);
+    let name: string | null = null;
+    if (settings && settings.size > 0 && settings.size <= 4096) {
+      try {
+        name = iniProgramName(new TextDecoder().decode(await readUserFile(connection, `slot_${slot + 1}.ini`, 4096, `Slot ${slot + 1} settings`)));
+      } catch {
+        // Handled below: without its name, the program is left as it is.
+      }
+    }
+    if (!name) throw new Error(`Could not read the program's name in slot ${slot + 1}, so it was not changed.`);
     let payload: SlotPayload;
     try {
       payload = await readSlotPayload(connection, route, slot, progress);
     } catch (error) {
       if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) {
         // Remember it, so the slot no longer offers an upgrade.
-        setSlot(slot, name, identities[slot] ?? null, 'other');
+        setSlot(slot, listedName ?? name, identities[slot] ?? null, 'other');
         throw new Error(`Slot ${slot + 1} does not hold a VEX PLC program, so it was not changed.`);
       }
       throw error;

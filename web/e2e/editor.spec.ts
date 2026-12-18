@@ -1,10 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { extractV5Payload } from '../src/packaging/v5';
 import type { Project } from '../src/project/types';
 import { fakeBrain } from '../test-support/brain';
-import { runNative, latchOutputs } from '../test-support/native';
+import { runNative, latchOutputs, latchScans } from '../test-support/native';
 
 const toolbar = (page: Page) => page.getByRole('group', { name: 'Add to ladder' });
 const splits: Record<string, 'Contact' | 'Coil'> = {
@@ -1298,7 +1299,9 @@ test('connects to list what each slot holds', async ({ page }) => {
 });
 
 test('upgrades a program packaged with an older Brain application, keeping its diagram', async ({ page }) => {
-  const release = await fakeBrain(page, stored, false, { acceptUploads: true });
+  // A compiled program the Brain runs: the latch, with its hardware settings.
+  const latch = readFileSync(fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url)), 'utf8');
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch });
   await page.goto('./');
   await release();
   await menu(page, 'Download from Brain');
@@ -1314,6 +1317,14 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
   const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
   expect(await brainFile('slot_3.ini')).toMatch(/description\s*=\s*"VEX PLC runtime \d+"/);
+  expect(await brainFile('slot_3.ini')).toMatch(/name\s*=\s*"From the Brain"/);
+  // The upgraded binary carries the same program bytes and diagram, and the production C++ core still runs the latch.
+  let binary = Buffer.from(await page.evaluate(() => (window as unknown as { brainBytes: (name: string) => number[] }).brainBytes('slot_3.bin')));
+  if (binary[0] === 0x1f && binary[1] === 0x8b) binary = gunzipSync(binary);
+  const upgraded = extractV5Payload(binary);
+  expect(upgraded.program).toBe(latch);
+  expect(upgraded.project).toBe(stored);
+  expect(runNative(upgraded.program, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
   // Listing again agrees, and the upgraded slot opens the same diagram.
   await panel.getByRole('button', { name: 'Refresh the slot list' }).click();
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
@@ -1322,6 +1333,40 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await panel.getByRole('button', { name: 'Download program' }).click();
   await expect(page.getByLabel('Program name')).toHaveValue('From the Brain');
   await expect(page.getByRole('list', { name: 'Ladder rungs' }).getByText('Stored rung')).toBeVisible();
+});
+
+test('leaves a slot unchanged when it holds no VEX PLC program, or its name cannot be read', async ({ page }) => {
+  // A VEXcode program: the slot is not a VEX PLC package.
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: JSON.stringify({ format: 'something-else' }) });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
+  const before = await brainFile('slot_3.bin');
+  await panel.getByRole('button', { name: 'Upgrade From the Brain in slot 3' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Slot 3 does not hold a VEX PLC program, so it was not changed.');
+  await expect(panel.getByRole('button', { name: /^Upgrade / })).toHaveCount(0);
+  expect(await brainFile('slot_3.bin')).toBe(before);
+  // Listing again keeps it marked, since the slot holds the same file.
+  await panel.getByRole('button', { name: 'Refresh the slot list' }).click();
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toHaveAccessibleName('Slot 3 From the Brain');
+  await expect(panel.getByRole('button', { name: /^Upgrade / })).toHaveCount(0);
+});
+
+test('never saves the list placeholder as a program name when upgrading', async ({ page }) => {
+  // A settings file without a name: the list shows a placeholder, which must not become the program's name.
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, ini: '[program]\nversion     = "1"\n' });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  await panel.getByRole('button', { name: 'Upgrade Program in slot 3 in slot 3' }).click();
+  await expect(panel.getByRole('alert')).toContainText("Could not read the program's name in slot 3, so it was not changed.");
+  const ini = await page.evaluate(() => (window as unknown as { brainFile: (name: string) => string }).brainFile('slot_3.ini'));
+  expect(ini).not.toContain('Program in slot 3');
 });
 
 test('deletes a program from a slot after asking', async ({ page }) => {
