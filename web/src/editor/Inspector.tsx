@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { hasValue, hasValue2, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
+import { hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
@@ -115,7 +115,7 @@ export default function Inspector({ project, sel, problems, warnings, editField,
       </select>
       {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
       {hasValue2(leaf.type) && <ValueField project={project} leaf={leaf} field="value2" onChange={onChange} />}
-      {isMathType(leaf.type) && <p className="note">Results past ±2,147,483,647 stop at the limit.</p>}
+      {isMathType(leaf.type) && <p className="note">Results stop at the limits, {integerRange.min.toLocaleString('en-US')} and {integerRange.max.toLocaleString('en-US')}.</p>}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

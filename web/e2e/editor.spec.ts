@@ -438,7 +438,7 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await second.fill('5');
   await second.press('Enter');
   await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
-  await expect(page.getByText('Results past ±2,147,483,647 stop at the limit.')).toBeVisible();
+  await expect(page.getByText('Results stop at the limits, -2,147,483,648 and 2,147,483,647.')).toBeVisible();
 
   // Other math types keep both values; ABS has one, so its second field goes away.
   const type = page.getByLabel('Coil type', { exact: true });
