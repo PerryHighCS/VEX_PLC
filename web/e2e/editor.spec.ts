@@ -1434,10 +1434,12 @@ test('clears an upload result when the panel opens again', async ({ page }) => {
   // The editor exports files from its menu, not from this panel.
   await expect(brain(page).locator('.download-files')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('upload-panel.png') });
-  // The fake Brain refuses the upload.
-  await page.getByRole('button', { name: 'Upload to VEX' }).click();
+  // The fake Brain refuses the upload. Pressed from the keyboard, focus stays with the button as the bar comes and goes.
+  await page.getByRole('button', { name: 'Upload to VEX' }).focus();
+  await page.keyboard.press('Enter');
   const result = brain(page).getByRole('alert');
   await expect(result).toContainText('Upload failed.');
+  await expect(page.getByRole('button', { name: 'Upload to VEX' })).toBeFocused();
   await page.screenshot({ path: test.info().outputPath('upload-failed.png') });
   // Opening the panel again starts without the finished result, and keeps the chosen slot.
   await page.keyboard.press('Escape');
@@ -1489,6 +1491,70 @@ test('uploads the description and marks the program type on the Brain', async ({
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(description).toHaveValue('Start runs the motor until Stop.');
+});
+
+test('shows an upload\'s progress in place of the button until another slot, connection, or opening', async ({ page }) => {
+  await fakeBrain(page, stored, false, { acceptUploads: true });
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await mapLatch(page);
+  await menu(page, 'Upload to Brain');
+  const panel = brain(page);
+  const button = panel.getByRole('button', { name: 'Upload to VEX' });
+  const bar = panel.getByRole('progressbar', { name: 'VEX upload' });
+  const uploaded = async (slot: number) => {
+    await button.click();
+    await expect(panel.getByRole('status').filter({ hasText: `Uploaded to slot ${slot}` })).toBeVisible();
+    await expect(bar).toBeVisible();
+    await expect(button).toHaveCount(0);
+  };
+  await connect(panel);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await expect(bar).toHaveCount(0);
+  // From the keyboard, focus moves to the bar that takes the button's place.
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel.locator('.transfer-progress')).toBeFocused();
+  await expect(panel.getByRole('status').filter({ hasText: 'Uploaded to slot 3' })).toBeVisible();
+  await panel.getByRole('radio', { name: /^Slot 4/ }).check();
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await uploaded(3);
+  await page.screenshot({ path: test.info().outputPath('upload-in-place.png') });
+  // Another slot brings the button back.
+  await panel.getByRole('radio', { name: /^Slot 4/ }).check();
+  await expect(button).toBeEnabled();
+  await expect(bar).toHaveCount(0);
+  await uploaded(4);
+  // So does opening the panel again.
+  await page.keyboard.press('Escape');
+  await menu(page, 'Upload to Brain');
+  await expect(button).toBeEnabled();
+  await uploaded(4);
+  // And a new connection; until then the bar stays, clear of the grayed controls.
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(bar).toBeVisible();
+  await expect(panel.locator('.needs-connection .transfer-progress')).toHaveCount(0);
+  await connect(panel);
+  await expect(button).toBeVisible();
+  await expect(bar).toHaveCount(0);
+});
+
+test('shows a download\'s progress in place of the button until another slot or connection', async ({ page }) => {
+  // The fake Brain holds the read at the file details.
+  await fakeBrain(page, stored);
+  await page.goto('./');
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  const button = panel.getByRole('button', { name: 'Download program' });
+  const bar = panel.getByRole('progressbar', { name: 'VEX download' });
+  await connect(panel);
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(bar).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await expect(panel.locator('.transfer-progress')).toBeFocused();
+  await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toBeDisabled();
 });
 
 test('moves, adds, and deletes rungs from the buttons and the drag handle', async ({ page }) => {

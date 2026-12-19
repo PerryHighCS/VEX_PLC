@@ -7,7 +7,7 @@ import { fileName, save } from '../packaging/save';
 import { programJson } from '../packaging/v5';
 import { useBrainConnection } from './BrainConnection';
 import SlotPicker from './SlotPicker';
-import TransferProgress from './TransferProgress';
+import TransferProgress, { useSwapFocus } from './TransferProgress';
 
 const DownloadIcon = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4V15M7 10L12 15L17 10M5 20H19" /></svg>;
 
@@ -39,6 +39,11 @@ export default function ProgramDownload({ program, project, opened, description 
     setUploadStatus(null);
     setFailure(null);
   }, [brain.busy]);
+  useEffect(() => {
+    // A new connection starts over with the Upload button.
+    if (!brain.connected || busy) return;
+    setUploadStatus(null);
+  }, [brain.connected]);
   const name = fileName(program?.name ?? '');
   const json = program && programJson(program);
   // Results describe the exact program they were for, so any later change hides them,
@@ -47,6 +52,7 @@ export default function ProgramDownload({ program, project, opened, description 
   const error = failure?.content === content ? failure.message : '';
   const setError = (message: string) => setFailure(message ? { message, content } : null);
   const shownStatus = uploadStatus && (uploadStatus.content === undefined || uploadStatus.content === content) ? uploadStatus : null;
+  const swap = useSwapFocus(Boolean(shownStatus));
 
   async function downloadBinary() {
     if (!json) return;
@@ -92,14 +98,18 @@ export default function ProgramDownload({ program, project, opened, description 
   }
 
   return <div className="program-download">
-    {serialAvailable ? <div className={brain.connected ? undefined : 'needs-connection'}>
-      <SlotPicker legend="Choose a slot to save in" slots={brain.slots} value={slot} disabled={busy || !brain.connected} onChange={index => {
-        setSlot(index as ZerobaseSlotNumber);
-        setUploadStatus(null);
-      }} />
-      <button onClick={upload} disabled={busy || brain.busy || !brain.connected || slot === null || !json}>Upload to VEX</button>
+    {serialAvailable ? <div>
+      <div className={brain.connected ? undefined : 'needs-connection'}>
+        <SlotPicker legend="Choose a slot to save in" slots={brain.slots} value={slot} disabled={busy || !brain.connected} onChange={index => {
+          setSlot(index as ZerobaseSlotNumber);
+          setUploadStatus(null);
+        }} />
+      </div>
+      {/* The bar takes the button's place until another slot, a new connection, or reopening brings it back. */}
+      {shownStatus ? <TransferProgress label="VEX upload" message={shownStatus.message} percent={shownStatus.percent} holder={swap.bar} /> :
+        <button {...swap.button} className={brain.connected ? undefined : 'needs-connection'} onClick={upload}
+          disabled={busy || brain.busy || !brain.connected || slot === null || !json}>Upload to VEX</button>}
     </div> : <p>Use Chrome or Edge to upload over USB.{project !== undefined && ' Or export a VEX binary from the menu and upload it with another tool.'}</p>}
-    {shownStatus && <TransferProgress label="VEX upload" message={shownStatus.message} percent={shownStatus.percent} />}
     {error && <p role="alert" className="error">{error}</p>}
     {/* The editor exports from its menu instead. */}
     {project === undefined && <div className="download-files">

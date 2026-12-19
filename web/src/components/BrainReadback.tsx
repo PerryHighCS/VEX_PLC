@@ -4,7 +4,7 @@ import { brainConnection, readV5 } from '../transfer/v5';
 import type { SlotPayload } from '../packaging/v5';
 import { useBrainConnection } from './BrainConnection';
 import SlotPicker from './SlotPicker';
-import TransferProgress from './TransferProgress';
+import TransferProgress, { useSwapFocus } from './TransferProgress';
 
 export default function BrainReadback({ title, button, onStart, onRead, collapsible = true, opened }: {
   title: string;
@@ -22,6 +22,7 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
   const [status, setStatus] = useState<{ message: string; percent?: number } | null>(null);
   const [error, setError] = useState('');
   const brain = useBrainConnection();
+  const swap = useSwapFocus(Boolean(status));
   // A slot whose program was deleted cannot be read any more.
   const chosen = slot !== '' && brain.slots?.[Number(slot)] === null ? '' : slot;
   useEffect(() => {
@@ -35,6 +36,11 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
     setStatus(null);
     setError('');
   }, [brain.busy]);
+  useEffect(() => {
+    // A new connection starts over with the read button.
+    if (!brain.connected || busy) return;
+    setStatus(null);
+  }, [brain.connected]);
   if (!window.isSecureContext || !('serial' in navigator)) return null;
 
   async function read() {
@@ -59,17 +65,19 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
     }
   }
 
-  const controls = <div className={brain.connected ? undefined : 'needs-connection'}>
-    <p className="note">Choose a slot to open the program.</p>
-    <SlotPicker legend="Slot to read" slots={brain.slots} value={chosen === '' ? null : Number(chosen)} disabled={busy || !brain.connected} requireProgram
-      onChange={index => setSlot(String(index))} />
-    <button onClick={read} disabled={busy || brain.busy || !brain.connected || chosen === ''}>{button}</button>
+  const grayed = brain.connected ? undefined : 'needs-connection';
+  // The bar takes the button's place until another slot, a new connection, or reopening brings it back. It stays
+  // clear of the grayed controls, as when the connection is lost during a read.
+  const controls = <div>
+    <div className={grayed}>
+      <p className="note">Choose a slot to open the program.</p>
+      <SlotPicker legend="Slot to read" slots={brain.slots} value={chosen === '' ? null : Number(chosen)} disabled={busy || !brain.connected} requireProgram
+        onChange={index => { setSlot(String(index)); setStatus(null); }} />
+    </div>
+    {status ? <TransferProgress label="VEX download" message={status.message} percent={status.percent} holder={swap.bar} /> :
+      <button {...swap.button} className={grayed} onClick={read} disabled={busy || brain.busy || !brain.connected || chosen === ''}>{button}</button>}
   </div>;
-  // Results stay clear of the grayed controls, as when the connection is lost during a read.
-  const results = <>
-    {status && <TransferProgress label="VEX download" message={status.message} percent={status.percent} />}
-    {error && <p role="alert" className="error">{error}</p>}
-  </>;
+  const results = error && <p role="alert" className="error">{error}</p>;
   return collapsible ? <details className="brain-readback"><summary>{title}</summary>{controls}{results}</details> :
     <div className="brain-readback">{controls}{results}</div>;
 }
