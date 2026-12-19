@@ -400,6 +400,15 @@ describe('browser draft', () => {
     copied.data.set('base:tab', parent.data.get('base:tab')!);
     const copy = await openTab(drafts, copied, browser.tab(), 'base', { makeId: ids('b') });
     expect(copy).toMatchObject({ key: tabKey('base', 'b'), copied: mine });
+    // Only a reload waits for the page before to let go of the lock; a duplicated tab does not.
+    const waits: number[] = [];
+    const watched = browser.tab();
+    const take = watched.take;
+    watched.take = (name, waitMs) => { waits.push(waitMs); return take(name, waitMs); };
+    const duplicate = session();
+    duplicate.data.set('base:tab', 'a');
+    await openTab(drafts, duplicate, watched, 'base', { makeId: ids('w'), reloading: false });
+    expect(waits[0]).toBe(0);
     expect(loadDraft(drafts, 'base', copy.key)).toMatchObject({ project: latchProject(), unsaved: true });
     expect(copied.data.get('base:tab')).toBe('b');
     // Saved to a file or not, a copy counts as unsaved: its mark cannot be read together with its text.

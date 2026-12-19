@@ -97,7 +97,7 @@ async function dropOrphans(store: Store, locks: Locks, base: string) {
  * program or an unchanged example, are removed first. Returns the draft's key and the other drafts no open tab holds.
  */
 export async function openTab(store: Store, session: Session, locks: Locks, base: string,
-  { untouched = [], makeId = newId }: { untouched?: readonly string[]; makeId?: () => string } = {}): Promise<Opened> {
+  { untouched = [], makeId = newId, reloading = true }: { untouched?: readonly string[]; makeId?: () => string; reloading?: boolean } = {}): Promise<Opened> {
   const others = async (key: string) => {
     try { await dropOrphans(store, locks, base); } catch { /* They are tried again at the next start. */ }
     const free = await listOthers(store, locks, base, key);
@@ -111,8 +111,9 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
   try { id = session.getItem(idKey(base)); } catch { /* Without session storage, each start is a new tab. */ }
   if (id !== null && !id.includes(':')) {
     const own = tabKey(base, id);
-    // On a reload the page before may still be letting go of the lock.
-    if (await locks.take(own, 2000)) return begin(own);
+    // On a reload the page before may still be letting go of the lock. A duplicated tab's first tab keeps it, so a tab
+    // opened any other way does not wait.
+    if (await locks.take(own, reloading ? 2000 : 0)) return begin(own);
     const copy = tabKey(base, makeId());
     await locks.take(copy, 0);
     // Its text and unsaved mark cannot be read together while the first tab may change them, so the copy counts as

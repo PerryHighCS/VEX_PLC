@@ -36,6 +36,13 @@ const base = draftBase(import.meta.env.BASE_URL);
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 const locks = browserLocks();
+/** Whether this page is a reload, rather than a duplicated or restored tab. Unknown counts as a reload, which only waits. */
+function reloaded() {
+  try {
+    const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    return entry ? entry.type === 'reload' : true;
+  } catch { return true; }
+}
 /**
  * This tab's draft key, or null when the browser would not let it choose one, so it keeps no draft; its draft; the
  * drafts of tabs since closed; and whether tabs may share a draft, without locks.
@@ -48,7 +55,7 @@ let starting: Promise<Start> | null = null;
 function start(): Promise<Start> {
   starting ??= (async () => {
     try {
-      const { key, others, copied } = await openTab(localStorage, session, locks, base, { untouched });
+      const { key, others, copied } = await openTab(localStorage, session, locks, base, { untouched, reloading: reloaded() });
       // A copied tab opens what it copied, whatever the browser had room to keep.
       const draft = withCopy(loadDraft(localStorage, base, key), copied);
       return { key, draft, others, shared: !!locks.shared };
