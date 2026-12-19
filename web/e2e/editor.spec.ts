@@ -550,8 +550,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/, /^Copy link/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(15);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Sensors', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(18);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -570,7 +570,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(6);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(7);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
@@ -713,8 +713,7 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await expect(page.getByRole('alert')).toContainText('could not be opened');
   expect(readFileSync(await downloaded(page, 'Download it'), 'utf8')).toBe('broken');
   // A draft this editor cannot read, such as one from a newer editor, survives another reload untouched.
-  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('ladder-draft:/VEX_PLC/') ||
-    (key.includes('ladder-draft:') && !key.includes(':unsaved') && !key.includes(':unreadable')))?.[1]);
+  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => /^vex-plc:ladder-draft:[^:]*$/.test(key))?.[1]);
   expect(await stored()).toBe('broken');
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('could not be opened');
@@ -724,6 +723,159 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await expect.poll(stored).toContain('"vex-plc-project"');
   await page.reload();
   await expect(page.getByText('could not be opened')).toBeHidden();
+  // The unreadable draft stays set aside, with nothing to open, until it is discarded.
+  const keptList = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
+  await expect(keptList).toHaveCount(1);
+  await expect(keptList.getByRole('button', { name: /^Open / })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await keptList.getByRole('button', { name: /^Download Draft, kept / }).click();
+  expect(readFileSync((await (await download).path())!, 'utf8')).toBe('broken');
+  await keptList.getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+});
+
+test('discards a draft it could not open, and waits when there is no room to set it aside', async ({ page }) => {
+  await page.goto('./');
+  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  await expect.poll(() => page.evaluate(source => Object.keys(localStorage).some(name => new RegExp(source).test(name)), draftName.source)).toBe(true);
+  const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? null, draftName.source);
+  const breakDraft = () => page.evaluate(source => localStorage.setItem(Object.keys(localStorage).find(name => new RegExp(source).test(name))!, 'broken'), draftName.source);
+  await breakDraft();
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('could not be opened');
+  // Discarding its set-aside copy discards the draft too, so it does not come back.
+  const keptList = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
+  await keptList.getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await page.reload();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+
+  // With the store full, the draft cannot be set aside, so autosave leaves it in place.
+  await add(page, 'Normally open');
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await breakDraft();
+  await page.evaluate(() => {
+    let filler = 'x'.repeat(1 << 20);
+    for (let n = 0; filler.length > 0; ++n) {
+      try { localStorage.setItem(`filler:${n}`, filler); } catch { filler = filler.slice(filler.length / 2); --n; if (filler.length < 16) break; }
+    }
+  });
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('no room to set it aside');
+  await expect(page.getByRole('status').filter({ hasText: 'not keeping a draft' })).toBeVisible();
+  await add(page, 'Normally open');
+  expect(await stored()).toBe('broken');
+  await page.evaluate(() => { for (const name of Object.keys(localStorage)) if (name.startsWith('filler:')) localStorage.removeItem(name); });
+  await page.getByRole('button', { name: 'Discard it' }).click();
+  await page.getByRole('dialog', { name: 'Discard the draft that could not be opened?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  // Autosave resumes with the changes made while it waited.
+  await expect.poll(stored).toContain('"vex-plc-project"');
+});
+
+test('decides a discard by what the browser holds, not by what this tab did', async ({ page }) => {
+  await page.goto('./');
+  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  await expect.poll(() => page.evaluate(source => Object.keys(localStorage).some(name => new RegExp(source).test(name)), draftName.source)).toBe(true);
+  const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? null, draftName.source);
+  const setDraft = (text: string) => page.evaluate(([source, value]) =>
+    localStorage.setItem(Object.keys(localStorage).find(name => new RegExp(source).test(name))!, value), [draftName.source, text]);
+  const fill = () => page.evaluate(() => {
+    let filler = 'x'.repeat(1 << 20);
+    for (let n = 0; filler.length > 0; ++n) {
+      try { localStorage.setItem(`filler:${n}`, filler); } catch { filler = filler.slice(filler.length / 2); --n; if (filler.length < 16) break; }
+    }
+  });
+  const empty = () => page.evaluate(() => { for (const name of Object.keys(localStorage)) if (name.startsWith('filler:')) localStorage.removeItem(name); });
+
+  // An edit could not autosave over the unreadable draft, for want of room: discarding its copy still discards it,
+  // and autosave tries again.
+  await setDraft('broken');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('It is kept below');
+  await fill();
+  await add(page, 'Normally open');
+  await expect(page.getByRole('status').filter({ hasText: 'could not keep a draft' })).toBeVisible();
+  expect(await stored()).toBe('broken');
+  await empty();
+  await page.getByRole('region', { name: 'Drafts set aside' }).getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await page.reload();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+
+  // An edit autosaved over the unreadable draft: discarding its copy leaves no notice behind.
+  await setDraft('broken');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('It is kept below');
+  await add(page, 'Normally open');
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await page.getByRole('region', { name: 'Drafts set aside' }).getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  await expect(page.getByText('could not be opened')).toBeHidden();
+
+  // Waiting for room, this tab finds another tab's draft in place of the unreadable one: it keeps waiting.
+  await setDraft('broken');
+  await fill();
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('no room to set it aside');
+  await empty();
+  await setDraft('{"from": "another tab"}');
+  await page.getByRole('button', { name: 'Discard it' }).click();
+  await page.getByRole('dialog', { name: 'Discard the draft that could not be opened?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Another tab has put a different draft' })).toBeVisible();
+  await add(page, 'Normally open');
+  await expect(page.getByRole('status').filter({ hasText: 'not keeping a draft' })).toBeVisible();
+  expect(await stored()).toBe('{"from": "another tab"}');
+});
+
+test('keeps a draft an older editor set aside, and opens it', async ({ page }) => {
+  // An older editor on this site could not open a newer draft: it copied it to the :unreadable key, then saved over it.
+  await page.goto('./');
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(name => /^vex-plc:ladder-draft:[^:]*$/.test(name)))).toBe(true);
+  await page.evaluate(text => {
+    const key = Object.keys(localStorage).find(name => /^vex-plc:ladder-draft:[^:]*$/.test(name))!;
+    localStorage.setItem(`${key}:unreadable`, text);
+  }, JSON.stringify({ ...JSON.parse(stored), name: 'Newer work' }, null, 2) + '\n');
+  await page.reload();
+  const kept = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
+  await expect(kept).toHaveCount(1);
+  await expect(kept).toContainText('Newer work, kept ');
+  // It moved where no editor overwrites it.
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(':unreadable')))).toEqual([]);
+  await kept.getByRole('button', { name: /^Open Newer work/ }).click();
+  await expect(page.getByLabel('Program name')).toHaveValue('Newer work');
+  // Once the open ladder is kept as the draft, the set-aside copy adds nothing, so it goes.
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Program name')).toHaveValue('Newer work');
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:')))).toEqual([]);
+});
+
+test('lists no copy an older editor left of the draft that is open', async ({ page }) => {
+  // Switching to an older editor and back left a copy of the very draft this editor reopens.
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await page.getByLabel('Program name').fill('Mine');
+  await page.getByLabel('Program name').press('Enter');
+  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? '', draftName.source);
+  await expect.poll(stored).toContain('"Mine"');
+  await page.evaluate(([source, text]) => localStorage.setItem(`${Object.keys(localStorage).find(name => new RegExp(source).test(name))!}:unreadable`, text),
+    [draftName.source, await stored()]);
+  await page.reload();
+  await expect(page.getByLabel('Program name')).toHaveValue('Mine');
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:') || key.endsWith(':unreadable')))).toEqual([]);
 });
 
 test('edits from the keyboard', async ({ page }) => {
@@ -2035,6 +2187,28 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(page.getByRole('list', { name: 'Ladder rungs' }).getByText('Stored rung')).toBeVisible();
 });
 
+test('refuses an upgrade when the page has an older Brain application file', async ({ page }) => {
+  const latch = readFileSync(fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url)), 'utf8');
+  // A cached template from before this editor: the same file, marked as the version before.
+  const template = readFileSync(fileURLToPath(new URL('../public/vex/plc-template.bin', import.meta.url)));
+  const marker = template.indexOf('VEXPLC_RUNTIME ');
+  const older = Buffer.from(template);
+  const version = Number(template.subarray(marker + 15, template.indexOf(';', marker)).toString('latin1'));
+  older.write(String(version - 1), marker + 15, 'latin1');
+  await page.route('**/vex/plc-template.bin', route => route.fulfill({ body: older, contentType: 'application/octet-stream' }));
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch, ini: stampedIni });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
+  const before = await brainFile('slot_3.ini');
+  await panel.getByRole('button', { name: 'Upgrade From the Brain in slot 3' }).click();
+  await expect(panel.getByRole('alert')).toContainText('older than the editor, so slot 3 was not changed. Reload the page');
+  expect(await brainFile('slot_3.ini')).toBe(before);
+});
+
 test('offers no upgrade for a program its settings do not mark as a VEX PLC program', async ({ page }) => {
   // A VEXcode program's settings have another program type, and no VEX PLC stamp.
   const release = await fakeBrain(page, stored, false, { acceptUploads: true,
@@ -2317,6 +2491,44 @@ test('sets a motor speed and servo positions from an integer tag', async ({ page
   await expect(tagRow(page, 'NotZero')).toContainText('✓');
   const servo = JSON.parse((await downloadBinary(page)).program).hardware.NotZero;
   expect(servo).toEqual({ device: 'servo', port: 'D', onPositionPct: 80, offPositionPct: { tag: 'Count' } });
+});
+
+test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Fan above a setting');
+  await expect(tagList(page).getByRole('heading', { name: 'Analog inputs' })).toBeVisible();
+  await openTag(page, 'Knob');
+  const setup = tagList(page).locator('.tag-body');
+  const device = setup.getByLabel('Knob device', { exact: true });
+  await expect(device).toHaveValue('potentiometer');
+  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker']);
+  await expect(setup.getByText('Reads 0–100% each scan.')).toBeVisible();
+  // An analog input has no start value.
+  await expect(setup.getByLabel('Start value of Knob')).toHaveCount(0);
+  await expect(setup.getByLabel('Type of Knob')).toHaveValue('analog');
+  await device.selectOption('');
+  await expect(setup.getByText('Choose a sensor.')).toBeVisible();
+  await device.selectOption('lightSensor');
+  await setup.getByLabel('Knob port', { exact: true }).selectOption('A');
+  await expect(tagRow(page, 'Knob')).toHaveAccessibleName(/^Knob: Light sensor, port A, used 2 times on the ladder$/);
+  await setUp(page, 'Fan', '1');
+  const { program } = await downloadBinary(page);
+  const parsed = JSON.parse(program);
+  expect(parsed.tags).toContainEqual({ name: 'Knob', type: 'int', role: 'input' });
+  expect(parsed.hardware.Knob).toEqual({ device: 'lightSensor', port: 'A' });
+  expect(runNative(program, [{ Knob: 70 }, { Knob: 50 }, { Knob: 30 }]).map(scan => scan.Fan)).toEqual([true, true, false]);
+  // The printout names the sensor and port, not a start value.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('row', { name: /^Knob\b/ })).toContainText('Light sensor, port A');
+  await expect(page.getByRole('row', { name: /^Knob\b/ })).not.toContainText('Starts at');
+  await page.emulateMedia({ media: 'screen' });
+
+  // A new tag can be an analog input too; it lists with the others and needs its sensor chosen.
+  await page.getByLabel('New tag name').fill('Level');
+  await page.getByLabel('New tag type').selectOption('Analog input');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await expect(tagList(page).getByRole('list', { name: 'Analog inputs' }).getByRole('button', { name: /^(Knob|Level)/ })).toHaveCount(2);
+  await expect(setup.getByLabel('Level device', { exact: true })).toHaveValue('');
 });
 
 test('asks before replacing changes that are not in a file', async ({ page }) => {

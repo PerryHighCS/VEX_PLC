@@ -3,6 +3,7 @@ export type Binding =
   | { device: 'digitalInput'; port: ThreeWirePort }
   | { device: 'digitalOutput'; port: ThreeWirePort }
   | { device: 'led'; port: ThreeWirePort }
+  | { device: AnalogSensor; port: ThreeWirePort }
   | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: NumberSetting; direction: DirectionSetting }
   | { device: 'servo'; port: ThreeWirePort; onPositionPct: NumberSetting; offPositionPct: NumberSetting }
   | { device: 'motor'; port: number; velocityPct: NumberSetting } & (
@@ -15,6 +16,11 @@ export type Binding =
  */
 export type NumberSetting = number | { tag: string };
 
+/** Three-wire sensors that give an analog input a reading of 0–100%. */
+export type AnalogSensor = 'potentiometer' | 'lightSensor' | 'lineTracker';
+export const analogSensors: readonly AnalogSensor[] = ['potentiometer', 'lightSensor', 'lineTracker'];
+export const isAnalogSensor = (device: string): device is AnalogSensor => (analogSensors as readonly string[]).includes(device);
+
 export type Direction = 'forward' | 'reverse';
 /** A fixed direction, or a tag: reverse while it is ON, forward while it is OFF. */
 export type DirectionSetting = Direction | { tag: string };
@@ -25,12 +31,14 @@ export type StopSetting = StopMode | { tag: string };
 export interface HardwareTag {
   name: string;
   role: 'input' | 'output';
+  /** An analog input: an integer input read from an analog sensor. */
+  analog?: boolean;
   label?: string;
 }
 
 // Keep text drafts so blank/invalid values remain editable without coercion.
 export interface AssignmentDraft {
-  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo';
+  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo' | AnalogSensor;
   port: string;
   velocityPct: string;
   mode: 'run' | 'position';

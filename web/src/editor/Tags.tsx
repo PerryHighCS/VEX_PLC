@@ -14,7 +14,7 @@ import { classNames } from '../compiler/ladder';
 
 /** Bits are inputs, outputs, or internal; integers, timers, and counters are internal. */
 export const kindNames: Record<TagKind, string> = {
-  input: 'Input', output: 'Output', internal: 'Internal bit', integer: 'Integer', timer: 'Timer', counter: 'Counter',
+  input: 'Input', analog: 'Analog input', output: 'Output', internal: 'Internal bit', integer: 'Integer', timer: 'Timer', counter: 'Counter',
 };
 /** What each tag that is not a bit is, for motor settings, which need a bit. */
 export const notBits = (tags: readonly Tag[]) =>
@@ -63,6 +63,7 @@ function NewTag({ project, onAdd }: {
 export const deviceNames: Record<AssignmentDraft['device'], string> = {
   '': '', digitalInput: 'Digital input', digitalOutput: 'Digital output', led: 'VEX LED',
   motor: 'Smart motor', threeWireMotor: '3-wire motor', servo: '3-wire servo',
+  potentiometer: 'Potentiometer', lightSensor: 'Light sensor', lineTracker: 'Line tracker',
 };
 
 /** Tags on the ladder are checked together. A tag that is not on it yet is checked against them. */
@@ -78,7 +79,7 @@ export function hardwareErrors(project: Project) {
 
 /** The sidebar's groups, in order. Empty groups are left out. */
 const groups: { kind: TagKind; label: string }[] = [
-  { kind: 'input', label: 'Inputs' }, { kind: 'output', label: 'Outputs' }, { kind: 'internal', label: 'Internal bits' },
+  { kind: 'input', label: 'Inputs' }, { kind: 'analog', label: 'Analog inputs' }, { kind: 'output', label: 'Outputs' }, { kind: 'internal', label: 'Internal bits' },
   { kind: 'integer', label: 'Integers' }, { kind: 'timer', label: 'Timers' }, { kind: 'counter', label: 'Counters' },
 ];
 const tagIcon = 'M3.5 11.5V3.5H11.5L20.5 12.5L12.5 20.5Z';

@@ -13,6 +13,7 @@ public:
   bool attach(std::size_t, const plc::HardwareBinding&) override;
   bool connected(std::size_t) override;
   bool read(std::size_t, bool&) override;
+  bool analog(std::size_t, std::int32_t&) override;
   bool digital(std::size_t, bool) override;
   bool led(std::size_t, bool) override;
   bool run(std::size_t, plc::Direction, double) override;
@@ -25,6 +26,9 @@ private:
   struct Entry {
     plc::HardwareBinding binding;
     std::unique_ptr<vex::bumper> input;
+    std::unique_ptr<vex::pot> pot;
+    std::unique_ptr<vex::light> light;
+    std::unique_ptr<vex::line> line;
     std::unique_ptr<vex::digital_out> output;
     std::unique_ptr<vex::motor29> legacy_motor;
     std::unique_ptr<vex::motor> motor;

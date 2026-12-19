@@ -1,3 +1,4 @@
+import { isAnalogSensor } from './types';
 import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, NumberSetting, StopMode, StopSetting, ThreeWirePort } from './types';
 
 export const digitalPorts: ThreeWirePort[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -36,7 +37,8 @@ function numbersOf(draft: AssignmentDraft): (typeof numberSettings)[number][] {
 
 export function createAssignments(tags: HardwareTag[]): Assignments {
   return Object.fromEntries(tags.map(tag => [tag.name, {
-    device: tag.role === 'input' ? 'digitalInput' : '',
+    // A button is the only digital input; an analog input needs its sensor chosen.
+    device: tag.role === 'input' && !tag.analog ? 'digitalInput' : '',
     port: '',
     velocityPct: '50',
     mode: 'run',
@@ -129,10 +131,11 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
       return value;
     };
     const device = draft.device;
-    if (!device) { error.device = 'Choose a device.'; continue; }
-    if (tag.role === 'input' ? device !== 'digitalInput' :
+    if (!device) { error.device = tag.analog ? 'Choose a sensor.' : 'Choose a device.'; continue; }
+    if (tag.role === 'input' ? (tag.analog ? !isAnalogSensor(device) : device !== 'digitalInput') :
         !['motor', 'digitalOutput', 'led', 'threeWireMotor', 'servo'].includes(device)) {
-      error.device = tag.role === 'input' ? 'Inputs require a digital input.' : 'Choose a supported output device.';
+      error.device = tag.role === 'output' ? 'Choose a supported output device.' :
+        tag.analog ? 'An analog input needs an analog sensor.' : 'Inputs require a digital input.';
       continue;
     }
     const allowed: readonly string[] = device === 'motor' ? motorPorts : digitalPorts;
@@ -175,7 +178,8 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
       const onPositionPct = position('onPositionPct'), offPositionPct = position('offPositionPct');
       if (!Object.keys(error).length) bindings.push([tag.name, { device, port: draft.port as ThreeWirePort, onPositionPct, offPositionPct }]);
     } else if (!error.port) {
-      bindings.push([tag.name, { device, port: draft.port as ThreeWirePort }]);
+      // A port alone: each of these devices has the same binding shape, which the union cannot see from `device`.
+      bindings.push([tag.name, { device, port: draft.port as ThreeWirePort } as Binding]);
     }
   }
   for (const names of resources.values()) {

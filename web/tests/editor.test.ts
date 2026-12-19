@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { loadDraft, storeDraft } from '../src/editor/draft';
+import { discardDraft, discardSetAside, loadDraft, pruneSetAside, storeDraft } from '../src/editor/draft';
+import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
 import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample } from '../src/editor/example';
@@ -311,22 +312,96 @@ describe('history', () => {
 });
 
 describe('browser draft', () => {
-  const store = (text?: string) => {
+  // A store like localStorage; a full one refuses new keys.
+  const store = (text?: string, full = false) => {
     const data = new Map(text === undefined ? [] : [['key', text]]);
-    return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+    return { data, get length() { return data.size; }, key: (n: number) => [...data.keys()][n] ?? null,
+      getItem: (key: string) => data.get(key) ?? null, removeItem: (key: string) => { data.delete(key); },
+      setItem: (key: string, value: string) => { if (full && !data.has(key)) throw new DOMException('full', 'QuotaExceededError'); data.set(key, value); } };
   };
+  const now = new Date('2026-12-19T12:00:00Z');
+  const later = new Date('2026-12-19T13:00:00Z');
+  const setAsideKey = expect.stringMatching(/^key:set-aside:\d+-[a-z0-9]+$/);
   it('restores a draft and sets an unreadable one aside', () => {
-    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, unsaved: false });
+    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, kept: true, unsaved: false, setAside: [] });
     expect(loadDraft(store(saveProject(latchProject())), 'key').project).toEqual(latchProject());
     const broken = store('{');
-    expect(loadDraft(broken, 'key')).toEqual({ project: null, unreadable: '{', unsaved: false });
-    expect(broken.data.get('key:unreadable')).toBe('{');
+    const loaded = loadDraft(broken, 'key', now);
+    expect(loaded).toEqual({ project: null, unreadable: '{', kept: true, unsaved: false,
+      setAside: [{ key: setAsideKey, stored: JSON.stringify({ text: '{', keptAt: now.toISOString() }), text: '{', keptAt: now.toISOString(), project: null }] });
+    expect(broken.data.has('key:unreadable')).toBe(false);
+    // Loading again keeps one copy.
+    expect(loadDraft(broken, 'key', later).setAside).toEqual(loaded.setAside);
+  });
+  it('keeps what an older editor set aside, where it cannot overwrite it, until it is discarded', () => {
+    // An older editor could not open a newer draft: it copied it to key:unreadable, then autosaved over the draft.
+    const newer = saveProject({ ...latchProject(), name: 'Newer work' });
+    const drafts = store(saveProject(latchProject()));
+    drafts.data.set('key:unreadable', newer);
+    const first = loadDraft(drafts, 'key', now);
+    expect(first.project).toEqual(latchProject());
+    expect(first.setAside).toEqual([expect.objectContaining({ key: setAsideKey, text: newer, keptAt: now.toISOString(), project: { ...latchProject(), name: 'Newer work' } })]);
+    expect(drafts.data.has('key:unreadable')).toBe(false);
+    // A second rollback sets aside another draft; the first stays, listed first.
+    drafts.data.set('key:unreadable', '{"other": true}');
+    expect(loadDraft(drafts, 'key', later).setAside.map(kept => kept.text)).toEqual([newer, '{"other": true}']);
+    expect(discardSetAside(drafts, first.setAside[0])).toBe(true);
+    expect(loadDraft(drafts, 'key', later).setAside.map(kept => kept.text)).toEqual(['{"other": true}']);
+  });
+  it('discards only the draft that was listed', () => {
+    const drafts = store('{');
+    const [kept] = loadDraft(drafts, 'key', now).setAside;
+    // Another tab discarded it, and a later start set aside a different draft under a new key.
+    drafts.data.delete(kept.key);
+    drafts.data.set('key', '{"different"');
+    expect(discardSetAside(drafts, kept)).toBe(false);
+    const [replacement] = loadDraft(drafts, 'key', later).setAside;
+    expect(replacement.key).not.toBe(kept.key);
+    expect(discardSetAside(drafts, kept)).toBe(false);
+    expect(loadDraft(drafts, 'key', later).setAside.map(item => item.text)).toEqual(['{"different"']);
+  });
+  it('leaves drafts in place, and listed, when the store has no room', () => {
+    const drafts = store('{', true);
+    drafts.data.set('key:unreadable', 'older copy');
+    const loaded = loadDraft(drafts, 'key', now);
+    // Neither copy is lost: the draft stays where it is, not set aside, so autosave must wait.
+    expect(loaded).toMatchObject({ unreadable: '{', kept: false });
+    expect(drafts.data.get('key')).toBe('{');
+    expect(drafts.data.get('key:unreadable')).toBe('older copy');
+    expect(loaded.setAside).toEqual([{ key: 'key:unreadable', stored: 'older copy', text: 'older copy', keptAt: null, project: null }]);
+    expect(discardSetAside(drafts, loaded.setAside[0])).toBe(true);
+    expect(drafts.data.has('key:unreadable')).toBe(false);
+    // With room again, the draft is set aside.
+    const roomy = store('{');
+    expect(loadDraft(roomy, 'key', now).kept).toBe(true);
+  });
+  it('drops set-aside drafts of the ladder just kept', () => {
+    const mine = saveProject(latchProject());
+    const drafts = store(mine);
+    // The same ladder, as an older editor wrote it, and a different one.
+    drafts.data.set('key:unreadable', JSON.stringify(JSON.parse(mine)));
+    drafts.data.set('key:set-aside:1-a', JSON.stringify({ text: '{', keptAt: now.toISOString() }));
+    const { setAside } = loadDraft(drafts, 'key', now);
+    expect(setAside).toHaveLength(2);
+    const left = pruneSetAside(drafts, setAside, mine);
+    expect(left.map(item => item.text)).toEqual(['{']);
+    expect(loadDraft(drafts, 'key', later).setAside.map(item => item.text)).toEqual(['{']);
+    // One another tab changed stays.
+    const other = loadDraft(store(mine), 'key', now);
+    expect(pruneSetAside(store(), [{ ...left[0], project: latchProject() }], mine)).toHaveLength(1);
+    expect(other.setAside).toEqual([]);
+  });
+  it('removes the draft itself for a student who discards it', () => {
+    const drafts = store('{');
+    drafts.data.set('key:unsaved', 'no');
+    discardDraft(drafts, 'key');
+    expect(drafts.data.size).toBe(0);
   });
   it('remembers whether the draft was saved to a file', () => {
     const drafts = store();
     for (const unsaved of [true, false]) {
       storeDraft(drafts, 'key', saveProject(latchProject()), unsaved);
-      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, unsaved });
+      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, kept: true, unsaved, setAside: [] });
     }
   });
 });
@@ -386,9 +461,22 @@ describe('timer and counter tags', () => {
     expect(setTagKind(output, 'Delay', 'timer').hardware).not.toHaveProperty('Delay');
     for (const project of [timer, counter, output]) expect(openProject(saveProject(project)).ok).toBe(true);
   });
+  it('starts over the setup of an input that becomes an analog input, or the reverse, and gives a converted reading a start value', () => {
+    let changed = setHardware(addTag(addTag(blankProject(), 'Button', 'input'), 'Level', 'analog'), 'Level',
+      { ...createAssignments([{ name: 'Level', role: 'input', analog: true }]).Level, device: 'potentiometer', port: 'C' });
+    changed = setHardware(changed, 'Button', { ...changed.hardware.Button, port: 'A' });
+    const swapped = setTagKind(setTagKind(changed, 'Level', 'input'), 'Button', 'analog');
+    expect(swapped.hardware.Level).toMatchObject({ device: 'digitalInput', port: '' });
+    expect(swapped.hardware.Button).toMatchObject({ device: '', port: '' });
+    // A rename keeps the setup.
+    expect(renameTag(changed, 'Level', 'Knob').hardware.Knob).toMatchObject({ device: 'potentiometer', port: 'C' });
+    const integer = setTagKind(changed, 'Level', 'integer');
+    expect(integer.tags.find(tag => tag.name === 'Level')).toEqual({ name: 'Level', role: 'internal', comment: '', type: 'int', initial: 0 });
+    expect(openProject(saveProject(integer)).ok).toBe(true);
+  });
   it('gives the kinds of tag an element can use', () => {
     expect(kindsOf(['bit'])).toEqual(['input', 'output', 'internal']);
-    expect(kindsOf(['int', 'timer', 'counter'])).toEqual(['integer', 'timer', 'counter']);
+    expect(kindsOf(['int', 'timer', 'counter'])).toEqual(['integer', 'analog', 'timer', 'counter']);
   });
   it('starts timer and counter coils with a preset of 0, and Reset coils with none', () => {
     const timer = insertCoil(one(A()), at(0), 'Delay', 'ton');

@@ -208,11 +208,12 @@ Tasks:
 
 Add and bench-test one group at a time:
 
-- [ ] 3-wire analog: potentiometer, light sensor, and line tracker, 0–100%.
+- [x] 3-wire analog: potentiometer, light sensor, and line tracker, 0–100% (2026-12-19). Decided 2026-12-19: an analog sensor is an integer input tag, the Analog input type in the tag list, with no start value; the controller samples it with the buttons at the start of each scan and limits it to 0–100. `=` and `≠` on a reading are compile errors, and nothing may store into it. It can set a motor speed, target, or servo position. The Brain application is version 7 and lists `ANALOG_INPUT`. Examples: **Fan above a setting** and **Speed knob** (Sensors), and **Analog sensor test** (Hardware checks).
+- [x] Check the analog sensors on hardware, as listed in the [hardware checklist](hardware-acceptance.md). **Fan above a setting**, **Speed knob**, and the potentiometer, light sensor, and line tracker in **Analog sensor test** work on a Brain (reported by the user, 2026-12-19). The light sensor and line tracker directions, how much a reading wavers, and what an unplugged sensor reads are not yet recorded.
 - [ ] Smart Motor position (degrees) and speed (rpm).
 - [ ] Distance Sensor, in millimeters.
 - [ ] Optical Sensor (brightness and hue) and Rotation Sensor (angle).
-- [ ] Add an example: an analog reading above a threshold turns on an output, such as a heater or fan (from the retired MakersDeck samples).
+- [x] Add an example: an analog reading above a threshold turns on an output, such as a heater or fan (from the retired MakersDeck samples). **Fan above a setting** turns a fan on above 60% and off below 40%, so a wavering reading does not switch it on and off (2026-12-19).
 
 ### 5. Classroom readiness
 

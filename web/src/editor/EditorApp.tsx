@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
+import { discardDraft, discardSetAside, draftKey, listSetAside, loadDraft, pruneSetAside, storeDraft, type Draft, type SetAside } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -36,7 +36,7 @@ const key = draftKey(import.meta.env.BASE_URL);
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 function firstDraft(): Draft {
-  try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
+  try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }; }
 }
 
 /** Input types with no text to undo. */
@@ -44,6 +44,16 @@ const noTyping = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'ran
 
 export default function EditorApp() {
   const [draft] = useState(firstDraft);
+  // Drafts an editor could not open, kept in this browser until the student discards each one.
+  const [setAside, setSetAside] = useState(draft.setAside);
+  const keptAside = useRef(setAside);
+  useLayoutEffect(() => { keptAside.current = setAside; });
+  const [discardingKept, setDiscardingKept] = useState<SetAside | null>(null);
+  // The draft this editor could not open, until the student changes something or discards it. Without a copy set
+  // aside, autosave waits rather than replace it.
+  const [unreadable, setUnreadable] = useState(draft.unreadable);
+  const [discardingUnreadable, setDiscardingUnreadable] = useState(false);
+  const held = unreadable !== null && !draft.kept;
   const [state, dispatch] = useReducer(editorReducer, draft.project, project => startEditor(project ?? blankProject()));
   const { project, text, sel } = state;
   const [savedText, setSavedText] = useState(draft.unsaved ? null : text);
@@ -128,13 +138,35 @@ export default function EditorApp() {
 
   // A draft this editor cannot read, perhaps from a newer one, stays in place until the student changes something.
   const unreadKept = useRef(draft.unreadable === null ? null : text);
+  // Counts discards of the unreadable draft, so autosave tries again once one frees its place.
+  const [freed, setFreed] = useState(0);
   useEffect(() => {
+    if (held) return;
     if (unreadKept.current !== null) {
       if (text === unreadKept.current) return;
       unreadKept.current = null;
     }
-    try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); }
-  }, [text, unsaved]);
+    try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); return; }
+    // A set-aside draft of the ladder now kept here adds nothing, so it goes.
+    try {
+      const left = pruneSetAside(localStorage, keptAside.current, text);
+      if (left.length !== keptAside.current.length) setSetAside(left);
+    } catch { /* It stays listed, to discard by hand. */ }
+  }, [text, unsaved, held, freed]);
+  /**
+   * Remove the unreadable draft itself, while it is still the one this editor read, and let autosave resume. False
+   * when another tab has put a different draft there: autosave stays held, so it cannot replace that one unkept.
+   */
+  function dropUnreadable() {
+    const stored = localStorage.getItem(key);
+    if (stored !== null && stored !== unreadable) return false;
+    if (stored !== null) discardDraft(localStorage, key);
+    unreadKept.current = null;
+    setUnreadable(null);
+    setFreed(count => count + 1);
+    return true;
+  }
+  const replacedElsewhere = 'Another tab has put a different draft in this browser, so this tab is not keeping a draft. Reload to see it, or use Save to keep your work.';
   useEffect(() => {
     if (!unsaved) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -384,10 +416,31 @@ export default function EditorApp() {
             </div>
             <StatusBar status={status} problems={[...ladderProblems, ...tagProblems]} />
           </div>
-          <p className="note file-status" role="status">{autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
+          <p className="note file-status" role="status">{held ? 'This browser is not keeping a draft of your changes until the one it could not open is discarded. Use Save to keep your work.' :
+            autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
           {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
-          {draft.unreadable && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
-            <button type="button" className="secondary" onClick={() => save(new Blob([draft.unreadable!], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button></p>}
+          {unreadable !== null && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
+            {held ? 'There is no room to set it aside, so it stays in place until you discard it.' : 'It is kept below.'}{' '}
+            <button type="button" className="secondary" onClick={() => save(new Blob([unreadable], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button>
+            {held && <>{' '}<button type="button" className="secondary" onClick={() => setDiscardingUnreadable(true)}>Discard it</button></>}</p>}
+          {setAside.length > 0 && <section className="set-aside" aria-labelledby="set-aside-title">
+            <h3 id="set-aside-title">Drafts set aside</h3>
+            <p className="note">An editor could not open {setAside.length === 1 ? 'this draft' : 'these drafts'}, perhaps after the site changed version.
+              {' '}{setAside.length === 1 ? 'It stays' : 'They stay'} in this browser until you discard {setAside.length === 1 ? 'it' : 'them'}.</p>
+            <ul>
+              {setAside.map(kept => {
+                const label = `${kept.project?.name ?? 'Draft'}, ${kept.keptAt === null ? 'kept by an older editor' : `kept ${new Date(kept.keptAt).toLocaleString()}`}`;
+                return <li key={kept.key}>
+                  <span>{label}</span>
+                  {kept.project && <button type="button" className="secondary" aria-label={`Open ${label}`}
+                    onClick={() => unlessUnsaved('Opening a set-aside draft', () => replace(kept.project!, `Opened the set-aside draft ${kept.project!.name}.`))}>Open</button>}
+                  <button type="button" className="secondary" aria-label={`Download ${label}`}
+                    onClick={() => save(new Blob([kept.text], { type: 'application/json' }), 'set-aside-draft.json')}>Download</button>
+                  <button type="button" className="secondary" aria-label={`Discard ${label}`} onClick={() => setDiscardingKept(kept)}>Discard</button>
+                </li>;
+              })}
+            </ul>
+          </section>}
         </section>
         <div className="edit-bar">
           <div className="toolbar" role="group" aria-label="Add to ladder">
@@ -460,6 +513,35 @@ export default function EditorApp() {
       onCancel={() => setDiscarding(null)} onConfirm={() => { const { go } = discarding!; setDiscarding(null); go(); }}>
       {discarding?.action} replaces {project.name === untitled ? 'this program' : project.name}, which has changes that are not in a file.
       To keep them, cancel and use Save.</ConfirmDialog>
+    <ConfirmDialog open={discardingKept !== null} title="Discard the set-aside draft?" confirm="Discard draft"
+      onCancel={() => setDiscardingKept(null)} onConfirm={() => {
+        const kept = discardingKept!;
+        setDiscardingKept(null);
+        setError('');
+        try {
+          if (!discardSetAside(localStorage, kept)) {
+            setSetAside(listSetAside(localStorage, key));
+            setError('That draft changed in another tab, so it was not discarded. The list now shows what this browser keeps.');
+            return;
+          }
+          // The copy of the draft this editor could not open: discarding it discards that draft too.
+          // The copy of the draft this editor could not open. An edit here may not have replaced that draft, if
+          // autosave failed: what the store holds decides. Once it is replaced, its notice has nothing left to point to.
+          if (kept.text === unreadable) {
+            if (localStorage.getItem(key) === unreadable) dropUnreadable();
+            else if (!held) setUnreadable(null);
+          }
+        } catch { setError('The draft could not be discarded. Try again.'); return; }
+        setSetAside(list => list.filter(item => item.key !== kept.key));
+      }}>
+      This removes it from this browser. Download it first to keep a copy.</ConfirmDialog>
+    <ConfirmDialog open={discardingUnreadable} title="Discard the draft that could not be opened?" confirm="Discard draft"
+      onCancel={() => setDiscardingUnreadable(false)} onConfirm={() => {
+        setDiscardingUnreadable(false);
+        setError('');
+        try { if (!dropUnreadable()) setError(replacedElsewhere); } catch { setError('The draft could not be discarded. Try again.'); }
+      }}>
+      This removes it from this browser, and the editor keeps a draft of your changes again. Download it first to keep a copy.</ConfirmDialog>
     <Toast notice={notice} onDone={dismiss} />
     <footer>Perry High CS · <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a></footer>
   </main>;

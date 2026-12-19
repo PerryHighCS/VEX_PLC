@@ -47,9 +47,10 @@ bool PLCController::poll(std::uint64_t now_ms) {
   if (now_ms - first_poll_ < input_settle_ms) return true;
   if (has_scan_ && now_ms - last_scan_ < loaded_.scan_interval_ms) return true;
   plc::Values inputs{};
-  status_.io = hardware_.sample(inputs);
+  plc::Integers readings{};
+  status_.io = hardware_.sample(inputs, readings);
   if (!status_.io) return fail(ControllerError::hardware);
-  status_.scan = interpreter_.scan(inputs, loaded_.program.tags.size(), now_ms);
+  status_.scan = interpreter_.scan(inputs, readings, loaded_.program.tags.size(), now_ms);
   if (!status_.scan) return fail(ControllerError::scan);
   status_.io = hardware_.write(interpreter_.values(), interpreter_.integers());
   if (!status_.io) return fail(ControllerError::hardware);

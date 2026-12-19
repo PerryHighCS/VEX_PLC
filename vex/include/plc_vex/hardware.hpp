@@ -9,6 +9,8 @@ public:
   virtual bool attach(std::size_t tag, const plc::HardwareBinding&) = 0;
   virtual bool connected(std::size_t tag) = 0;
   virtual bool read(std::size_t tag, bool& value) = 0;
+  // An analog sensor's reading in percent, as the SDK reports it; the caller limits it to 0–100.
+  virtual bool analog(std::size_t tag, std::int32_t& percent) = 0;
   virtual bool digital(std::size_t tag, bool value) = 0;
   // Logical state: true lights the LED. The driver owns the electrical polarity.
   virtual bool led(std::size_t tag, bool lit) = 0;
@@ -26,7 +28,7 @@ public:
   VEXHardware(const VEXHardware&) = delete;
   VEXHardware& operator=(const VEXHardware&) = delete;
   IoStatus configure(const plc::LoadedProgram&) override;
-  IoStatus sample(plc::Values&) override;
+  IoStatus sample(plc::Values&, plc::Integers&) override;
   IoStatus write(const plc::Values&, const plc::Integers&) override;
   void shutdown() override;
   void release() override;

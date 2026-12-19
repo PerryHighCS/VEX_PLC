@@ -178,6 +178,32 @@ int main() {
   check(!static_cast<bool>(core.scan(inputs, 3, 0)) && core.integers()[1] == 0 && core.integers()[2] == 0, "a fault clears integers");
   check(static_cast<bool>(core.reset()) && core.integers()[1] == 5, "reset after a fault restores start values");
 
+  // Integer inputs: tag 0 is an analog reading, 1 an internal copy, 2 a Boolean output ON above 60.
+  auto analog = ordered({Role::input, Role::internal, Role::output}, {
+    {{{Opcode::constant, 1}, {Opcode::move, 1, 1, Operand{0}}}, 1},
+    {{{Opcode::greater, 0, 2, Operand{0}, number(60)}, {Opcode::write, 2}}, 2}});
+  analog.types = {I, I, B};
+  analog.initial = {0, 0, 0};
+  check(static_cast<bool>(core.load(analog)), "load an integer input");
+  Integers readings{};
+  inputs = {};
+  readings[0] = 75; readings[1] = 999; // Only input slots are read.
+  check(static_cast<bool>(core.scan(inputs, readings, 3, 0)) && core.integers()[0] == 75 && core.integers()[1] == 75 && core.values()[2],
+    "an integer input is copied at the start of the scan");
+  readings[0] = 40;
+  check(static_cast<bool>(core.scan(inputs, readings, 3, 20)) && core.integers()[0] == 40 && !core.values()[2], "a new reading on the next scan");
+  check(static_cast<bool>(core.scan(inputs, 3, 40)) && core.integers()[0] == 0, "Boolean-only scans read integer inputs as 0");
+  check(static_cast<bool>(core.reset()) && core.integers()[0] == 0, "reset clears an integer input");
+  auto written = analog;
+  written.networks[0].evaluate[1] = {Opcode::move, 0, 0, number(5)};
+  check(!static_cast<bool>(core.load(written)), "nothing may write an integer input");
+  auto started = analog; started.initial[0] = 5;
+  check(!static_cast<bool>(core.load(started)), "an integer input has no start value");
+  auto output = analog; output.tags[1] = Role::output;
+  check(!static_cast<bool>(core.load(output)), "an integer tag cannot be an output");
+  auto timer_input = analog; timer_input.types[0] = TagType::timer;
+  check(!static_cast<bool>(core.load(timer_input)), "a timer cannot be an input");
+
   // Every compare, at both ends of the 32-bit range, with tags or fixed numbers on either side.
   const std::int32_t low = -2147483647 - 1, high = 2147483647;
   const struct { Opcode op; std::int32_t a, b; bool expected; } compares[] = {
@@ -287,7 +313,8 @@ int main() {
   rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::multiply, 0, 0, number(1), Operand{9}}}), "math from a missing tag");
   rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::move, 0, 0, Operand{7}}}), "MOVE from a missing tag");
   rejects(typed({Role::output}, {I}, {{Opcode::constant, 1}, {Opcode::move, 0, 0, number(1)}}), "integer output");
-  rejects(typed({Role::input, Role::output}, {I, B}, {{Opcode::constant, 1}, {Opcode::write, 1}}), "integer input");
+  check(static_cast<bool>(validate(typed({Role::input, Role::output}, {I, B}, {{Opcode::constant, 1}, {Opcode::write, 1}}))),
+    "an integer input (an analog sensor) is valid");
   rejects(typed({Role::output}, {B}, {{Opcode::constant, 1}, {Opcode::write, 0}}, {1}), "Boolean tag that starts ON");
   rejects(typed({Role::internal, Role::output}, {I}, {{Opcode::constant, 1}, {Opcode::write, 1}}), "types for some tags only");
   rejects(typed({Role::output}, {B}, {{Opcode::constant, 1}, {Opcode::write, 0}}, {0, 0}), "start values for more tags");

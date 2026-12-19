@@ -57,6 +57,20 @@ describe('project files', () => {
     expect(older.ok && older.project.hardware.Q0).toMatchObject({ velocitySource: 'number', velocityTag: '', offPositionSource: 'number' });
     expect(openProject(JSON.stringify(changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, velocitySource: 'variable' }; })))).toMatchObject({ ok: false });
   });
+  it('reads an analog input: an integer input with a sensor and no start value', () => {
+    const analog = changed(d => {
+      d.tags.push({ name: 'Level', role: 'input', comment: 'A knob', type: 'int' });
+      d.hardware.Level = { ...d.hardware.I0, device: 'potentiometer', port: 'C' };
+    });
+    const read = openProject(JSON.stringify(analog));
+    expect(read.ok && read.project.tags.at(-1)).toEqual({ name: 'Level', role: 'input', comment: 'A knob', type: 'int' });
+    expect(read.ok && read.project.hardware.Level.device).toBe('potentiometer');
+    expect(read.ok && JSON.parse(saveProject(read.project))).toEqual(analog);
+    const started = changed(d => { d.tags.push({ name: 'Level', role: 'input', comment: '', type: 'int', initial: 5 }); });
+    expect(openProject(JSON.stringify(started))).toMatchObject({ ok: false });
+    const output = changed(d => { d.tags.push({ name: 'Level', role: 'output', comment: '', type: 'int', initial: 0 }); });
+    expect(openProject(JSON.stringify(output))).toMatchObject({ ok: false, message: 'Tag Level: integer tags must be internal.' });
+  });
   it('reads motor direction tags, and projects saved before them', () => {
     const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
     const read = openProject(JSON.stringify(tagged));

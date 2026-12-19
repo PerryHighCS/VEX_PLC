@@ -31,6 +31,8 @@ struct Driver : DeviceDriver {
   bool connected(std::size_t tag) override { return tag != missing; }
   std::size_t reads = 0;
   bool read(std::size_t tag, bool& value) override { ++reads; value = inputs[tag]; return tag != fail_read; }
+  Integers analogs{};
+  bool analog(std::size_t tag, std::int32_t& percent) override { ++reads; percent = analogs[tag]; return tag != fail_read; }
   bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
   bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
   bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
@@ -241,6 +243,36 @@ int main(int argc, char** argv) {
     auto untyped = program;
     untyped.program.types.clear(); untyped.program.initial.clear();
     check(bool(hardware.configure(untyped)), "no types means Boolean selector tags");
+
+    // Analog sensors: the integer tag becomes an input read from a three-wire port, limited to 0-100.
+    auto sensing = typed;
+    sensing.hardware[2] = program.hardware[2];
+    sensing.program.tags.back() = Role::input;
+    auto& sensor = sensing.hardware.back();
+    sensor = {}; sensor.device = Device::potentiometer; sensor.port = 5;
+    check(bool(validate(sensing.program)) && bool(hardware.configure(sensing)), "a potentiometer input configures");
+    Values bits{}; Integers readings{};
+    driver.analogs[integer] = 64;
+    check(bool(hardware.sample(bits, readings)) && readings[integer] == 64, "a potentiometer reading is sampled");
+    driver.analogs[integer] = 140;
+    check(bool(hardware.sample(bits, readings)) && readings[integer] == 100, "a reading above 100 is limited");
+    driver.analogs[integer] = -3;
+    check(bool(hardware.sample(bits, readings)) && readings[integer] == 0, "a reading below 0 is limited");
+    driver.fail_read = integer;
+    check(hardware.sample(bits, readings).error == IoError::read_failed, "a failed analog read is reported");
+    driver.fail_read = max_tags;
+    for (const auto device : {Device::light_sensor, Device::line_tracker}) {
+      sensor.device = device;
+      check(bool(hardware.configure(sensing)), "light sensor and line tracker configure");
+    }
+    sensor.device = Device::digital_input;
+    check(!hardware.configure(sensing), "an integer input on a digital input is rejected");
+    sensor.device = Device::potentiometer; sensing.program.types.back() = TagType::boolean;
+    check(!hardware.configure(sensing), "a Boolean input on a potentiometer is rejected");
+    sensing.program.types.back() = TagType::integer; sensing.program.tags.back() = Role::internal;
+    check(!hardware.configure(sensing), "an internal tag on a potentiometer is rejected");
+    sensing.program.tags.back() = Role::input; sensor.port = 1;
+    check(!hardware.configure(sensing), "a potentiometer sharing a port is rejected");
   }
   binding.stop_tag=2;
   check(!hardware.configure(program), "a motor cannot take its stop mode from its own tag");

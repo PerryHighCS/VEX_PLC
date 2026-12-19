@@ -39,6 +39,8 @@ export type Tag =
   | { name: string; type: 'bool'; role: 'input' | 'output' | 'internal'; initial?: false }
   /** Integer tags are internal until sensors bring integer inputs. */
   | { name: string; type: 'int'; role: 'internal'; initial?: number }
+  /** An analog input: a sensor's reading, 0–100, with no start value. */
+  | { name: string; type: 'int'; role: 'input' }
   /** A done bit, read with READ, and a value (elapsed milliseconds, or a count), read where a Value goes. */
   | { name: string; type: 'timer' | 'counter'; role: 'internal' };
 

@@ -214,6 +214,23 @@ describe('integer tags, compares, and Move', () => {
     const bit = speed('M0');
     expect(bit.ok ? [] : bit.diagnostics).toContainEqual({ message: 'M0 is a bit. A speed, target, or servo position needs an integer tag.' });
   });
+  it('declares an analog input without a start value, and refuses = and ≠ on it, and storing into it', () => {
+    const source = project([[valued('gt', 1, 'Level', 60), leaf('coil', 2, 'Q0')]], ['Q0', 'Level', 'Count'], { Count: 0 });
+    const analog = { ...source, tags: source.tags.map(tag => tag.name === 'Level' ? { name: 'Level', role: 'input' as const, comment: '', type: 'int' as const } : tag) };
+    const compiled = compileProject(analog);
+    expect(compiled.ok && compiled.program.tags).toEqual([{ name: 'Q0', type: 'bool', role: 'output' }, { name: 'Level', type: 'int', role: 'input' }]);
+    expect(compiled.ok && compiled.hardwareTags).toEqual([{ name: 'Q0', role: 'output' }, { name: 'Level', role: 'input', analog: true }]);
+    const withRungs = (rungs: Element[][]) => compileProject({ ...analog, rungs: rungs.map((elements, index) => ({ id: 1000 + index, comment: '', elements })) });
+    const equals = withRungs([[valued('eq', 1, 'Level', 60), leaf('coil', 2, 'Q0')]]);
+    expect(equals.ok ? [] : equals.diagnostics).toContainEqual({ message: 'Level is an analog input, whose readings waver. Compare it with >, ≥, <, or ≤ instead of =.', sourceId: 1 });
+    // On the value side too.
+    const unequal = withRungs([[valued('ne', 1, 'Count', 'Level'), leaf('coil', 2, 'Q0')]]);
+    expect(unequal.ok ? [] : unequal.diagnostics.map(d => d.message)).toContain('Level is an analog input, whose readings waver. Compare it with >, ≥, <, or ≤ instead of ≠.');
+    const stored = withRungs([[valued('gt', 1, 'Level', 1), leaf('coil', 2, 'Q0')], [valued('move', 3, 'Level', 5)]]);
+    expect(stored.ok ? [] : stored.diagnostics).toContainEqual({ message: 'Level is an analog input, which its sensor sets. Store into an integer tag or a counter.', sourceId: 3 });
+    // Its reading can be moved into an integer tag.
+    expect(withRungs([[valued('gt', 1, 'Count', 1), leaf('coil', 2, 'Q0')], [valued('move', 3, 'Count', 'Level')]]).ok).toBe(true);
+  });
   it('refuses an integer tag as a motor direction', () => {
     const source = project([[valued('gt', 1, 'Count', 0), leaf('coil', 2, 'Q0')]], [...names, 'Count'], integers);
     const result = compileProject({ ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor', direction: 'tag', directionTag: 'Count' } } });

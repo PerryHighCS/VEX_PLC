@@ -27,7 +27,7 @@ export function validName(value: unknown): value is string {
 }
 
 const draftChoices = {
-  device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo'],
+  device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo', 'potentiometer', 'lightSensor', 'lineTracker'],
   mode: ['run', 'position'],
   direction: ['forward', 'reverse', 'tag'],
   stopMode: ['coast', 'brake', 'hold', 'tag'],
@@ -98,10 +98,12 @@ function readProject(data: unknown): Project {
   requireValid(Array.isArray(root.tags) && root.tags.length <= projectLimits.tags, 'The project has too many tags.');
   const roles = new Map<string, ProjectTag['role']>();
   const tags = root.tags.map((value: unknown): ProjectTag => {
-    // A bit has no type or start value; an integer tag has both, and a timer or counter a type alone. Each is internal.
+    // A bit has no type or start value; an integer tag has both, and a timer or counter a type alone. Each is internal,
+    // except an analog input: an integer input, with no start value.
     const typed = record(value) && Object.hasOwn(value, 'type');
-    const integer = typed && value.type === 'int';
-    const block = typed && (value.type === 'timer' || value.type === 'counter');
+    const analog = typed && value.type === 'int' && value.role === 'input';
+    const integer = typed && value.type === 'int' && !analog;
+    const block = typed && (value.type === 'timer' || value.type === 'counter') || analog;
     // An unknown type keeps any field, so the error names the type rather than a field it brings.
     const tag = object(value, integer || (typed && !block) ? ['name', 'role', 'comment', 'type', 'initial'] : typed ? ['name', 'role', 'comment', 'type'] : ['name', 'role', 'comment'], 'Tag');
     requireValid(validName(tag.name), 'A tag name is invalid.');
@@ -111,6 +113,7 @@ function readProject(data: unknown): Project {
     const read: ProjectTag = { name: tag.name, role: tag.role, comment: comment(tag.comment, `Tag ${tag.name}`) };
     if (!typed) return read;
     requireValid(tag.type === 'int' || tag.type === 'timer' || tag.type === 'counter', `Tag ${tag.name}: unsupported type.`);
+    if (analog) return { ...read, type: 'int' };
     const kind = tag.type === 'int' ? 'integer' : tag.type;
     requireValid(tag.role === 'internal', `Tag ${tag.name}: ${kind} tags must be internal.`);
     if (!integer) return { ...read, type: tag.type as 'timer' | 'counter' };
@@ -182,8 +185,8 @@ export const wholeNumber = (value: unknown): value is number =>
 
 /** Tags that need a port, labeled with their comment for the mapping controls. */
 export function hardwareTags(tags: readonly ProjectTag[]) {
-  return tags.flatMap(({ name, role, comment }) => role === 'internal' ? [] :
-    [{ name, role, ...(comment ? { label: comment } : {}) }]);
+  return tags.flatMap(({ name, role, type, comment }) => role === 'internal' ? [] :
+    [{ name, role, ...(type === 'int' ? { analog: true } : {}), ...(comment ? { label: comment } : {}) }]);
 }
 
 /** Later fields at their earlier values are left out; see laterFields. Reading puts them back. */

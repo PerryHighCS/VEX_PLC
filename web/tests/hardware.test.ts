@@ -223,3 +223,21 @@ describe('number settings from integer tags', () => {
     expect(settingSources(['Q0'], { ...drafts, Q0: servo })).toEqual([{ tag: 'Level', integer: true }]);
   });
 });
+
+describe('analog sensors', () => {
+  const sensing: HardwareTag[] = [...tags, { name: 'Level', role: 'input', analog: true }];
+  const drafts = (level: object) => ({ ...assigned(), Level: { ...createAssignments(sensing).Level, port: 'C', ...level } });
+  it('needs a sensor chosen for an analog input, and binds it to a three-wire port', () => {
+    expect(createAssignments(sensing).Level.device).toBe('');
+    expect(validateAssignments(sensing, drafts({})).errors.Level.device).toBe('Choose a sensor.');
+    for (const device of ['potentiometer', 'lightSensor', 'lineTracker'] as const) {
+      expect(validateAssignments(sensing, drafts({ device }))).toMatchObject({ ok: true, hardware: { Level: { device, port: 'C' } } });
+    }
+    expect(validateAssignments(sensing, drafts({ device: 'digitalInput' })).errors.Level.device).toBe('An analog input needs an analog sensor.');
+    expect(validateAssignments(sensing, drafts({ device: 'potentiometer', port: '3' })).errors.Level.port).toBe('Choose a valid port.');
+    expect(validateAssignments(sensing, drafts({ device: 'potentiometer', port: 'A' })).errors.Level.port).toContain('Port is also assigned to I0');
+    // A button cannot be a sensor, nor an output.
+    expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'potentiometer' } }).errors.I0.device).toBe('Inputs require a digital input.');
+    expect(validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, device: 'lightSensor', port: 'D' } }).errors.Q0.device).toBe('Choose a supported output device.');
+  });
+});

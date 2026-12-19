@@ -259,36 +259,41 @@ export function tagNameProblem(project: Project, name: string, current?: string)
   if (name !== current && project.tags.some(tag => tag.name === name)) return `${name} already exists.`;
   return null;
 }
-/** Keep one settings entry per physical tag, and none for internal bits. */
+/**
+ * Keep one settings entry per physical tag, and none for internal bits. A tag keeps its settings while it stays the
+ * same kind of physical tag; an input that becomes an analog input, or the reverse, starts over, since a button and a
+ * sensor take different devices.
+ */
 function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string; to: string }): Project {
   const physical = hardwareTags(tags);
   const defaults = createAssignments(physical);
-  return { ...project, tags, hardware: Object.fromEntries(physical.map(({ name, role }) => {
+  return { ...project, tags, hardware: Object.fromEntries(physical.map(({ name, role, analog }) => {
     const previous = renamed && name === renamed.to ? renamed.from : name;
-    const keep = project.tags.some(tag => tag.name === previous && tag.role === role) && Object.hasOwn(project.hardware, previous);
+    const keep = project.tags.some(tag => tag.name === previous && tag.role === role && (tag.type === 'int') === Boolean(analog)) &&
+      Object.hasOwn(project.hardware, previous);
     return [name, keep ? project.hardware[previous] : defaults[name]];
   })) };
 }
 /** A tag's kind as the tag list offers it: a bit's role, or an integer, timer, or counter (all internal). */
-export type TagKind = ProjectTag['role'] | 'integer' | 'timer' | 'counter';
-export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? 'integer' : tag.type ?? tag.role;
+export type TagKind = ProjectTag['role'] | 'integer' | 'analog' | 'timer' | 'counter';
+export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? (tag.role === 'input' ? 'analog' : 'integer') : tag.type ?? tag.role;
 const ofKind = (kind: TagKind): Pick<ProjectTag, 'role' | 'type' | 'initial'> =>
-  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } :
+  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } : kind === 'analog' ? { role: 'input', type: 'int' } :
     kind === 'timer' || kind === 'counter' ? { role: 'internal', type: kind } : { role: kind };
 /** The kinds of tag with each class: a bit is an input, output, or internal bit. */
 export const kindsOf = (classes: readonly TagClass[]): TagKind[] => classes.flatMap((type): TagKind[] =>
-  type === 'bit' ? ['input', 'output', 'internal'] : [type === 'int' ? 'integer' : type]);
+  type === 'bit' ? ['input', 'output', 'internal'] : type === 'int' ? ['integer', 'analog'] : [type]);
 export function addTag(project: Project, name: string, kind: TagKind): Project {
   // In the order the file reader gives: name, role, comment, then an integer's type and start value.
   const { role, ...integer } = ofKind(kind);
   return withTags(project, [...project.tags, { name, role, comment: '', ...integer }]);
 }
-/** Make a tag another kind. Only an integer has a start value: it keeps it, or a tag becoming one starts at 0. */
+/** Make a tag another kind. Only an integer has a start value: it keeps it, or a tag becoming one starts at 0 (an analog input has none). */
 export function setTagKind(project: Project, name: string, kind: TagKind): Project {
   return withTags(project, project.tags.map(tag => {
     if (tag.name !== name || kindOf(tag) === kind) return tag;
     const { type: _type, initial: _initial, ...bit } = tag;
-    return { ...bit, ...ofKind(kind), ...(kind === 'integer' && tag.type === 'int' ? { initial: tag.initial } : {}) };
+    return { ...bit, ...ofKind(kind), ...(kind === 'integer' && tag.initial !== undefined ? { initial: tag.initial } : {}) };
   }));
 }
 export function setInitial(project: Project, name: string, initial: number): Project {

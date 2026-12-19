@@ -120,6 +120,8 @@ export interface ProjectTag {
   initial?: number;
 }
 export const isInteger = (tag: ProjectTag | undefined) => tag?.type === 'int';
+/** An analog input: an integer input, read from an analog sensor each scan. It has no start value. */
+export const isAnalog = (tag: ProjectTag | undefined) => tag?.type === 'int' && tag.role === 'input';
 export const tagClass = (tag: ProjectTag): TagClass => tag.type ?? 'bit';
 export interface Project {
   format: 'vex-plc-project';
