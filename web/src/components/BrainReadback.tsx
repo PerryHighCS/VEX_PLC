@@ -31,16 +31,12 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
     setError('');
   }, [opened]); // Only on opening, never as a transfer ends.
   useEffect(() => {
-    // Another Brain action, such as a delete or refresh, makes the last download's result out of date.
+    // Another Brain action, such as a delete, a refresh, or a new connection, which lists the slots, makes the last
+    // download's result out of date.
     if (!brain.busy || busy) return;
     setStatus(null);
     setError('');
   }, [brain.busy]);
-  useEffect(() => {
-    // A new connection starts over with the read button.
-    if (!brain.connected || busy) return;
-    setStatus(null);
-  }, [brain.connected]);
   if (!window.isSecureContext || !('serial' in navigator)) return null;
 
   async function read() {

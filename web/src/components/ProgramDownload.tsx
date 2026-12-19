@@ -34,16 +34,12 @@ export default function ProgramDownload({ program, project, opened, description 
     setFailure(null);
   }, [opened]); // Only on opening, never as a transfer ends.
   useEffect(() => {
-    // Another Brain action, such as a delete or refresh, makes the last upload's result out of date.
+    // Another Brain action, such as a delete, a refresh, or a new connection, which lists the slots, makes the last
+    // upload's result out of date.
     if (!brain.busy || busy) return;
     setUploadStatus(null);
     setFailure(null);
   }, [brain.busy]);
-  useEffect(() => {
-    // A new connection starts over with the Upload button.
-    if (!brain.connected || busy) return;
-    setUploadStatus(null);
-  }, [brain.connected]);
   const name = fileName(program?.name ?? '');
   const json = program && programJson(program);
   // Results describe the exact program they were for, so any later change hides them,
