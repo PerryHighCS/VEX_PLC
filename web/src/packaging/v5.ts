@@ -80,7 +80,7 @@ const opcodeMarker = 'VEXPLC_OPCODES ';
  * the version of the application they used into the slot's .ini file; a slot with an older stamp, or none,
  * can be upgraded. Programs from before version 2 have no stamp.
  */
-export const runtimeVersion = 5;
+export const runtimeVersion = 6;
 /** The application version marked in a Brain binary, or null without a mark. */
 export function runtimeOf(binary: ArrayBuffer | Uint8Array): number | null {
   const bytes = binary instanceof Uint8Array ? binary : new Uint8Array(binary);
@@ -104,10 +104,10 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   for (const network of (JSON.parse(json) as { networks: { evaluate: [string, ...unknown[]][] }[] }).networks) {
     for (const [op] of network.evaluate) used.add(op);
   }
-  // Features: a direction or stop mode from a tag, two motor tags sharing one port, and integer, timer, and counter tags, which a
-  // program may declare without any instruction that uses them.
+  // Features: a direction or stop mode from a tag, two motor tags sharing one port, integer, timer, and counter tags, which a
+  // program may declare without any instruction that uses them, and a speed, target, or servo position from an integer tag.
   const features = listed(text, 'VEXPLC_FEATURES ');
-  const parsed = JSON.parse(json) as { tags?: { type?: unknown }[]; hardware?: Record<string, { device: string; port: unknown; direction?: unknown; stopMode?: unknown }> };
+  const parsed = JSON.parse(json) as { tags?: { type?: unknown }[]; hardware?: Record<string, { device: string; port: unknown } & Record<string, unknown>> };
   const hardware = Object.values(parsed.hardware ?? {});
   const needs = new Set<string>();
   if (parsed.tags?.some(tag => tag.type === 'int')) needs.add('INT_TAG');
@@ -116,6 +116,9 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   for (const binding of hardware) {
     if (typeof binding.direction === 'object' && binding.direction !== null) needs.add('DIRECTION_TAG');
     if (typeof binding.stopMode === 'object' && binding.stopMode !== null) needs.add('STOP_TAG');
+    if (['velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'].some(key => typeof binding[key] === 'object' && binding[key] !== null)) {
+      needs.add('NUMBER_TAG');
+    }
     const port = `${binding.device === 'motor' ? 'smart' : 'threeWire'}:${String(binding.port)}`;
     if (ports.has(port)) needs.add('MOTOR_PAIR');
     ports.add(port);

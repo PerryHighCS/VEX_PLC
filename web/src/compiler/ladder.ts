@@ -214,10 +214,16 @@ export function compileProject(project: Project): ProjectCompilation {
     networks.push({ sourceNodeId: rung.id, evaluate, instructionSourceNodeIds: sources });
   }
   if (total > limits.instructions) report(`The program exceeds the limit of ${limits.instructions} instructions.`);
-  // A tag that sets a motor's direction or stop mode is read by the Brain even if no contact uses it.
-  for (const source of settingSources([...used], project.hardware)) {
+  // A tag that sets a device's direction, stop mode, speed, target, or position is read by the Brain even if no
+  // element uses it. An integer tag needs no coil: its start value sets the device until a rung changes it.
+  for (const { tag: source, integer } of settingSources([...used], project.hardware)) {
     if (!roles.has(source)) continue; // The motor's setup reports a missing tag.
     const kind = classes.get(source)!;
+    if (integer) {
+      if (kind !== 'int') report(`${source} is ${classNames[kind]}. A speed, target, or servo position needs an integer tag.`);
+      else used.add(source);
+      continue;
+    }
     if (kind !== 'bit') { report(`${source} is ${classNames[kind]}. A motor's direction or stop mode needs a bit.`); continue; }
     used.add(source);
     if (roles.get(source) !== 'input' && !writers.has(source) && !readers.has(source)) {

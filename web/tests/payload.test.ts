@@ -71,6 +71,13 @@ test('refuses motor settings the Brain application file cannot run', () => {
   expect(() => checkTemplateSupports(older, motors(forward, reverse))).toThrow('cannot run MOTOR_PAIR');
   expect(() => checkTemplateSupports(template, motors({ ...forward, stopMode: { tag: 'Brake' } }))).not.toThrow();
   expect(() => checkTemplateSupports(older, motors({ ...forward, stopMode: { tag: 'Brake' } }))).toThrow('cannot run STOP_TAG');
+  // A speed, target, or servo position from an integer tag.
+  for (const binding of [{ ...forward, velocityPct: { tag: 'Speed' } }, { device: 'motor', port: 1, mode: 'position', targetPositionDeg: { tag: 'Angle' } },
+    { device: 'servo', port: 'A', onPositionPct: 10, offPositionPct: { tag: 'Level' } }]) {
+    expect(() => checkTemplateSupports(template, motors(binding))).not.toThrow();
+    expect(() => checkTemplateSupports(older, motors(binding))).toThrow('cannot run NUMBER_TAG');
+  }
+  expect(() => checkTemplateSupports(older, motors({ ...forward, velocityPct: 50 }))).not.toThrow();
   // An integer tag needs a Brain application that knows them, even when no instruction uses it.
   const declares = (type: string) => JSON.stringify({ tags: [{ name: 'N', type, role: 'internal' }], networks: [{ evaluate: [['READ', 'Q']] }] });
   expect(() => checkTemplateSupports(template, declares('int'))).not.toThrow();

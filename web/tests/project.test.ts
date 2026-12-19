@@ -42,6 +42,21 @@ describe('project files', () => {
     expect(JSON.parse(saveProject(tagged)).hardware.Q0).not.toHaveProperty('stopTag');
     expect(openProject(saveProject(tagged))).toEqual({ ok: true, project: tagged });
   });
+  it('saves a number setting from a tag only when one is chosen, and reads projects saved before them', () => {
+    const plain = JSON.parse(saveProject(latchProject()));
+    for (const key of ['velocitySource', 'velocityTag', 'targetSource', 'targetTag', 'onPositionSource', 'onPositionTag', 'offPositionSource', 'offPositionTag']) {
+      expect(Object.keys(plain.hardware.Q0)).not.toContain(key);
+    }
+    const source = latchProject();
+    const tagged = { ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, velocitySource: 'tag' as const, velocityTag: 'Speed' } } };
+    const saved = JSON.parse(saveProject(tagged)).hardware.Q0;
+    expect(saved).toMatchObject({ velocitySource: 'tag', velocityTag: 'Speed' });
+    expect(saved).not.toHaveProperty('targetSource');
+    expect(openProject(saveProject(tagged))).toEqual({ ok: true, project: tagged });
+    const older = openProject(JSON.stringify(plain));
+    expect(older.ok && older.project.hardware.Q0).toMatchObject({ velocitySource: 'number', velocityTag: '', offPositionSource: 'number' });
+    expect(openProject(JSON.stringify(changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, velocitySource: 'variable' }; })))).toMatchObject({ ok: false });
+  });
   it('reads motor direction tags, and projects saved before them', () => {
     const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
     const read = openProject(JSON.stringify(tagged));

@@ -1,4 +1,5 @@
 import { useId, type RefObject } from 'react';
+import ValueKind from '../components/ValueKind';
 import { groupOf, hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import AutoTextarea from './AutoTextarea';
 import CommitField from './CommitField';
@@ -36,13 +37,7 @@ function ValueField({ project, leaf, field = 'value', onChange }: { project: Pro
   return <fieldset className="value-field">
     <legend>{label}</legend>
     <div className="value-row">
-      <span className="value-kind">
-        <label title="A number"><input type="radio" name={id} checked={!fromTag} onChange={() => set(0)} />
-          <span aria-hidden="true">#</span><span className="visually-hidden">A number</span></label>
-        <label title="A tag"><input type="radio" name={id} checked={fromTag} onChange={() => set('')} />
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.5 11.5V3.5H11.5L20.5 12.5L12.5 20.5Z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg>
-          <span className="visually-hidden">A tag</span></label>
-      </span>
+      <ValueKind name={id} fromTag={fromTag} onNumber={() => set(0)} onTag={() => set('')} />
       {fromTag ? <TagPicker key={`${leaf.id}:${field}`} project={project} value={current} kinds={kindsOf(valueClasses)} label={`${label} tag`} hideLabel
         onPick={set} onCreate={(name, kind) => onChange(project => updateLeaf(addTag(project, name, kind), leaf.id, { [field]: name }))} /> :
         <CommitField key={`${leaf.id}:${field}:number`} label={`${label}, number`} hideLabel value={String(current ?? 0)} onCommit={text => {

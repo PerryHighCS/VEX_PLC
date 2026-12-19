@@ -414,3 +414,6 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .brain-panel .slot-picker .slot-row:has(input:checked) .slot-delete { color: #ffd9d0; }
 .brain-panel .slot-picker .slot-row:has(input:checked) .slot-delete:hover:not(:disabled) { background: rgb(255 255 255 / .15); }
 .needs-connection { opacity: .5; }
+/* A motor or servo number: the # or tag switch beside the number or integer tag. */
+.assignment .value-kind label { margin: 0; }
+.assignment .value-row > input, .assignment .value-row > select { box-sizing: border-box; width: 100%; }

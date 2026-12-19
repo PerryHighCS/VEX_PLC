@@ -3,11 +3,17 @@ export type Binding =
   | { device: 'digitalInput'; port: ThreeWirePort }
   | { device: 'digitalOutput'; port: ThreeWirePort }
   | { device: 'led'; port: ThreeWirePort }
-  | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: number; direction: DirectionSetting }
-  | { device: 'servo'; port: ThreeWirePort; onPositionPct: number; offPositionPct: number }
-  | { device: 'motor'; port: number; velocityPct: number } & (
-      { mode: 'run'; direction: DirectionSetting; stopMode: StopSetting } | { mode: 'position'; targetPositionDeg: number; stopMode: StopMode }
+  | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: NumberSetting; direction: DirectionSetting }
+  | { device: 'servo'; port: ThreeWirePort; onPositionPct: NumberSetting; offPositionPct: NumberSetting }
+  | { device: 'motor'; port: number; velocityPct: NumberSetting } & (
+      { mode: 'run'; direction: DirectionSetting; stopMode: StopSetting } | { mode: 'position'; targetPositionDeg: NumberSetting; stopMode: StopMode }
     );
+
+/**
+ * A fixed number, or an integer tag the Brain reads each scan. From a tag, a speed is clamped to -100...100 (negative
+ * runs the other way), a servo position to 0-100, and a target is in degrees, unclamped.
+ */
+export type NumberSetting = number | { tag: string };
 
 export type Direction = 'forward' | 'reverse';
 /** A fixed direction, or a tag: reverse while it is ON, forward while it is OFF. */
@@ -37,5 +43,15 @@ export interface AssignmentDraft {
   targetPositionDeg: string;
   onPositionPct: string;
   offPositionPct: string;
+  /** 'tag' takes the setting from the matching tag field, an integer tag. See numberSettings. */
+  velocitySource: NumberSource;
+  velocityTag: string;
+  targetSource: NumberSource;
+  targetTag: string;
+  onPositionSource: NumberSource;
+  onPositionTag: string;
+  offPositionSource: NumberSource;
+  offPositionTag: string;
 }
+export type NumberSource = 'number' | 'tag';
 export type Assignments = Record<string, AssignmentDraft>;

@@ -27,13 +27,15 @@ public:
   VEXHardware& operator=(const VEXHardware&) = delete;
   IoStatus configure(const plc::LoadedProgram&) override;
   IoStatus sample(plc::Values&) override;
-  IoStatus write(const plc::Values&) override;
+  IoStatus write(const plc::Values&, const plc::Integers&) override;
   void shutdown() override;
   void release() override;
 private:
   DeviceDriver& driver_;
   std::array<plc::HardwareBinding, plc::max_tags> bindings_{};
   plc::Values prior_{};
+  // The last position move each motor was sent, so a changed target or speed starts a new one.
+  std::array<double, plc::max_tags> moved_to_{}, moved_at_{};
   std::array<bool, plc::max_tags> attached_{};
   std::size_t count_ = 0;
   bool enabled_ = false;

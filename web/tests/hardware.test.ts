@@ -179,9 +179,47 @@ describe('motor directions', () => {
   });
   it('lists the tags that set the direction or stop mode of motors', () => {
     const drafts = { ...assigned(), Q0: motor({ direction: 'tag', directionTag: 'I1' }) };
-    expect(settingSources(['Q0'], drafts)).toEqual(['I1']);
+    const bit = (tag: string) => ({ tag, integer: false });
+    expect(settingSources(['Q0'], drafts)).toEqual([bit('I1')]);
     expect(settingSources(['I0'], drafts)).toEqual([]);
     expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, mode: 'position' } })).toEqual([]);
-    expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, stopMode: 'tag', stopTag: 'I0' } })).toEqual(['I1', 'I0']);
+    expect(settingSources(['Q0'], { ...drafts, Q0: { ...drafts.Q0, stopMode: 'tag', stopTag: 'I0' } })).toEqual([bit('I1'), bit('I0')]);
+  });
+});
+
+describe('number settings from integer tags', () => {
+  const names = ['I0', 'I1', 'Q0', 'Speed', 'Delay'];
+  const integers = new Set(['Speed']);
+  const notBits = new Map([['Speed', 'an integer tag'], ['Delay', 'a timer']]);
+  const check = (q0: object) => validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, ...q0 } }, names, notBits, integers);
+  it('takes a speed from an integer tag, for either kind of motor', () => {
+    expect(check({ velocitySource: 'tag', velocityTag: 'Speed', velocityPct: '' }))
+      .toMatchObject({ ok: true, hardware: { Q0: { device: 'motor', velocityPct: { tag: 'Speed' }, direction: 'forward' } } });
+    expect(check({ device: 'threeWireMotor', port: 'C', velocitySource: 'tag', velocityTag: 'Speed' }))
+      .toMatchObject({ ok: true, hardware: { Q0: { device: 'threeWireMotor', velocityPct: { tag: 'Speed' } } } });
+    expect(check({ velocitySource: 'tag', velocityTag: '' }).errors.Q0.velocityPct).toBe('Choose the integer tag that sets the speed.');
+    expect(check({ velocitySource: 'tag', velocityTag: 'I1' }).errors.Q0.velocityPct).toBe('I1 is not an integer tag. Choose an integer tag to set the speed.');
+    expect(check({ velocitySource: 'tag', velocityTag: 'Delay' }).errors.Q0.velocityPct).toContain('Delay is not an integer tag');
+    expect(check({ velocitySource: 'tag', velocityTag: 'Gone' }).errors.Q0.velocityPct).toBe('Tag Gone does not exist.');
+    // The typed number is kept for switching back, and not checked while a tag sets the speed.
+    expect(check({ velocitySource: 'number', velocityTag: 'Speed', velocityPct: '50' }).ok).toBe(true);
+  });
+  it('takes a target from an integer tag in position mode only', () => {
+    const position = { mode: 'position', targetPositionDeg: '', targetSource: 'tag', targetTag: 'Speed' };
+    expect(check(position)).toMatchObject({ ok: true, hardware: { Q0: { mode: 'position', targetPositionDeg: { tag: 'Speed' }, velocityPct: 50 } } });
+    expect(check({ ...position, targetTag: '' }).errors.Q0.targetPositionDeg).toBe('Choose the integer tag that sets the target.');
+    // A running motor has no target, so the setting is not checked.
+    expect(check({ targetSource: 'tag', targetTag: '' }).ok).toBe(true);
+  });
+  it('takes servo positions from integer tags', () => {
+    const servo = { device: 'servo', port: 'D', onPositionPct: '', offPositionPct: '20', onPositionSource: 'tag', onPositionTag: 'Speed' };
+    expect(check(servo)).toMatchObject({ ok: true, hardware: { Q0: { onPositionPct: { tag: 'Speed' }, offPositionPct: 20 } } });
+    expect(check({ ...servo, offPositionSource: 'tag', offPositionTag: 'I0' }).errors.Q0.offPositionPct).toContain('I0 is not an integer tag');
+  });
+  it('lists integer tags that set a speed, target, or position, with direction and stop tags', () => {
+    const drafts = { ...assigned(), Q0: { ...assigned().Q0, velocitySource: 'tag' as const, velocityTag: 'Speed', direction: 'tag' as const, directionTag: 'I1' } };
+    expect(settingSources(['Q0'], drafts)).toEqual([{ tag: 'Speed', integer: true }, { tag: 'I1', integer: false }]);
+    const servo = { ...drafts.Q0, device: 'servo' as const, offPositionSource: 'tag' as const, offPositionTag: 'Level' };
+    expect(settingSources(['Q0'], { ...drafts, Q0: servo })).toEqual([{ tag: 'Level', integer: true }]);
   });
 });

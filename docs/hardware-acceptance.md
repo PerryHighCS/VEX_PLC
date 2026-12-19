@@ -53,6 +53,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
   - **Brake or coast**: releasing Run lets the motor coast, and releasing Run with Brake held stops it noticeably sooner. Pressing Brake while the motor runs does not change it.
   - **Forward and reverse pair** (both tags on one port): Forward runs it forward and Back in reverse, at each tag's own speed. Both held stops it, using the stop mode, and releasing one runs it the other way.
 - [ ] Repeat **Motor direction** and **Forward and reverse pair** with an MC29 motor.
+- [ ] Settings from integer tags, with **Speed steps** on a Smart Motor and then an MC29 motor: each press of Faster or Slower changes the speed by 25 while Run is held; at 125 the motor runs at full speed, and below 0 it runs the other way. Then set a Smart Motor's target from an integer tag, in position mode: changing the target while the tag is ON starts a new move, and an unchanged target does not restart a finished one. Set a servo's ON position from an integer tag and check that it follows the value, limited to 0–100.
 - [ ] Servo: rounding to whole percent, the brief centering at the first command, the ON and OFF positions, and no movement at startup. Decide whether the mechanism is acceptable without holding torque.
 
 ## Startup, stopping, and faults

@@ -127,7 +127,7 @@ See [Development container and USB](#development-container-and-usb).
 Decided 2026-12-17:
 
 - Edge contacts remember the value from the first scan, so a button already held at start-up does not fire them.
-- A motor's direction is Forward, Reverse, or From tag, where the chosen tag being ON means reverse and the motor's own tag runs it. Two motor tags may share a port only with fixed, opposite directions; both ON stops the motor. Later, when numbers exist, the same "fixed or from tag" choice extends to speed, servo positions, and targets, and a negative speed flips the direction.
+- A motor's direction is Forward, Reverse, or From tag, where the chosen tag being ON means reverse and the motor's own tag runs it. Two motor tags may share a port only with fixed, opposite directions; both ON stops the motor. Once integer tags exist, the same "fixed or from tag" choice extends to speed, servo positions, and targets, and a negative speed flips the direction (done in phase 3).
 
 - [x] Add set/reset coils and rising/falling edge contacts (IR `SET`, `RESET`, `RISE`, `FALL`). The toolbar's Contact and Coil split buttons add the type last chosen from their lists, and the side panel changes an element's type. The Brain binary was rebuilt. Examples: Set and reset latch, Push on, push off, and Edge test.
 - [x] Check set/reset coils and edge contacts on hardware: Edge test, Set and reset latch (both buttons held stops the motor), and Push on, push off work on the Brain (2026-12-17).
@@ -201,7 +201,8 @@ Tasks:
 - [x] Check math on hardware with the Math test: results, clamping at the limits, and dividing by zero stopping the program with its message (reported by the user, 2026-12-19).
 - [x] Add an example (2026-12-19): **Timed runs** (Timers and counters) is a latched motor that an on-delay timer stops after 3 seconds, with a counter of finished runs that keeps it from starting after 3 until Stop resets it. The **Timer and counter test** (Hardware checks) runs every timer and counter from 2 buttons, with 2 lights for the on-delay and pulse timers and the tag monitor for the rest. Both work on a Brain, and the scan rate stays at 50 per second (reported by the user, 2026-12-19).
 - [x] Check timing and counting on hardware with the Timer and counter test (2026-12-19): timers reach their presets, counters count and reset, restart and Test fault return them to rest, and the scan rate stays at 50 per second. With 200 timers and 50 counters, the scan rate also stays at 50 per second.
-- [ ] Then let motor speed, servo positions, and Smart Motor targets come from integer tags, as "fixed or from tag" settings. A negative speed reverses the motor's chosen direction. Check this on hardware.
+- [x] Let motor speed, servo positions, and Smart Motor targets come from integer tags, as "fixed or from tag" settings (2026-12-19). Each setting has the Inspector's # or tag switch, listing only integer tags. Decided 2026-12-19: the Brain reads the tags once per scan, from the committed values, when it updates the outputs; a speed is clamped to −100…100, and a negative one reverses the motor's chosen direction; a servo position is clamped to 0–100; a target is in degrees, unclamped. A position move starts again when its target or speed changes while its tag stays ON. An integer tag needs no coil: its start value sets the device until a rung changes it. The Brain application is version 6 and lists `NUMBER_TAG`. Example: **Speed steps** (Motors).
+- [ ] Check speed, target, and servo position from integer tags on hardware, as listed in the [hardware checklist](hardware-acceptance.md).
 
 ### 4. Sensors
 

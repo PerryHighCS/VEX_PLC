@@ -551,7 +551,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(14);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(15);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -2216,6 +2216,47 @@ test('sets a motor direction from a tag, and pairs two motor tags on one port', 
   await expect(tagRow(page, 'Motor')).toContainText('✓');
   const braking = JSON.parse((await downloadBinary(page)).program).hardware.Motor;
   expect(braking).toMatchObject({ device: 'motor', port: 2, mode: 'run', stopMode: { tag: 'Braking' } });
+});
+
+test('sets a motor speed and servo positions from an integer tag', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Integer display test');
+  for (const [name, port] of [['Small', 'A'], ['Wide', 'B'], ['Clear', 'C']]) await setUp(page, name, port);
+  await openTag(page, 'NotZero');
+  const setup = tagList(page).locator('.tag-body');
+  await setup.getByLabel('NotZero device', { exact: true }).selectOption('motor');
+  await setup.getByLabel('NotZero port', { exact: true }).selectOption('1');
+  const speedFrom = setup.getByRole('radiogroup', { name: 'NotZero velocity from' });
+  await expect(speedFrom.getByRole('radio', { name: 'A number' })).toBeChecked();
+  await speedFrom.getByRole('radio', { name: 'An integer tag' }).check();
+  const speed = setup.getByLabel('NotZero velocity tag', { exact: true });
+  // Only integer tags can set a number.
+  await expect(speed.locator('option')).toHaveText(['Choose a tag', 'Count']);
+  await expect(speed).toHaveAttribute('aria-invalid', 'true');
+  await expect(speed).toHaveAccessibleDescription(/Read each scan, from −100 to 100\. Below 0 runs the other way\. Choose the integer tag that sets the speed\./);
+  await expect(tagRow(page, 'NotZero')).toHaveAccessibleName(/^NotZero: Needs attention,/);
+  await speed.selectOption('Count');
+  await expect(tagRow(page, 'NotZero')).toContainText('✓');
+  // The arrow keys switch back to the typed number, which was kept, and forward to the tag again.
+  await speedFrom.getByRole('radio', { name: 'An integer tag' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(setup.getByLabel('NotZero velocity (%)', { exact: true })).toHaveValue('50');
+  await page.keyboard.press('ArrowRight');
+  await expect(speed).toHaveValue('Count');
+  const motor = await downloadBinary(page);
+  expect(JSON.parse(motor.program).hardware.NotZero).toMatchObject({ device: 'motor', port: 1, mode: 'run', velocityPct: { tag: 'Count' } });
+  expect(runNative(motor.program, [{}, { Small: true }]).map(scan => scan.Count)).toEqual([7, 1234]);
+
+  // A servo: ON at a typed position, OFF at the position Count holds.
+  await setup.getByLabel('NotZero device', { exact: true }).selectOption('servo');
+  await setup.getByLabel('NotZero port', { exact: true }).selectOption('D');
+  await setup.getByLabel('NotZero on position (%)', { exact: true }).fill('80');
+  await setup.getByRole('radiogroup', { name: 'NotZero off position from' }).getByRole('radio', { name: 'An integer tag' }).check();
+  await setup.getByLabel('NotZero off position tag', { exact: true }).selectOption('Count');
+  await expect(setup.getByText('Read each scan, from 0 to 100.')).toBeVisible();
+  await expect(tagRow(page, 'NotZero')).toContainText('✓');
+  const servo = JSON.parse((await downloadBinary(page)).program).hardware.NotZero;
+  expect(servo).toEqual({ device: 'servo', port: 'D', onPositionPct: 80, offPositionPct: { tag: 'Count' } });
 });
 
 test('asks before replacing changes that are not in a file', async ({ page }) => {

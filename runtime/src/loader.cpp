@@ -188,6 +188,21 @@ class Validator {
     const char* kind = type == TagType::integer ? "an integer" : type == TagType::timer ? "a timer" : "a counter";
     return fail(path + ": " + output_.tag_names[tag] + " is " + kind + " tag; a motor setting needs a Boolean tag.");
   }
+  // A number setting, or { "tag": name } naming an integer tag that sets it each scan.
+  bool setting(const Json& value, const char* key, double& number, std::uint16_t& tag, double minimum, double maximum, const std::string& path) {
+    const auto* item = field(value, key, path);
+    if (!item) return false;
+    if (!item->is_object()) return numeric(value, key, number, minimum, maximum, path);
+    const auto where = path + "." + key;
+    std::string name;
+    if (!object(*item, {"tag"}, where) || !text(*item, "tag", name, where)) return false;
+    const auto found = indices_.find(name);
+    if (found == indices_.end()) return fail(where + ": undeclared tag " + name + ".");
+    if (output_.program.types[found->second] != TagType::integer)
+      return fail(where + ": " + name + " is not an integer tag; a number setting needs an integer tag.");
+    tag = found->second;
+    return true;
+  }
   bool numeric(const Json& value, const char* key, double& target, double minimum, double maximum, const std::string& path) {
     const auto* item = field(value, key, path);
     if (!item) return false;
@@ -330,8 +345,8 @@ class Validator {
     } else if (device == "servo") {
       if (!object(value, {"device", "port", "onPositionPct", "offPositionPct"}, path)) return false;
       target.device = Device::servo;
-      if (!numeric(value, "onPositionPct", target.on_position_pct, 0, 100, path) ||
-          !numeric(value, "offPositionPct", target.off_position_pct, 0, 100, path)) return false;
+      if (!setting(value, "onPositionPct", target.on_position_pct, target.on_position_tag, 0, 100, path) ||
+          !setting(value, "offPositionPct", target.off_position_pct, target.off_position_tag, 0, 100, path)) return false;
     } else if (device == "motor") {
       target.device = Device::motor;
       std::string mode, stop;
@@ -343,7 +358,8 @@ class Validator {
       } else if (mode == "position") {
         if (!object(value, {"device", "port", "mode", "targetPositionDeg", "stopMode", "velocityPct"}, path)) return false;
         target.mode = MotorMode::position;
-        if (!numeric(value, "targetPositionDeg", target.target_position_deg, -std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), path)) return false;
+        if (!setting(value, "targetPositionDeg", target.target_position_deg, target.target_tag,
+            -std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), path)) return false;
       } else return fail(path + ": unknown motor mode.");
       if (stop_setting->is_object()) {
         // { "tag": name }: brake while that tag is ON, coast while it is OFF. Run mode only.
@@ -373,7 +389,7 @@ class Validator {
       target.port = static_cast<std::uint8_t>(port[0] - 'A' + 1);
     }
     if (target.device == Device::motor || target.device == Device::three_wire_motor) {
-      if (!numeric(value, "velocityPct", target.velocity_pct, 0, 100, path)) return false;
+      if (!setting(value, "velocityPct", target.velocity_pct, target.velocity_tag, 0, 100, path)) return false;
       if (target.device == Device::three_wire_motor || target.mode == MotorMode::run) {
         const auto* setting = field(value, "direction", path);
         if (!setting) return false;

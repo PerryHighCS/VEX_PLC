@@ -1,14 +1,16 @@
 import { useId } from 'react';
-import { digitalPorts, motorPorts, type AssignmentErrors, type AssignmentValidation } from '../hardware/assignments';
+import { digitalPorts, motorPorts, numberSettings, type AssignmentErrors, type AssignmentValidation, type NumberField } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments, HardwareTag } from '../hardware/types';
+import ValueKind from './ValueKind';
 
-type NumericField = 'velocityPct' | 'targetPositionDeg' | 'onPositionPct' | 'offPositionPct';
-export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
+export function Assignment({ tag, draft, errors, tagNames = [], integerNames, onChange }: {
   tag: HardwareTag;
   draft: AssignmentDraft;
   errors: AssignmentErrors;
   /** Every tag in the project, to choose one that sets the direction. */
   tagNames?: readonly string[];
+  /** The project's integer tags, to set a speed, target, or position. Leave out to offer numbers only. */
+  integerNames?: readonly string[];
   onChange: (draft: AssignmentDraft) => void;
 }) {
   const id = useId();
@@ -16,14 +18,31 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
   /** The stop-mode tag list, shown only in run mode. While hidden, the stop-mode select carries its error. */
   const stopTagShown = draft.stopMode === 'tag' && draft.mode === 'run';
   const motor = smartMotor || draft.device === 'threeWireMotor';
-  function numeric(field: NumericField, label: string, min?: number, max?: number) {
-    return <div>
+  /** A number setting: typed, or, with integer tags offered, read from one each scan. `fromTag` says what the tag's value does. */
+  function numeric(field: NumberField, label: string, min: number | undefined, max: number | undefined, fromTagHelp: string) {
+    const setting = numberSettings.find(item => item.field === field)!;
+    const fromTag = draft[setting.source] === 'tag';
+    const name = `${tag.name} ${label.replace(/ \(.*\)$/, '').toLowerCase()}`;
+    const error = errors[field] ? `${id}-${field}-error` : '';
+    const control = fromTag ? <select id={`${id}-${field}`} aria-label={`${name} tag`} value={draft[setting.tag]}
+      aria-invalid={Boolean(errors[field])} aria-describedby={`${id}-${field}-help ${error}`.trim()}
+      onChange={event => onChange({ ...draft, [setting.tag]: event.target.value })}>
+      <option value="">Choose a tag</option>
+      {draft[setting.tag] && !integerNames?.includes(draft[setting.tag]) && <option value={draft[setting.tag]}>{draft[setting.tag]}</option>}
+      {integerNames?.map(item => <option key={item} value={item}>{item}</option>)}
+    </select> : <input id={`${id}-${field}`} type="number" min={min} max={max} step="any"
+      aria-label={`${tag.name} ${label.toLowerCase()}`} value={draft[field]}
+      aria-invalid={Boolean(errors[field])} aria-describedby={error || undefined}
+      onChange={event => onChange({ ...draft, [field]: event.target.value })} />;
+    return <div className="number-setting">
       <label htmlFor={`${id}-${field}`}>{label}</label>
-      <input id={`${id}-${field}`} type="number" min={min} max={max} step="any"
-        aria-label={`${tag.name} ${label.toLowerCase()}`} value={draft[field]}
-        aria-invalid={Boolean(errors[field])} aria-describedby={errors[field] ? `${id}-${field}-error` : undefined}
-        onChange={event => onChange({ ...draft, [field]: event.target.value })} />
-      {errors[field] && <p id={`${id}-${field}-error`} className="field-error">{errors[field]}</p>}
+      {integerNames || fromTag ? <div className="value-row">
+        <ValueKind name={`${id}-${field}-kind`} fromTag={fromTag} label={`${name} from`} tagTitle="An integer tag"
+          onNumber={() => onChange({ ...draft, [setting.source]: 'number' })} onTag={() => onChange({ ...draft, [setting.source]: 'tag' })} />
+        {control}
+      </div> : control}
+      {fromTag && <p id={`${id}-${field}-help`} className="note">{fromTagHelp}</p>}
+      {errors[field] && <p id={error} className="field-error">{errors[field]}</p>}
     </div>;
   }
   return <fieldset className="assignment">
@@ -58,7 +77,8 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
         <option value="position">Go to position</option>
       </select>
     </>}
-    {motor && numeric('velocityPct', 'Velocity (%)', 0, 100)}
+    {motor && numeric('velocityPct', 'Velocity (%)', 0, 100, smartMotor && draft.mode === 'position' ?
+      'Read each scan, up to 100. A new speed starts the move again.' : 'Read each scan, from −100 to 100. Below 0 runs the other way.')}
     {motor && (!smartMotor || draft.mode === 'run') && <>
       <label htmlFor={`${id}-direction`}>Direction</label>
       <select id={`${id}-direction`} aria-label={`${tag.name} direction`} value={draft.direction}
@@ -80,7 +100,7 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
       {errors.direction && <p id={`${id}-direction-error`} className="field-error">{errors.direction}</p>}
     </>}
     {smartMotor && draft.mode === 'position' && <>
-      {numeric('targetPositionDeg', 'Target position (°)')}
+      {numeric('targetPositionDeg', 'Target position (°)', undefined, undefined, 'Read each scan, in degrees. A new target starts a new move.')}
       <p className="note">Absolute position from startup zero. ON moves to the target; OFF stops.</p>
     </>}
     {smartMotor && <>
@@ -106,8 +126,8 @@ export function Assignment({ tag, draft, errors, tagNames = [], onChange }: {
       {errors.stopMode && <p id={`${id}-stop-error`} className="field-error">{errors.stopMode}</p>}
     </>}
     {draft.device === 'servo' && <>
-      {numeric('onPositionPct', 'ON position (%)', 0, 100)}
-      {numeric('offPositionPct', 'OFF position (%)', 0, 100)}
+      {numeric('onPositionPct', 'ON position (%)', 0, 100, 'Read each scan, from 0 to 100.')}
+      {numeric('offPositionPct', 'OFF position (%)', 0, 100, 'Read each scan, from 0 to 100.')}
     </>}
   </fieldset>;
 }

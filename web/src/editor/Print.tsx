@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { numberSettings, type NumberField } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags } from '../project/file';
 import type { Project } from '../project/types';
@@ -27,13 +28,18 @@ export function useFitToPage() {
   }, []);
 }
 
+/** A number setting as typed, or the integer tag that sets it. */
+const number = (draft: AssignmentDraft, field: NumberField, unit: string) => {
+  const setting = numberSettings.find(item => item.field === field)!;
+  return draft[setting.source] === 'tag' ? `the value of ${draft[setting.tag] || '(no tag)'}${unit}` : `${draft[field]}${unit}`;
+};
 const direction = (draft: AssignmentDraft) => draft.direction === 'tag' ? `reverse while ${draft.directionTag || '(no tag)'} is ON` : draft.direction;
 const stopping = (draft: AssignmentDraft) => draft.stopMode === 'tag' ? `brake while ${draft.stopTag || '(no tag)'} is ON, else coast` : draft.stopMode;
 function settings(draft: AssignmentDraft): string {
   switch (draft.device) {
-    case 'motor': return `: ${draft.mode === 'run' ? `run ${direction(draft)}` : `go to ${draft.targetPositionDeg}°`} at ${draft.velocityPct}%, ${stopping(draft)} when OFF`;
-    case 'threeWireMotor': return `: run ${direction(draft)} at ${draft.velocityPct}%`;
-    case 'servo': return `: ${draft.onPositionPct}% when ON, ${draft.offPositionPct}% when OFF`;
+    case 'motor': return `: ${draft.mode === 'run' ? `run ${direction(draft)}` : `go to ${number(draft, 'targetPositionDeg', '°')}`} at ${number(draft, 'velocityPct', '%')}, ${stopping(draft)} when OFF`;
+    case 'threeWireMotor': return `: run ${direction(draft)} at ${number(draft, 'velocityPct', '%')}`;
+    case 'servo': return `: ${number(draft, 'onPositionPct', '%')} when ON, ${number(draft, 'offPositionPct', '%')} when OFF`;
     default: return '';
   }
 }
