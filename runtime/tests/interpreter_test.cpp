@@ -206,7 +206,8 @@ int main() {
     {Opcode::add, 2, 3, 5}, {Opcode::add, high, 1, high}, {Opcode::add, low, -1, low}, {Opcode::add, high, low, -1},
     {Opcode::subtract, 2, 3, -1}, {Opcode::subtract, low, 1, low}, {Opcode::subtract, high, -1, high}, {Opcode::subtract, 0, low, high},
     {Opcode::multiply, -4, 5, -20}, {Opcode::multiply, 65536, 65536, high}, {Opcode::multiply, low, -1, high}, {Opcode::multiply, high, -2, low},
-    // DIV rounds toward zero; MOD keeps the sign of the number divided, so (a DIV b) * b + (a MOD b) = a.
+    // DIV rounds toward zero; MOD keeps the sign of the number divided, so (a DIV b) * b + (a MOD b) = a whenever
+    // the quotient fits. low DIV -1 does not: it clamps to high, and high * -1 + 0 is not low.
     {Opcode::divide, 7, 2, 3}, {Opcode::divide, -7, 2, -3}, {Opcode::divide, 7, -2, -3}, {Opcode::divide, low, -1, high}, {Opcode::divide, low, 1, low},
     {Opcode::modulo, 7, 3, 1}, {Opcode::modulo, -7, 3, -1}, {Opcode::modulo, 7, -3, 1}, {Opcode::modulo, low, -1, 0}, {Opcode::modulo, low, high, -1},
     // ABS has one value; the smallest number's absolute value is clamped.
