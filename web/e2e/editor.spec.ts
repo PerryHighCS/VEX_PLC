@@ -811,6 +811,17 @@ test('decides a discard by what the browser holds, not by what this tab did', as
   await expect(page.getByText('could not be opened')).toBeHidden();
   await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
 
+  // An edit autosaved over the unreadable draft: discarding its copy leaves no notice behind.
+  await setDraft('broken');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('It is kept below');
+  await add(page, 'Normally open');
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await page.getByRole('region', { name: 'Drafts set aside' }).getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  await expect(page.getByText('could not be opened')).toBeHidden();
+
   // Waiting for room, this tab finds another tab's draft in place of the unreadable one: it keeps waiting.
   await setDraft('broken');
   await fill();

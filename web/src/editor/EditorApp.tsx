@@ -525,8 +525,12 @@ export default function EditorApp() {
             return;
           }
           // The copy of the draft this editor could not open: discarding it discards that draft too.
-          // An edit here may not have replaced it, if autosave failed: what the store holds decides.
-          if (kept.text === unreadable && localStorage.getItem(key) === unreadable) dropUnreadable();
+          // The copy of the draft this editor could not open. An edit here may not have replaced that draft, if
+          // autosave failed: what the store holds decides. Once it is replaced, its notice has nothing left to point to.
+          if (kept.text === unreadable) {
+            if (localStorage.getItem(key) === unreadable) dropUnreadable();
+            else if (!held) setUnreadable(null);
+          }
         } catch { setError('The draft could not be discarded. Try again.'); return; }
         setSetAside(list => list.filter(item => item.key !== kept.key));
       }}>
