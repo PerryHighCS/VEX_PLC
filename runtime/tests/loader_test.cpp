@@ -301,8 +301,8 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER;",
-      "feature marker lists direction tags, motor pairs, stop tags, integer tags, and timers and counters");
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG;",
+      "feature marker lists direction tags, motor pairs, stop tags, integer tags, timers and counters, and number settings from tags");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
   for (const char* stop : {"coast", "brake", "hold"}) { json = fixture(); json["hardware"]["Q0"]["stopMode"] = stop; accept(json, "stop mode"); }
@@ -395,6 +395,35 @@ int main() {
   reject_counting("WRITE to an integer tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"WRITE", "Count"}); });
   reject_counting("direction from an integer tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Count"}}; });
   reject_counting("stop mode from an integer tag", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = {{"tag", "Count"}}; });
+
+  // Number settings from an integer tag: speed, target, and servo positions.
+  json = counting(); json["hardware"]["Q0"]["velocityPct"] = {{"tag", "Count"}};
+  loaded = accept(json, "speed from an integer tag");
+  check(loaded.hardware[2].velocity_tag == 3 && loaded.hardware[1].velocity_tag == no_tag, "speed tag resolves");
+  json = counting(); json["hardware"]["Q0"] = {{"device", "motor"}, {"port", 1}, {"mode", "position"},
+    {"targetPositionDeg", {{"tag", "Count"}}}, {"stopMode", "hold"}, {"velocityPct", {{"tag", "Count"}}}};
+  loaded = accept(json, "target from an integer tag");
+  check(loaded.hardware[2].target_tag == 3 && loaded.hardware[2].velocity_tag == 3, "target tag resolves");
+  json = counting(); json["hardware"]["Q0"] = {{"device", "servo"}, {"port", "H"}, {"onPositionPct", {{"tag", "Count"}}}, {"offPositionPct", 10}};
+  loaded = accept(json, "servo position from an integer tag");
+  check(loaded.hardware[2].on_position_tag == 3 && loaded.hardware[2].off_position_tag == no_tag && loaded.hardware[2].off_position_pct == 10,
+    "servo position tag resolves");
+  json = counting(); json["hardware"]["Q0"] = {{"device", "threeWireMotor"}, {"port", "H"}, {"velocityPct", {{"tag", "Count"}}}, {"direction", "reverse"}};
+  check(accept(json, "3-wire speed from an integer tag").hardware[2].velocity_tag == 3, "3-wire speed tag resolves");
+  reject_counting("speed from a Boolean tag", [](Json& d) { d["hardware"]["Q0"]["velocityPct"] = {{"tag", "I1"}}; });
+  reject_counting("speed from an undeclared tag", [](Json& d) { d["hardware"]["Q0"]["velocityPct"] = {{"tag", "Nope"}}; });
+  reject_counting("speed tag with an extra field", [](Json& d) { d["hardware"]["Q0"]["velocityPct"] = {{"tag", "Count"}, {"scale", 2}}; });
+  reject_counting("speed tag not a name", [](Json& d) { d["hardware"]["Q0"]["velocityPct"] = {{"tag", 3}}; });
+  reject_counting("servo position from a Boolean tag", [](Json& d) {
+    d["hardware"]["Q0"] = {{"device", "servo"}, {"port", "H"}, {"onPositionPct", 0}, {"offPositionPct", {{"tag", "Q0"}}}}; });
+  {
+    auto d = counting();
+    d["tags"].push_back({{"name", "Wait"}, {"type", "timer"}, {"role", "internal"}});
+    d["networks"].push_back({{"sourceNodeId", 20}, {"evaluate", Json::parse(R"([["READ","I0"],["TON","Wait",100]])")}, {"instructionSourceNodeIds", {20, 21}}});
+    d["hardware"]["Q0"]["velocityPct"] = {{"tag", "Wait"}};
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), "speed from a timer tag is rejected"); ++cases;
+  }
 
   // Timers and counters: a timer run by TON from I0 and reset by I1, its done bit read, and a counter whose
   // preset comes from an integer tag, its value compared.

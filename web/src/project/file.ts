@@ -31,14 +31,26 @@ const draftChoices = {
   mode: ['run', 'position'],
   direction: ['forward', 'reverse', 'tag'],
   stopMode: ['coast', 'brake', 'hold', 'tag'],
+  velocitySource: ['number', 'tag'],
+  targetSource: ['number', 'tag'],
+  onPositionSource: ['number', 'tag'],
+  offPositionSource: ['number', 'tag'],
 } as const;
 const draftText = ['port', 'velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'] as const;
 
 /** Draft fields that name a tag. */
-export const settingTags = ['directionTag', 'stopTag'] as const;
+export const settingTags = ['directionTag', 'stopTag', 'velocityTag', 'targetTag', 'onPositionTag', 'offPositionTag'] as const;
+/**
+ * Fields added after the first saved projects, with the values they had before. Saving leaves a field out while it has
+ * that value, so a project that uses none of them saves as older editors wrote it, and they can still open it.
+ */
+const laterFields: Partial<Record<keyof AssignmentDraft, string>> = {
+  ...Object.fromEntries(settingTags.map(key => [key, ''])),
+  velocitySource: 'number', targetSource: 'number', onPositionSource: 'number', offPositionSource: 'number',
+};
 function readDraft(value: unknown, label: string): AssignmentDraft {
-  // Projects saved before setting tags have no directionTag or stopTag.
-  const saved = record(value) ? { ...value, ...Object.fromEntries(settingTags.filter(key => !Object.hasOwn(value, key)).map(key => [key, ''])) } : value;
+  // Missing later fields go after the saved ones, so the saved order stays.
+  const saved = record(value) ? { ...value, ...Object.fromEntries(Object.entries(laterFields).filter(([key]) => !Object.hasOwn(value, key))) } : value;
   const draft = object(saved, [...Object.keys(draftChoices), ...draftText, ...settingTags], label);
   // Tag names, which may be longer than the 64 characters of the other text fields.
   for (const key of settingTags) requireValid(draft[key] === '' || validName(draft[key]), `${label}: invalid ${key}.`);
@@ -174,12 +186,9 @@ export function hardwareTags(tags: readonly ProjectTag[]) {
     [{ name, role, ...(comment ? { label: comment } : {}) }]);
 }
 
-/**
- * Setting tags that are not set are left out, so a project that uses none of them saves as editors
- * from before them wrote it, and they can still open it. Reading puts them back as "".
- */
+/** Later fields at their earlier values are left out; see laterFields. Reading puts them back. */
 export function saveProject(project: Project): string {
   const hardware = Object.fromEntries(Object.entries(project.hardware).map(([name, draft]) =>
-    [name, Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== '' || !(settingTags as readonly string[]).includes(key)))]));
+    [name, Object.fromEntries(Object.entries(draft).filter(([key, value]) => !Object.hasOwn(laterFields, key) || laterFields[key as keyof AssignmentDraft] !== value))]));
   return `${JSON.stringify({ ...project, hardware }, null, 2)}\n`;
 }

@@ -203,6 +203,17 @@ describe('integer tags, compares, and Move', () => {
     ]);
     expect(result.warnings.map(warning => warning.sourceId)).toEqual([1]);
   });
+  it('declares an integer tag that sets a speed, and refuses a bit there', () => {
+    const source = project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'Q0', 'Speed', 'M0'], { Speed: 40 });
+    const speed = (tag: string) => compileProject({ ...source, hardware: { ...source.hardware,
+      Q0: { ...source.hardware.Q0, device: 'motor', port: '1', velocitySource: 'tag', velocityTag: tag } } });
+    // No coil or MOVE sets Speed; its start value does.
+    const declared = speed('Speed');
+    expect(declared.ok && declared.program.tags.map(tag => tag.name)).toEqual(['I0', 'Q0', 'Speed']);
+    expect(declared.ok && declared.program.tags[2]).toMatchObject({ type: 'int', role: 'internal', initial: 40 });
+    const bit = speed('M0');
+    expect(bit.ok ? [] : bit.diagnostics).toContainEqual({ message: 'M0 is a bit. A speed, target, or servo position needs an integer tag.' });
+  });
   it('refuses an integer tag as a motor direction', () => {
     const source = project([[valued('gt', 1, 'Count', 0), leaf('coil', 2, 'Q0')]], [...names, 'Count'], integers);
     const result = compileProject({ ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor', direction: 'tag', directionTag: 'Count' } } });

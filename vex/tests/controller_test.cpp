@@ -49,6 +49,7 @@ int main(int argc, char** argv) {
   Storage storage; storage.bytes.assign(std::istreambuf_iterator<char>(file), {});
   const auto valid = storage.bytes;
   Driver driver; VEXHardware hardware(driver); PLCController controller(hardware);
+  Integers ints{};
   check(controller.load(storage) && storage.limit == max_program_bytes, "load with bounded storage");
   check(driver.count("run") == 0 && driver.count("move") == 0, "no startup actuation");
   const bool starts[] = {false,true,false,false,false,true,true};
@@ -105,33 +106,33 @@ int main(int argc, char** argv) {
   binding.mode=MotorMode::position; binding.target_position_deg=-360.5; binding.stop_mode=StopMode::hold;
   check(bool(hardware.configure(program)), "configure position");
   driver.events.clear(); Values outputs{};
-  check(bool(hardware.write(outputs)), "position initial OFF");
+  check(bool(hardware.write(outputs, ints)), "position initial OFF");
   outputs[2]=true;
-  check(bool(hardware.write(outputs)) && bool(hardware.write(outputs)), "position held ON");
+  check(bool(hardware.write(outputs, ints)) && bool(hardware.write(outputs, ints)), "position held ON");
   check(driver.count("move")==1 && driver.events.back().value==-360.5 && driver.events.back().stop==StopMode::hold, "one move per rising ON");
-  outputs[2]=false; check(bool(hardware.write(outputs)), "position cancellation");
+  outputs[2]=false; check(bool(hardware.write(outputs, ints)), "position cancellation");
   check(driver.events.back().op=="stop" && driver.events.back().stop==StopMode::hold, "normal OFF uses configured stop");
-  outputs[2]=true; check(bool(hardware.write(outputs)) && driver.count("move")==2, "position retrigger");
+  outputs[2]=true; check(bool(hardware.write(outputs, ints)) && driver.count("move")==2, "position retrigger");
   hardware.shutdown(); check(driver.events.back().stop==StopMode::coast, "fault stop uses coast independent of normal hold");
-  check(!hardware.write(outputs), "fault rejects later normal writes");
+  check(!hardware.write(outputs, ints), "fault rejects later normal writes");
 
   binding.device=Device::servo; binding.port=8; binding.on_position_pct=25.5; binding.off_position_pct=75.5;
   driver.events.clear(); check(bool(hardware.configure(program)) && driver.count("servo")==0, "servo never receives startup position");
-  outputs[2]=false; check(bool(hardware.write(outputs)) && driver.events.back().value==75.5, "servo normal OFF");
-  outputs[2]=true; check(bool(hardware.write(outputs)) && driver.events.back().value==25.5, "servo normal ON");
+  outputs[2]=false; check(bool(hardware.write(outputs, ints)) && driver.events.back().value==75.5, "servo normal OFF");
+  outputs[2]=true; check(bool(hardware.write(outputs, ints)) && driver.events.back().value==25.5, "servo normal ON");
   hardware.shutdown(); check(driver.events.back().op=="disable", "servo fault disables instead of moving to OFF");
   binding.device=Device::three_wire_motor; binding.direction=Direction::reverse; binding.velocity_pct=42.5;
-  check(bool(hardware.configure(program)) && bool(hardware.write(outputs)), "three-wire motor");
+  check(bool(hardware.configure(program)) && bool(hardware.write(outputs, ints)), "three-wire motor");
   check(driver.events.back().op=="run" && driver.events.back().value==-42.5, "MC29 direction and velocity");
   binding.device=Device::digital_output;
-  check(bool(hardware.configure(program)) && bool(hardware.write(outputs)) && driver.events.back().value==1, "digital output ON");
+  check(bool(hardware.configure(program)) && bool(hardware.write(outputs, ints)) && driver.events.back().value==1, "digital output ON");
   hardware.shutdown(); check(driver.events.back().op=="digital" && driver.events.back().value==0, "digital fault low");
   binding.device=Device::led;
   check(bool(hardware.configure(program)) && driver.events.back().op=="led" && driver.events.back().value==0, "LED starts off");
   driver.events.clear(); // Configuring shuts down the previous digital output.
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="led" && driver.events.back().value==1, "LED ON lights");
-  outputs[2]=false; check(bool(hardware.write(outputs)) && driver.events.back().value==0, "LED OFF");
-  outputs[2]=true; check(bool(hardware.write(outputs)), "LED relight before fault");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="led" && driver.events.back().value==1, "LED ON lights");
+  outputs[2]=false; check(bool(hardware.write(outputs, ints)) && driver.events.back().value==0, "LED OFF");
+  outputs[2]=true; check(bool(hardware.write(outputs, ints)), "LED relight before fault");
   hardware.shutdown(); check(driver.events.back().op=="led" && driver.events.back().value==0, "LED fault off");
   check(driver.count("digital")==0, "LED never uses digital output polarity");
 
@@ -139,11 +140,11 @@ int main(int argc, char** argv) {
   binding = {}; binding.device=Device::motor; binding.port=1; binding.velocity_pct=30; binding.direction_tag=0;
   check(bool(hardware.configure(program)), "configure direction from tag");
   outputs = {}; outputs[2]=true;
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="run" && driver.events.back().value==30, "direction tag OFF runs forward");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="run" && driver.events.back().value==30, "direction tag OFF runs forward");
   outputs[0]=true;
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="run" && driver.events.back().value==-30, "direction tag ON runs reverse");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="run" && driver.events.back().value==-30, "direction tag ON runs reverse");
   outputs[2]=false;
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="stop", "run tag OFF stops whatever the direction");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="stop", "run tag OFF stops whatever the direction");
   binding.direction_tag=2;
   check(!hardware.configure(program), "a motor cannot take its direction from its own tag");
   binding.direction_tag=max_tags;
@@ -153,11 +154,11 @@ int main(int argc, char** argv) {
   binding.stop_mode=StopMode::hold; binding.stop_tag=0;
   check(bool(hardware.configure(program)), "configure stop mode from tag");
   outputs = {};
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="stop" && driver.events.back().stop==StopMode::coast, "stop tag OFF coasts");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="stop" && driver.events.back().stop==StopMode::coast, "stop tag OFF coasts");
   outputs[0]=true;
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="stop" && driver.events.back().stop==StopMode::brake, "stop tag ON brakes");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="stop" && driver.events.back().stop==StopMode::brake, "stop tag ON brakes");
   outputs[2]=true;
-  check(bool(hardware.write(outputs)) && driver.events.back().op=="run", "the run tag still runs it");
+  check(bool(hardware.write(outputs, ints)) && driver.events.back().op=="run", "the run tag still runs it");
   driver.events.clear(); hardware.shutdown();
   check(driver.events.back().op=="stop" && driver.events.back().stop==StopMode::coast, "fault coasts despite the stop tag");
   {
@@ -196,6 +197,47 @@ int main(int argc, char** argv) {
     typed.program.types.back() = TagType::integer;
     motor.stop_tag = 0;
     check(bool(hardware.configure(typed)), "a Boolean stop tag beside an integer tag configures");
+
+    // Number settings from an integer tag, read from the committed integers on each write.
+    motor.stop_tag = no_tag; motor.velocity_tag = integer; motor.direction = Direction::forward;
+    check(bool(hardware.configure(typed)), "speed from an integer tag configures");
+    Values on{}; on[2] = true; Integers n{};
+    n[integer] = 40; check(bool(hardware.write(on, n)) && driver.events.back().op=="run" && driver.events.back().value==40, "speed follows the tag");
+    n[integer] = 250; check(bool(hardware.write(on, n)) && driver.events.back().value==100, "speed clamps at 100");
+    n[integer] = -30; check(bool(hardware.write(on, n)) && driver.events.back().value==-30, "negative speed runs the other way");
+    n[integer] = -500; check(bool(hardware.write(on, n)) && driver.events.back().value==-100, "speed clamps at -100");
+    motor.direction = Direction::reverse; check(bool(hardware.configure(typed)), "reverse motor with speed tag");
+    n[integer] = -20; check(bool(hardware.write(on, n)) && driver.events.back().value==20, "negative speed reverses a reverse motor");
+    motor.velocity_tag = 0;
+    check(!hardware.configure(typed), "speed from a Boolean tag rejected");
+    motor.velocity_tag = max_tags;
+    check(!hardware.configure(typed), "speed tag out of range");
+    motor.velocity_tag = no_tag;
+    // Position from a tag: a new move when the target or speed changes while ON, none while it stays the same.
+    motor.mode = MotorMode::position; motor.direction = Direction::forward; motor.stop_mode = StopMode::hold;
+    motor.target_tag = integer; motor.velocity_pct = 50;
+    check(bool(hardware.configure(typed)), "target from an integer tag configures");
+    driver.events.clear();
+    n[integer] = 90; check(bool(hardware.write(on, n)) && driver.count("move")==1 && driver.events.back().value==90, "move to the tag's target");
+    check(bool(hardware.write(on, n)) && driver.count("move")==1, "unchanged target does not reissue the move");
+    n[integer] = -720; check(bool(hardware.write(on, n)) && driver.count("move")==2 && driver.events.back().value==-720, "changed target starts a new move");
+    motor.velocity_tag = integer; motor.target_position_deg = 45; motor.target_tag = no_tag;
+    check(bool(hardware.configure(typed)), "position speed from a tag configures");
+    driver.events.clear();
+    n[integer] = -60; check(bool(hardware.write(on, n)) && driver.count("move")==1 && driver.events.back().value==45, "position move with a speed tag");
+    n[integer] = 60; check(bool(hardware.write(on, n)) && driver.count("move")==1, "same speed size does not reissue the move");
+    n[integer] = 70; check(bool(hardware.write(on, n)) && driver.count("move")==2, "changed speed reissues the move");
+    Values off{}; check(bool(hardware.write(off, n)) && driver.events.back().op=="stop", "OFF stops a tag-driven move");
+    motor.target_tag = 0; check(!hardware.configure(typed), "target from a Boolean tag rejected");
+    motor = {}; motor.device = Device::servo; motor.port = 8; motor.on_position_tag = integer; motor.off_position_pct = 10;
+    check(bool(hardware.configure(typed)), "servo position from an integer tag configures");
+    n[integer] = 64; check(bool(hardware.write(on, n)) && driver.events.back().op=="servo" && driver.events.back().value==64, "servo ON position follows the tag");
+    n[integer] = 120; check(bool(hardware.write(on, n)) && driver.events.back().value==100, "servo position clamps at 100");
+    n[integer] = -5; check(bool(hardware.write(on, n)) && driver.events.back().value==0, "servo position clamps at 0");
+    check(bool(hardware.write(off, n)) && driver.events.back().value==10, "servo OFF uses its fixed position");
+    motor.on_position_tag = no_tag; motor.off_position_tag = 1;
+    check(!hardware.configure(typed), "servo position from a Boolean tag rejected");
+    motor = program.hardware[2];
     auto untyped = program;
     untyped.program.types.clear(); untyped.program.initial.clear();
     check(bool(hardware.configure(untyped)), "no types means Boolean selector tags");
@@ -223,7 +265,7 @@ int main(int argc, char** argv) {
     Values pair{};
     const auto command = [&](bool forward, bool reverse) {
       pair[0]=forward; pair[1]=reverse; driver.events.clear();
-      check(bool(hardware.write(pair)), "pair write");
+      check(bool(hardware.write(pair, ints)), "pair write");
       check(driver.events.size()==1 && driver.events[0].tag==0, "one command, to the shared motor");
       return driver.events[0];
     };
@@ -261,7 +303,7 @@ int main(int argc, char** argv) {
   program.hardware.push_back({Device::servo,7});
   check(bool(hardware.configure(program)), "multiple outputs configure");
   driver.events.clear(); driver.fail_write=2;
-  check(!hardware.write(outputs) && driver.events.back().op=="disable" && driver.events.back().tag==3, "shutdown continues past failed first output");
+  check(!hardware.write(outputs, ints) && driver.events.back().op=="disable" && driver.events.back().tag==3, "shutdown continues past failed first output");
   driver.fail_write=max_tags;
   hardware.release(); driver.events.clear(); hardware.shutdown();
   check(driver.events.empty(), "release leaves no stale device commands");

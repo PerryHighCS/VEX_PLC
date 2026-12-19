@@ -15,12 +15,13 @@ constexpr std::uint32_t max_scan_interval_ms = 1000;
 // editor can refuse a program that an older binary would reject on the Brain.
 constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE SET RESET RISE FALL EQ NE GT GE LT LE MOVE TON TOF TP CTU CTD RES ADD SUB MUL DIV MOD ABS;";
 // Other features, read the same way: a direction from a tag, forward/reverse pairs, a Smart Motor
-// stop mode from a tag, integer tags, and timer and counter tags (which a program may declare without using).
-constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER;";
+// stop mode from a tag, integer tags, timer and counter tags (which a program may declare without using), and a
+// speed, target, or servo position from an integer tag.
+constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG;";
 // The Brain application's version. Uploads stamp it into the slot's .ini file, so the editor can offer to
 // upgrade programs packaged with an older application. Raise it, and the editor's runtimeVersion in
 // web/src/packaging/v5.ts, whenever a change to runtime/ or vex/ changes the application.
-constexpr char runtime_marker[] = "VEXPLC_RUNTIME 5;";
+constexpr char runtime_marker[] = "VEXPLC_RUNTIME 6;";
 
 enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor };
 enum class Direction { forward, reverse };
@@ -31,6 +32,8 @@ struct HardwareBinding {
   // One-based: A–H become 1–8; Smart Ports remain 1–21.
   std::uint8_t port = 0;
   double velocity_pct = 0;
+  // Number settings from an integer tag, read from the committed values each scan; no_tag means the number applies.
+  std::uint16_t velocity_tag = no_tag;
   Direction direction = Direction::forward;
   // Reverse while this tag is ON, forward while it is OFF; no_tag means the fixed direction applies.
   std::uint16_t direction_tag = no_tag;
@@ -41,8 +44,11 @@ struct HardwareBinding {
   std::uint16_t stop_tag = no_tag;
   MotorMode mode = MotorMode::run;
   double target_position_deg = 0;
+  std::uint16_t target_tag = no_tag;
   double on_position_pct = 0;
+  std::uint16_t on_position_tag = no_tag;
   double off_position_pct = 0;
+  std::uint16_t off_position_tag = no_tag;
 };
 // Two motor tags may share a port only as a forward/reverse pair: the same device in run mode,
 // fixed opposite directions, and for Smart Motors the same stop setting (mode or tag).

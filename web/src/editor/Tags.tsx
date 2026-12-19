@@ -19,6 +19,8 @@ export const kindNames: Record<TagKind, string> = {
 /** What each tag that is not a bit is, for motor settings, which need a bit. */
 export const notBits = (tags: readonly Tag[]) =>
   new Map(tags.flatMap(tag => tagClass(tag) === 'bit' ? [] : [[tag.name, classNames[tagClass(tag)]] as const]));
+/** Integer tags, which can set a speed, target, or servo position. */
+export const integerTags = (tags: readonly Tag[]) => new Set(tags.flatMap(tag => tag.type === 'int' ? [tag.name] : []));
 
 /** A whole number an integer tag can hold, typed with an optional minus sign; null for anything else. */
 export function readWhole(text: string): number | null {
@@ -68,10 +70,10 @@ export function hardwareErrors(project: Project) {
   const uses = tagUses(project);
   const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
   const names = project.tags.map(tag => tag.name);
-  const others = notBits(project.tags);
-  const onLadder = validateAssignments(used, project.hardware, names, others);
+  const others = notBits(project.tags), integers = integerTags(project.tags);
+  const onLadder = validateAssignments(used, project.hardware, names, others, integers);
   return (tag: HardwareTag) =>
-    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, others)).errors[tag.name];
+    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, others, integers)).errors[tag.name];
 }
 
 /** The sidebar's groups, in order. Empty groups are left out. */
@@ -140,6 +142,7 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
       </select>
       {physical ? <Assignment tag={physical} draft={draft} errors={problemsFor(physical)}
         tagNames={project.tags.filter(item => !item.type).map(item => item.name)}
+        integerNames={project.tags.filter(item => item.type === 'int').map(item => item.name)}
         onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} /> :
         tag.type === 'int' && <CommitField label="Start value" accessibleName={`Start value of ${tag.name}`} value={String(tag.initial ?? 0)}
           onCommit={text => {

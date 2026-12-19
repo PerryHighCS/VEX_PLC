@@ -335,6 +335,28 @@ function buildRungs(project: Project, rungs: [ContactSpec[], CoilSpec[], string]
   return project;
 }
 
+/**
+ * A motor whose speed comes from an integer tag, which two buttons step up and down by 25. Past 100 the Brain runs at
+ * 100; below 0 the motor runs the other way.
+ */
+export function speedExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Speed steps' };
+  for (const [name, kind, comment] of [
+    ['Run', 'input', 'Hold to run the motor'],
+    ['Faster', 'input', 'Adds 25 to Speed'],
+    ['Slower', 'input', 'Takes 25 from Speed'],
+    ['Motor', 'output', 'Runs while Run is held. Its setup takes the speed from Speed.'],
+    ['Speed', 'integer', 'The motor speed in percent. Starts at 50.'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setInitial(project, 'Speed', 50);
+  project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor', velocitySource: 'tag', velocityTag: 'Speed' });
+  return buildRungs(project, [
+    [[['no', 'Run']], [['Motor', 'coil']], 'Run turns Motor on.'],
+    [[['rising', 'Faster']], [['Speed', 'add', 'Speed', 25]], 'Each press of Faster adds 25 to Speed. Past 100, the motor still runs at 100%.'],
+    [[['rising', 'Slower']], [['Speed', 'sub', 'Speed', 25]], 'Each press of Slower takes 25 from Speed. Below 0, the motor runs the other way.'],
+  ]);
+}
+
 /** Counts parts with ADD, and splits them into full boxes of 6 and the parts left over with DIV and MOD. */
 export function boxesExample(): Project {
   let project: Project = { ...blankProject(), name: 'Boxes of six' };
@@ -410,6 +432,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Motors', examples: [
     { name: 'Motor direction', summary: 'A second button reverses the motor, set up as its direction tag.', description: 'A second button reverses the motor.', output: 'motor', build: directionExample },
     { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', description: 'A second button brakes the motor.', output: 'motor', build: brakeExample },
+    { name: 'Speed steps', summary: 'Two buttons step the motor speed up and down, set up as its speed tag.', description: 'Two buttons step the motor speed.', output: 'motor', build: speedExample },
     { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', description: 'Two tags run one motor both ways.', output: 'motor', outputs: 1, build: motorPairExample },
   ] },
   { title: 'Timers and counters', examples: [

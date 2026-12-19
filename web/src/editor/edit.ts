@@ -248,7 +248,7 @@ export function tagUses(project: Project): Map<string, number> {
     return leaf;
   });
   for (const name of [...uses.keys()]) {
-    for (const source of settingSources([name], project.hardware)) if (project.tags.some(tag => tag.name === source)) add(source);
+    for (const { tag: source } of settingSources([name], project.hardware)) if (project.tags.some(tag => tag.name === source)) add(source);
   }
   return uses;
 }

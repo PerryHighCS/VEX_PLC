@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
 import type { Project } from '../src/project/types';
-import { branch, latchProject, leaf, project } from '../test-support/project';
+import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 import { latchOutputs, latchScans, runNative } from '../test-support/native';
 
 /** Compile, map every physical tag, and run the resulting JSON in the production C++ runtime. */
@@ -161,18 +161,58 @@ function runWith(source: Project, ports: Record<string, string>, scans: Record<s
   if (!compiled.ok) throw new Error(compiled.diagnostics.map(d => d.message).join(' '));
   const assignments = Object.fromEntries(Object.entries(source.hardware).map(([name, draft]) =>
     [name, { ...draft, device: draft.device || 'button', port: ports[name] } as AssignmentDraft]));
-  const bindings = validateAssignments(compiled.hardwareTags, assignments, source.tags.map(tag => tag.name));
+  const bindings = validateAssignments(compiled.hardwareTags, assignments, source.tags.map(tag => tag.name), new Map(),
+    new Set(source.tags.flatMap(tag => tag.type === 'int' ? [tag.name] : [])));
   if (!bindings.ok) throw new Error(JSON.stringify(bindings.errors));
   const bound = bindHardware(compiled.program, bindings.hardware);
   if (!bound.ok) throw new Error(bound.message);
   return { hardware: bound.program.hardware, scans: runNative(`${JSON.stringify(bound.program, null, 2)}\n`, scans) };
 }
 
+it('steps the speed tag of Speed steps up and down, past the limits the Brain clamps to', () => {
+  const press = (button: string, times: number) => Array.from({ length: times }, () => [{ Run: true, [button]: true }, { Run: true }]).flat();
+  const scans = [{}, ...press('Faster', 3), ...press('Slower', 7)];
+  const result = runWith(speedExample(), { Run: 'A', Faster: 'B', Slower: 'C', Motor: '1' }, scans);
+  expect(result.hardware.Motor).toEqual({ device: 'motor', port: 1, velocityPct: { tag: 'Speed' }, stopMode: 'coast', mode: 'run', direction: 'forward' });
+  const speeds = result.scans.map(scan => scan.Speed);
+  expect(speeds[0]).toBe(50);
+  // 50 + 3 × 25 = 125, which the Brain runs at 100%; then 7 × 25 lower, to -50, which runs the other way at 50%.
+  expect([speeds[6], speeds.at(-1)]).toEqual([125, -50]);
+  expect(result.scans.slice(1).every(scan => scan.Motor)).toBe(true);
+});
+
 it('loads a motor that takes its direction from a tag', () => {
   const scans: Record<string, boolean>[] = [{ Run: true }, { Run: true, Reverse: true }, { Reverse: true }];
   const result = runWith(directionExample(), { Run: 'A', Reverse: 'B', Motor: '1' }, scans);
   expect(result.hardware.Motor).toEqual({ device: 'motor', port: 1, velocityPct: 50, stopMode: 'coast', mode: 'run', direction: { tag: 'Backward' } });
   expect(result.scans.map(scan => [scan.Motor, scan.Backward])).toEqual([[true, false], [true, true], [false, true]]);
+});
+
+it('loads a speed, target, and servo position from integer tags', () => {
+  // The latch, with its motor's speed from an integer tag that starts at -40 and a MOVE that sets it to 75 while I0 is ON.
+  const source = project([...latchProject().rungs.map(rung => rung.elements), [leaf('no', 5, 'I0'), valued('move', 6, 'Speed', 75)]],
+    ['I0', 'I1', 'Q0', 'Speed'], { Speed: -40 });
+  const bind = (output: Partial<AssignmentDraft>) => {
+    const compiled = compileProject({ ...source, hardware: { ...source.hardware, I0: { ...source.hardware.I0, port: 'A' },
+      I1: { ...source.hardware.I1, port: 'B' }, Q0: { ...source.hardware.Q0, ...output } } });
+    if (!compiled.ok) throw new Error(compiled.diagnostics.map(d => d.message).join(' '));
+    const bindings = validateAssignments(compiled.hardwareTags, { ...source.hardware, I0: { ...source.hardware.I0, port: 'A' },
+      I1: { ...source.hardware.I1, port: 'B' }, Q0: { ...source.hardware.Q0, ...output } }, source.tags.map(tag => tag.name), new Map(), new Set(['Speed']));
+    if (!bindings.ok) throw new Error(JSON.stringify(bindings.errors));
+    const bound = bindHardware(compiled.program, bindings.hardware);
+    if (!bound.ok) throw new Error(bound.message);
+    return bound.program;
+  };
+  const motor = bind({ device: 'motor', port: '3', velocitySource: 'tag', velocityTag: 'Speed' });
+  expect(motor.hardware.Q0).toEqual({ device: 'motor', port: 3, velocityPct: { tag: 'Speed' }, mode: 'run', direction: 'forward', stopMode: 'coast' });
+  expect(runNative(`${JSON.stringify(motor, null, 2)}\n`, latchScans).map(scan => [scan.Q0, scan.Speed]))
+    .toEqual(latchScans.map((_, i) => [latchOutputs[i], latchScans.slice(0, i + 1).some(scan => scan.I0) ? 75 : -40]));
+  const target = bind({ device: 'motor', port: '3', mode: 'position', targetSource: 'tag', targetTag: 'Speed', stopMode: 'hold' });
+  expect(target.hardware.Q0).toEqual({ device: 'motor', port: 3, velocityPct: 50, mode: 'position', targetPositionDeg: { tag: 'Speed' }, stopMode: 'hold' });
+  expect(runNative(`${JSON.stringify(target, null, 2)}\n`, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+  const servo = bind({ device: 'servo', port: 'C', onPositionSource: 'tag', onPositionTag: 'Speed', offPositionPct: '10' });
+  expect(servo.hardware.Q0).toEqual({ device: 'servo', port: 'C', onPositionPct: { tag: 'Speed' }, offPositionPct: 10 });
+  expect(runNative(`${JSON.stringify(servo, null, 2)}\n`, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
 });
 
 it('loads a forward and reverse motor pair on one port', () => {

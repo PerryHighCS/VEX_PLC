@@ -7,6 +7,8 @@ namespace {
 bool percent(double n) { return std::isfinite(n) && n >= 0 && n <= 100; }
 bool valid_stop(StopMode s) { return s == StopMode::coast || s == StopMode::brake || s == StopMode::hold; }
 bool valid_direction(Direction d) { return d == Direction::forward || d == Direction::reverse; }
+double clamp(double n, double low, double high) { return n < low ? low : n > high ? high : n; }
+Direction flip(Direction d) { return d == Direction::forward ? Direction::reverse : Direction::forward; }
 }
 VEXHardware::~VEXHardware() { release(); }
 IoStatus VEXHardware::configure(const LoadedProgram& program) {
@@ -19,6 +21,10 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
   threewire.fill(no_tag); smart.fill(no_tag);
   // A tag that sets a motor's direction or stop mode is ON or OFF. No types means every tag is Boolean.
   const auto boolean = [&](std::uint16_t tag) { return program.program.types.empty() || program.program.types[tag] == TagType::boolean; };
+  // A number setting from a tag needs an integer tag.
+  const auto number = [&](std::uint16_t tag) {
+    return tag == no_tag || (tag < size && !program.program.types.empty() && program.program.types[tag] == TagType::integer);
+  };
   // Revalidate all typed bindings before constructing any SDK devices.
   for (std::size_t i = 0; i < size; ++i) {
     const auto& b = program.hardware[i];
@@ -46,6 +52,8 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     default: return {IoError::invalid_configuration, i};
     }
     if (b.port == 0 || b.port > (b.device == Device::motor ? 21 : 8)) return {IoError::invalid_configuration, i};
+    if (!number(b.velocity_tag) || !number(b.target_tag) || !number(b.on_position_tag) || !number(b.off_position_tag))
+      return {IoError::invalid_configuration, i};
     if (b.direction_tag != no_tag && (b.direction_tag >= size || b.direction_tag == i || !boolean(b.direction_tag)))
       return {IoError::invalid_configuration, i};
     if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i || !boolean(b.stop_tag)))
@@ -83,7 +91,7 @@ IoStatus VEXHardware::sample(Values& values) {
   }
   return {};
 }
-IoStatus VEXHardware::write(const Values& values) {
+IoStatus VEXHardware::write(const Values& values, const Integers& integers) {
   if (!enabled_) return {IoError::unavailable};
   // Check availability before sending any normal output commands.
   for (std::size_t i = 0; i < count_; ++i)
@@ -99,23 +107,39 @@ IoStatus VEXHardware::write(const Values& values) {
       if (b.partner < i) break; // The pair's lower tag commands the shared device.
       bool on = values[i];
       auto direction = b.direction_tag == no_tag ? b.direction : values[b.direction_tag] ? Direction::reverse : Direction::forward;
-      auto velocity = b.velocity_pct;
+      // A speed from a tag is clamped to -100...100.
+      const auto speed = [&](const HardwareBinding& m) { return m.velocity_tag == no_tag ? m.velocity_pct : clamp(integers[m.velocity_tag], -100, 100); };
+      auto velocity = speed(b);
       if (b.partner != no_tag) {
         // Exactly one tag of a pair ON runs the motor its way; both ON, like neither, stops it.
         const auto& other = bindings_[b.partner];
         if (values[b.partner]) {
           if (on) on = false;
-          else { on = true; direction = other.direction; velocity = other.velocity_pct; }
+          else { on = true; direction = other.direction; velocity = speed(other); }
         }
       }
+      // Running, a negative speed turns the motor the other way; a move uses the speed's size.
+      if (velocity < 0) { velocity = -velocity; direction = flip(direction); }
       const auto stop = b.device != Device::motor ? StopMode::coast :
         b.stop_tag == no_tag ? b.stop_mode : values[b.stop_tag] ? StopMode::brake : StopMode::coast;
       if (!on) ok = driver_.stop(i, stop);
       else if (b.device == Device::three_wire_motor || b.mode == MotorMode::run) ok = driver_.run(i, direction, velocity);
-      else if (!prior_[i]) ok = driver_.move(i, b.target_position_deg, b.velocity_pct, b.stop_mode);
+      else {
+        // A move starts when the tag turns ON, or when its target or speed changes while it stays ON.
+        const double target = b.target_tag == no_tag ? b.target_position_deg : integers[b.target_tag];
+        if (!prior_[i] || target != moved_to_[i] || velocity != moved_at_[i]) {
+          ok = driver_.move(i, target, velocity, b.stop_mode);
+          moved_to_[i] = target; moved_at_[i] = velocity;
+        }
+      }
       break;
     }
-    case Device::servo: ok = driver_.servo(i, values[i] ? b.on_position_pct : b.off_position_pct); break;
+    case Device::servo: {
+      // A position from a tag is clamped to 0-100.
+      const auto tag = values[i] ? b.on_position_tag : b.off_position_tag;
+      ok = driver_.servo(i, tag != no_tag ? clamp(integers[tag], 0, 100) : values[i] ? b.on_position_pct : b.off_position_pct);
+      break;
+    }
     default: break;
     }
     if (!ok) { shutdown(); return {IoError::write_failed, i}; }
