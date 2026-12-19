@@ -423,3 +423,6 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .set-aside ul { margin: 6px 0 0; padding: 0; list-style: none; }
 .set-aside li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .set-aside li > span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+
+/* A little room around a tag scrolled into view, so its border shows. */
+.tag-sidebar li { scroll-margin: 6px 0; }
