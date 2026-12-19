@@ -8,7 +8,7 @@ import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary, disconnectBrain } from '../transfer/v5';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
-import { coilTypes, contactTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
+import { bitContactTypes, blockCoilTypes, compareTypes, mathTypes, plainCoilTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
@@ -47,7 +47,10 @@ export default function EditorApp() {
   const unsaved = text !== savedText && !untouched.includes(text);
   // The type each toolbar split button adds; choosing another type from its list changes it.
   const [contactType, setContactType] = useState<ContactType>('no');
+  const [compareType, setCompareType] = useState<ContactType>('gt');
   const [coilType, setCoilType] = useState<CoilType>('coil');
+  const [mathType, setMathType] = useState<CoilType>('add');
+  const [blockType, setBlockType] = useState<CoilType>('ton');
   const [notice, setNotice] = useState<Notice | null>(draft.project ? { text: 'Restored the draft saved in this browser.' } : null);
   const dismiss = useCallback(() => setNotice(null), []);
   const [error, setError] = useState('');
@@ -328,12 +331,15 @@ export default function EditorApp() {
         <div className="toolbar" hidden={tab !== 'ladder'} role="group" aria-label="Add to ladder">
           <button type="button" className="secondary" title="Add a rung below the selected one, or at the end" onClick={addRung}>
             <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M4 2V30M60 2V30M4 16H14M50 16H60M32 9V23M25 16H39" /></svg>Add rung</button>
-          <AddSplit kind="contact" types={contactTypes} current={contactType}
-            onAdd={type => change((current, at) => insertContact(current, at, type))}
-            onChoose={type => { setContactType(type); change((current, at) => insertContact(current, at, type)); }} />
-          <AddSplit kind="coil" types={coilTypes} current={coilType}
-            onAdd={type => change((current, at) => insertCoil(current, at, '', type))}
-            onChoose={type => { setCoilType(type); change((current, at) => insertCoil(current, at, '', type)); }} />
+          {([['Contact', bitContactTypes, contactType, setContactType], ['Compare', compareTypes, compareType, setCompareType]] as const).map(
+            ([label, types, current, choose]) => <AddSplit key={label} kind="contact" label={label} types={types as readonly ContactType[]} current={current}
+              onAdd={type => change((project, at) => insertContact(project, at, type))}
+              onChoose={type => { choose(type); change((project, at) => insertContact(project, at, type)); }} />)}
+          {([['Coil', plainCoilTypes, coilType, setCoilType], ['Math', mathTypes, mathType, setMathType],
+            ['Timer and counter', blockCoilTypes, blockType, setBlockType]] as const).map(([label, types, current, choose]) =>
+            <AddSplit key={label} kind="coil" label={label} types={types as readonly CoilType[]} current={current}
+              onAdd={type => change((project, at) => insertCoil(project, at, '', type))}
+              onChoose={type => { choose(type); change((project, at) => insertCoil(project, at, '', type)); }} />)}
           <button type="button" className="secondary" disabled={!canBranch(project, sel)} title="Select an element, then add a path in parallel with it"
             onClick={() => change(branchSelected)}>
             <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M0 8H64M14 8V26H50V8" /></svg>Branch</button>

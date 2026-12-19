@@ -13,7 +13,9 @@ export const projectLimits = {
 
 /** Compare contacts: on when the element's integer tag is equal, not equal, greater, and so on, than its value. */
 export const compareTypes = ['eq', 'ne', 'gt', 'ge', 'lt', 'le'] as const;
-export const contactTypes = ['no', 'nc', 'rising', 'falling', ...compareTypes] as const;
+/** Contacts that read a bit or a done bit; the toolbar lists compares apart from them. */
+export const bitContactTypes = ['no', 'nc', 'rising', 'falling'] as const;
+export const contactTypes = [...bitContactTypes, ...compareTypes] as const;
 /** Timer coils run their timer tag, with the rung as its input and their value as the preset in milliseconds. */
 export const timerTypes = ['ton', 'tof', 'tp'] as const;
 /** Counter coils run their counter tag, counting when the rung turns on, with their value as the preset. */
@@ -29,6 +31,9 @@ export const mathTypes = ['add', 'sub', 'mul', 'div', 'mod', 'abs'] as const;
  */
 export const coilTypes = ['coil', 'set', 'reset', 'move', ...mathTypes, ...timerTypes, ...counterTypes, 'res'] as const;
 export type MathType = typeof mathTypes[number];
+/** The coils that the toolbar groups together: bit coils and Move, math, and timers and counters with Reset. */
+export const plainCoilTypes = ['coil', 'set', 'reset', 'move'] as const;
+export const blockCoilTypes = [...timerTypes, ...counterTypes, 'res'] as const;
 export type TimerType = typeof timerTypes[number];
 export type CounterType = typeof counterTypes[number];
 export type CompareType = typeof compareTypes[number];

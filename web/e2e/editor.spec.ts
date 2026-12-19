@@ -190,7 +190,7 @@ test('adds edge contacts and set and reset coils from the split buttons', async 
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(contacts).toBeHidden();
   // Rendered boxes, with the real padding and border: pin the button near the window's edge.
-  const pinned = await page.addStyleTag({ content: '.toolbar .split { position: fixed; top: 30px; left: 10px; z-index: 9; }' });
+  const pinned = await page.addStyleTag({ content: '.toolbar .split[aria-label="Contact"] { position: fixed; top: 30px; left: 10px; z-index: 9; }' });
   const button = (await arrow.boundingBox())!;
   for (const [height, opens] of [[Math.ceil(button.y + button.height) + 90, true], [Math.ceil(button.y + button.height) + 20, false]] as const) {
     await resize(height);
@@ -268,8 +268,8 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
   await tab(page, 'Ladder').click();
 
   // Rung 1: Count > 5 lights Lamp. The compare and its tag come from the toolbar and the Inspector.
-  await page.getByRole('button', { name: 'Choose contact type' }).click();
-  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Greater than' }).click();
+  await page.getByRole('button', { name: 'Choose compare type' }).click();
+  await page.getByRole('list', { name: 'Compare types' }).getByRole('button', { name: 'Greater than' }).click();
   const compare = rungs(page).getByRole('button', { name: /^Greater than compare contact, \? > 0/ });
   await expect(compare).toBeVisible();
   const tagField = page.getByRole('combobox', { name: 'Tag', exact: true });
@@ -291,9 +291,9 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
 
   // Rung 2: Lamp moves the tag Limit, a new integer, into Count.
   await page.getByRole('button', { name: 'Add rung' }).click();
-  // The toolbar's contact button shows the last type chosen, Greater than.
-  await page.getByRole('button', { name: 'Choose contact type' }).click();
-  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Normally open' }).click();
+  // Compares have their own button, so the contact button still adds a normally open contact.
+  await expect(toolbar(page).getByRole('button', { name: 'Greater than' })).toBeVisible();
+  await add(page, 'Normally open');
   await tagField.fill('Lamp');
   await tagField.press('Enter');
   await page.getByRole('button', { name: 'Choose coil type' }).click();
@@ -349,8 +349,10 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
 
   // Rung 1: Go runs Delay, an on-delay timer with a 1500 ms preset. A bit is refused for the timer.
   await add(page, 'Normally open'); await useTag(page, 'Go', 'input');
-  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'On-delay timer' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
+  await expect(page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button')).toHaveText(
+    [/On-delay timer$/, /Off-delay timer$/, /Pulse timer$/, /Count up$/, /Count down$/, /Reset timer or counter$/]);
+  await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'On-delay timer' }).click();
   await expect(toolbar(page).getByRole('button', { name: 'On-delay timer' })).toHaveAttribute('title', 'Add an on-delay timer coil');
   await tagField(page).fill('Go');
   await expect(page.getByRole('alert').filter({ hasText: 'Go is a bit. This needs a timer tag.' })).toBeVisible();
@@ -363,8 +365,8 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   // Rung 2: each time Delay finishes, Hits, a new counter, counts up toward 2.
   await page.getByRole('button', { name: 'Add rung' }).click();
   await add(page, 'Normally open'); await useTag(page, 'Delay');
-  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Count up' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
+  await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'Count up' }).click();
   await useTag(page, 'Hits', 'counter');
   const count = page.getByRole('textbox', { name: 'Preset, number' });
   await count.fill('2');
@@ -374,8 +376,8 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   // Rung 3: Clear resets Hits. A timer coil cannot use the counter, and a second runner is named.
   await page.getByRole('button', { name: 'Add rung' }).click();
   await add(page, 'Normally open'); await useTag(page, 'Clear', 'input');
-  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Reset timer or counter' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
+  await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'Reset timer or counter' }).click();
   await useTag(page, 'Hits');
   await page.getByLabel('Coil type', { exact: true }).selectOption('ctu');
   await expect(rungs(page).getByRole('button', { name: /^Count up coil, Hits, preset 0\. Problem: Another counter coil already counts Hits/ })).toBeVisible();
@@ -418,8 +420,14 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await page.getByLabel('Program name').fill('Adding');
   // Go adds 5 to Total, a new integer, on every scan it is held.
   await add(page, 'Normally open'); await useTag(page, 'Go', 'input');
+  // Math coils have their own button; the Coil list keeps coils and Move.
   await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Coil types' }).getByRole('button')).toHaveText([/Coil$/, /Set$/, /Reset$/, /Move$/]);
+  await page.keyboard.press('Escape');
+  await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
+  await expect(page.getByRole('list', { name: 'Math types' }).getByRole('button')).toHaveText(
+    [/Add$/, /Subtract$/, /Multiply$/, /Divide$/, /Modulo$/, /Absolute value$/]);
+  await page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(toolbar(page).getByRole('button', { name: 'Add', exact: true })).toHaveAttribute('title', 'Add an add coil');
   await useTag(page, 'Total', 'integer');
   await page.getByLabel('Add: a number or a tag').selectOption('A tag');
@@ -456,8 +464,8 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
 
   // Light shows Total > 10.
   await page.getByRole('button', { name: 'Add rung' }).click();
-  await toolbar(page).getByRole('button', { name: 'Choose contact type' }).click();
-  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Greater than' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose compare type' }).click();
+  await page.getByRole('list', { name: 'Compare types' }).getByRole('button', { name: 'Greater than' }).click();
   await useTag(page, 'Total');
   await page.getByRole('textbox', { name: 'Compared with, number' }).fill('10');
   await page.getByRole('textbox', { name: 'Compared with, number' }).press('Enter');

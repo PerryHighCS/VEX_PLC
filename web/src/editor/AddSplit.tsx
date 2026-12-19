@@ -7,8 +7,10 @@ import { placeList } from './placement';
  * A split button: the main part adds the type it shows, and the arrow lists
  * the other types. Choosing one adds it and makes it the main part's type.
  */
-export default function AddSplit<T extends LeafType>({ kind, types, current, onAdd, onChoose }: {
+export default function AddSplit<T extends LeafType>({ kind, label, types, current, onAdd, onChoose }: {
   kind: 'contact' | 'coil';
+  /** The group's name, as in "Choose math type"; "Contact" or "Coil" by default. */
+  label?: string;
   types: readonly T[];
   current: T;
   onAdd: (type: T) => void;
@@ -55,15 +57,16 @@ export default function AddSplit<T extends LeafType>({ kind, types, current, onA
       window.removeEventListener('resize', close);
     };
   }, []);
-  return <div className="split" role="group" aria-label={kind === 'contact' ? 'Contact' : 'Coil'}>
+  const name = label ?? (kind === 'contact' ? 'Contact' : 'Coil');
+  return <div className="split" role="group" aria-label={name}>
     <button ref={main} type="button" className="secondary split-main" title={`Add ${/^[aeiou]/i.test(shortNames[current]) ? 'an' : 'a'} ${shortNames[current].toLowerCase()} ${kind}`}
       onClick={() => onAdd(current)}><LeafSymbol type={current} />{shortNames[current]}</button>
-    <button ref={arrow} type="button" className="secondary split-arrow" aria-label={`Choose ${kind} type`} title={`Choose ${kind} type`}
+    <button ref={arrow} type="button" className="secondary split-arrow" aria-label={`Choose ${name.toLowerCase()} type`} title={`Choose ${name.toLowerCase()} type`}
       popoverTarget={id}>
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9L12 15L18 9" /></svg>
     </button>
     <div ref={list} id={id} popover="auto" className="split-list">
-      <ul aria-label={`${kind === 'contact' ? 'Contact' : 'Coil'} types`}>
+      <ul aria-label={`${name} types`}>
         {types.map(type => <li key={type}>
           <button type="button" aria-current={type === current || undefined} onClick={() => {
             list.current!.hidePopover();
