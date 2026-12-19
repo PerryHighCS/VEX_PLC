@@ -417,3 +417,5 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 /* A motor or servo number: the # or tag switch beside the number or integer tag. */
 .assignment .value-kind label { margin: 0; }
 .assignment .value-row > input, .assignment .value-row > select { box-sizing: border-box; width: 100%; }
+/* A little room around a tag scrolled into view, so its border shows. */
+.tag-sidebar li { scroll-margin: 6px 0; }

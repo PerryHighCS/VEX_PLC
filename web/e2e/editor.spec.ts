@@ -1403,6 +1403,35 @@ test('sets up a tag in place in the tag list, one at a time', async ({ page }) =
   await expect(motor).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('scrolls an opened tag entirely into view in the tag list', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto('./');
+  await menu(page, 'Load example', 'Math test');
+  await page.getByRole('button', { name: 'Dismiss message' }).click();
+  const sidebar = page.locator('.tag-sidebar');
+  // Every part of the open tag lies inside the sidebar's visible box.
+  const shown = async (name: string) => {
+    await expect(tagRow(page, name)).toHaveAttribute('aria-expanded', 'true');
+    const box = (await sidebar.boundingBox())!;
+    const item = (await sidebar.locator('li.is-open').boundingBox())!;
+    return item.y >= box.y - 1 && item.y + item.height <= box.y + box.height + 1;
+  };
+  const last = (await tagList(page).locator('.tag-head').last().getAttribute('aria-label'))!.split(':')[0];
+  await tagRow(page, last).scrollIntoViewIfNeeded();
+  await tagRow(page, last).click();
+  await expect.poll(() => shown(last)).toBe(true);
+  // Press, an input still to set up, is taller than the list's room here: its top shows, from its name.
+  await tagRow(page, 'Press').click();
+  await expect(tagRow(page, 'Press')).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(async () => {
+    const box = (await sidebar.boundingBox())!;
+    const item = (await sidebar.locator('li.is-open').boundingBox())!;
+    return item.height > box.height && Math.abs(item.y - 6 - box.y) <= 2;
+  }).toBe(true);
+  await expect(tagRow(page, 'Press')).toBeInViewport({ ratio: 1 });
+});
+
 test('moves either end of a branch from the side panel', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');

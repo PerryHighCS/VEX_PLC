@@ -99,6 +99,24 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
   onChange: (change: (project: Project) => Project, merge?: string) => void;
 }) {
   const id = useId();
+  const sidebar = useRef<HTMLElement>(null);
+  // Bring an opened tag entirely on screen: the least scrolling that shows all of it, or its top when it is taller
+  // than the room. After layout, since the tag that closed above it may have moved it.
+  useEffect(() => {
+    if (!open || expanded === null) return;
+    const frame = requestAnimationFrame(() => {
+      const item = sidebar.current?.querySelector<HTMLElement>('li.is-open');
+      if (!item) return;
+      // The sidebar scrolls by itself beside the ladder; on a narrow or short screen the page scrolls instead,
+      // below its sticky header.
+      const own = sidebar.current!.scrollHeight > sidebar.current!.clientHeight;
+      const room = own ? sidebar.current!.clientHeight :
+        window.innerHeight - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop || '0');
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      item.scrollIntoView({ block: item.offsetHeight > room ? 'start' : 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, expanded]);
   const uses = tagUses(project);
   const [deleting, setDeleting] = useState<string | null>(null);
   const deletingUses = uses.get(deleting ?? '') ?? 0;
@@ -198,7 +216,7 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
     </>;
   }
 
-  return <section className={`tag-sidebar${open ? '' : ' is-closed'}`} aria-labelledby={`${id}-toggle`}>
+  return <section ref={sidebar} className={`tag-sidebar${open ? '' : ' is-closed'}`} aria-labelledby={`${id}-toggle`}>
     <button id={`${id}-toggle`} type="button" className="tag-toggle" aria-expanded={open} aria-controls={`${id}-list`}
       aria-label={toSetUp ? `Tags, ${toSetUp}` : 'Tags'} title={open ? 'Hide tags' : 'Show tags'} onClick={onToggle}>
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={tagIcon} /><circle cx="7.5" cy="7.5" r="1.5" /></svg>
