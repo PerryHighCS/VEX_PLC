@@ -215,9 +215,10 @@ Add and bench-test one group at a time:
 - [x] Smart Motor position (degrees) and speed (rpm) (2026-12-19). Decided 2026-12-19: each is an analog input, chosen as **Smart motor position** or **Smart motor speed**. It reads from a Smart Motor tag, or from the Smart Port of a motor the program only reads, such as one turned by hand. A reading shares its port with the motor's tags and other readings, and an unplugged motor is a fault. Like the 3-wire sensors, `=` and `≠` on a reading are compile errors. The Brain application is version 9 and lists `MOTOR_FEEDBACK`. Example: **Motor feedback test** (Hardware checks).
 - [x] Check motor position and speed on hardware, as listed in the [hardware checklist](hardware-acceptance.md). **Motor feedback test** passes on a Brain; at 50% the speed reads 100 ± about 5 rpm (reported by the user, 2026-12-19).
 - [x] A coil that zeroes a Smart Motor's position while the program runs (2026-12-19). Decided 2026-12-19: an output tag set up as **Zero motor position** names a Smart Motor tag or a Smart Port, as a reading does, and its coil zeroes the position each time it turns ON. A position move that is ON starts again from the new zero. The Brain application is version 10 and lists `MOTOR_ZERO`. Examples: **Quarter turns** (Motors), and a Reset button in **Motor feedback test**.
-- [ ] Check zeroing on hardware, as listed in the [hardware checklist](hardware-acceptance.md).
-- [ ] Distance Sensor, in millimeters.
-- [ ] Optical Sensor (brightness and hue) and Rotation Sensor (angle).
+- [x] Check zeroing on hardware, as listed in the [hardware checklist](hardware-acceptance.md). Zeroing works on a Brain (reported by the user, 2026-12-19).
+- [x] Distance Sensor, in millimeters, and Optical Sensor (brightness and hue) and Rotation Sensor (angle and position) (2026-12-19). Decided 2026-12-19: each reading is an analog input, chosen as **Distance sensor (mm)**, **Optical brightness**, **Optical hue**, **Rotation angle**, or **Rotation position**, on a Smart Port. Two readings of one sensor share its port, but a Smart Port holds only one device, so a sensor never shares a motor's port. The Optical Sensor's light is a setting of each reading: Off, On, or from a bit, lit while it is ON; readings of one sensor must agree. Nothing in view reads 9999 mm, so it compares as far away. An unplugged sensor is a fault. The Brain application is version 11 and lists `SMART_SENSOR`. Examples: **Stop short of a wall** (Sensors) and **Smart sensor test** (Hardware checks).
+- [x] Check the Distance and Optical Sensors on hardware, as listed in the [hardware checklist](hardware-acceptance.md). Both work in **Smart sensor test** on a Brain: Distance wavers about ±3 mm, Green lights for green with the light on or off, and unplugging a sensor while running stops the program with a fault (reported by the user, 2026-12-19). Still to record: the Distance range and 9999 with nothing in view, hue for red and blue, and **Stop short of a wall**.
+- [ ] Check the Rotation Sensor on hardware, as listed in the [hardware checklist](hardware-acceptance.md). No Rotation Sensor was available on 2026-12-19.
 - [x] Add an example: an analog reading above a threshold turns on an output, such as a heater or fan (from the retired MakersDeck samples). **Fan above a setting** turns a fan on above 60% and off below 40%, so a wavering reading does not switch it on and off (2026-12-19).
 
 ### 5. Classroom readiness
@@ -232,7 +233,7 @@ These were not discussed individually and can be changed during review.
 
 - Two ordinary coils writing the same tag is an error. Set and reset coils may share a tag.
 - Forward and reverse both on stops the motor.
-- When the Distance Sensor sees no object, every compare on it is false.
+- When the Distance Sensor sees no object, it reads 9999 mm, so it compares as far away (decided 2026-12-19, in place of every compare being false, which would stop **Stop short of a wall** with nothing in view).
 - An unplugged Smart Port sensor stops the program, matching the current Smart Motor behavior.
 - Analog readings support `>`, `>=`, `<`, and `<=`, but not "equals", because readings fluctuate.
 - Timers, counters, latches, and integer tags reset when the program starts.
@@ -249,15 +250,15 @@ These were not discussed individually and can be changed during review.
 
 ## Risks
 
-- **Load speed:** reading a slot pulls the whole binary, over 1 MiB, in requests of at most 128 bytes. Measure this in phase 1 over direct USB and through a Controller. If it is slow, read only the used part of the slot.
-- **Unchecked transfers:** direct USB upload, reading programs back, and the detailed latch sequence are still open on the hardware checklist. Phase 1 depends on them.
+- **Load speed:** reading a slot pulls the whole binary in requests of at most 128 bytes. Measured on hardware: through a Controller, an upload and a download take about 3 seconds (2026-12-17); over direct USB, a download is slower than an upload, which is sent compressed, but acceptable (2026-12-19). Revisit only if programs grow much larger.
+- **Unchecked transfers:** direct USB upload and download, and the detailed latch sequence (Start and Stop together, held over repeated scans), pass on hardware (2026-12-17 to 2026-12-19). Through a Controller, two uploads in a row, download, Disconnect, unplugging, a Brain turned off, and delete are still to check (#13).
 - **Brain rebuilds:** each runtime change requires rebuilding the web binary template with the official VEX SDK.
 - **Resource limits:** numeric state and the new instructions need memory and scan-time checks on the Brain.
 
 ## Future work
 
-- **Slot management:** extend the editor's Brain panel beyond uploading to and opening from a slot.
+- **Slot management:** the Brain panel lists, uploads to, opens, deletes, and upgrades slots (phase 2a). Renaming, moving or copying a program between slots, and backing a slot up to a file are not planned; decided 2026-12-19 that they are unlikely to be needed.
 
 1. **Live view:** highlight powered rungs and show timer, counter, and sensor values while the program runs on the Brain. This needs a serial protocol in the Brain application and testing over direct USB and a linked Controller. Stable element IDs and the interpreter's read-only state inspection are the groundwork.
 2. **Browser simulation:** compile the same C++ interpreter to WebAssembly so students can toggle inputs without a Brain.
-3. **Further instructions:** decimal numbers, and functions such as limit, scale, and absolute value.
+3. **Further instructions:** decimal numbers, and functions such as limit and scale. Absolute value exists as the ABS math coil.

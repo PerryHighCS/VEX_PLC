@@ -233,7 +233,7 @@ describe('analog sensors', () => {
     for (const device of ['potentiometer', 'lightSensor', 'lineTracker'] as const) {
       expect(validateAssignments(sensing, drafts({ device }))).toMatchObject({ ok: true, hardware: { Level: { device, port: 'C' } } });
     }
-    expect(validateAssignments(sensing, drafts({ device: 'digitalInput' })).errors.Level.device).toBe('An analog input needs an analog sensor.');
+    expect(validateAssignments(sensing, drafts({ device: 'digitalInput' })).errors.Level.device).toBe('An analog input needs a sensor.');
     expect(validateAssignments(sensing, drafts({ device: 'potentiometer', port: '3' })).errors.Level.port).toBe('Choose a valid port.');
     expect(validateAssignments(sensing, drafts({ device: 'potentiometer', port: 'A' })).errors.Level.port).toContain('Port is also assigned to I0');
     // A button cannot be a sensor, nor an output.
@@ -263,9 +263,54 @@ describe('analog sensors', () => {
     expect(zero({}).errors.Home.port).toBe('Choose a motor tag or a Smart Port.');
     expect(zero({ motorTag: 'I1' }).errors.Home.port).toBe('I1 is not a Smart Motor. Choose a Smart Motor tag or a Smart Port.');
     expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'motorZero', port: '2' } }).errors.I0.device).toBe('Inputs require a digital input.');
-    expect(validateAssignments(sensing, drafts({ device: 'motorZero', port: '2' })).errors.Level.device).toBe('An analog input needs an analog sensor.');
+    expect(validateAssignments(sensing, drafts({ device: 'motorZero', port: '2' })).errors.Level.device).toBe('An analog input needs a sensor.');
     // Only an analog input reads a motor.
     expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'motorPosition', port: '2' } }).errors.I0.device).toBe('Inputs require a digital input.');
     expect(validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, device: 'motorSpeed', port: '2' } }).errors.Q0.device).toBe('Choose a supported output device.');
+  });
+  it('reads Distance, Optical, and Rotation Sensors on a Smart Port of their own', () => {
+    const seeing: HardwareTag[] = [...sensing, { name: 'Hue', role: 'input', analog: true }];
+    const names = seeing.map(tag => tag.name);
+    const blank = createAssignments(seeing);
+    const see = (level: object, hue: object = {}, others: object = {}) => validateAssignments(seeing,
+      { ...assigned(), Level: { ...blank.Level, port: '5', ...level }, Hue: { ...blank.Hue, device: 'opticalHue', port: '5', ...hue }, ...others }, names,
+      new Map([['Level', 'an analog input']]));
+    for (const device of ['distance', 'rotationAngle', 'rotationPosition'] as const) {
+      expect(see({ device }, { port: '6' })).toMatchObject({ ok: true, hardware: { Level: { device, port: 5 } } });
+      const result = see({ device }, { port: '6' });
+      expect(result.ok && result.hardware.Level).not.toHaveProperty('light');
+    }
+    // Two readings of one Optical Sensor share its port and its light.
+    expect(see({ device: 'opticalBrightness' })).toMatchObject({ ok: true,
+      hardware: { Level: { device: 'opticalBrightness', port: 5, light: 'off' }, Hue: { device: 'opticalHue', port: 5, light: 'off' } } });
+    expect(see({ device: 'opticalBrightness', light: 'on' }, { light: 'on' })).toMatchObject({ ok: true, hardware: { Level: { light: 'on' }, Hue: { light: 'on' } } });
+    const lit = { light: 'tag', lightTag: 'I0' };
+    expect(see({ device: 'opticalBrightness', ...lit }, lit)).toMatchObject({ ok: true, hardware: { Level: { light: { tag: 'I0' } }, Hue: { light: { tag: 'I0' } } } });
+    expect(see({ device: 'opticalBrightness', light: 'on' }).errors.Level.light).toBe('Use the same light setting as Hue, which reads this Optical Sensor too.');
+    expect(see({ device: 'opticalBrightness', light: 'on' }).errors.Hue.light).toBe('Use the same light setting as Level, which reads this Optical Sensor too.');
+    expect(see({ device: 'opticalBrightness', ...lit }, { ...lit, lightTag: 'I1' }).errors.Hue.light).toContain('same light setting');
+    // A light comes from a bit that exists.
+    expect(see({ device: 'opticalBrightness', light: 'tag' }, { port: '6' }).errors.Level.light).toBe('Choose the tag that sets the light.');
+    expect(see({ device: 'opticalBrightness', light: 'tag', lightTag: 'Gone' }, { port: '6' }).errors.Level.light).toBe('Tag Gone does not exist.');
+    expect(see({ device: 'opticalBrightness', light: 'tag', lightTag: 'Level' }, { port: '6' }).errors.Level.light).toBe('Choose another tag. A sensor cannot set its own light.');
+    expect(see({ device: 'distance' }, { light: 'tag', lightTag: 'Level' }).errors.Hue.light).toBe('Level is an analog input. Choose a bit to set the light.');
+    // A Smart Port holds one device: one sensor, or one motor with its readings and zeros.
+    expect(see({ device: 'distance' }).errors.Level.port).toBe('Smart Port 5 also has Hue, an Optical Sensor. A Smart Port holds one device.');
+    expect(see({ device: 'distance' }).errors.Hue.port).toBe('Smart Port 5 also has Level, a Distance Sensor. A Smart Port holds one device.');
+    expect(see({ device: 'rotationAngle', port: '1' }, { port: '6' }).errors.Level.port).toBe('Smart Port 1 also has Q0, a Smart Motor. A Smart Port holds one device.');
+    expect(see({ device: 'motorSpeed', port: '6' }, { port: '6' }).errors.Hue.port).toBe('Smart Port 6 also has Level, a Smart Motor. A Smart Port holds one device.');
+    expect(see({ device: 'motorSpeed', port: '1' }, { port: '6' }).ok).toBe(true);
+    expect(see({ device: 'distance' }, { device: 'distance' }).ok).toBe(true);
+    expect(see({ device: 'distance', port: '' }, { port: '6' }).errors.Level.port).toBe('Choose a Smart Port.');
+    expect(see({ device: 'distance', port: '22' }, { port: '6' }).errors.Level.port).toBe('Choose a valid port.');
+    expect(see({ device: 'distance', port: 'A' }, { port: '6' }).errors.Level.port).toBe('Choose a valid port.');
+    // Only an analog input reads a sensor.
+    expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'distance', port: '2' } }).errors.I0.device).toBe('Inputs require a digital input.');
+    expect(validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, device: 'opticalHue', port: '2' } }).errors.Q0.device).toBe('Choose a supported output device.');
+    // A light tag sets the sensor, so it is in use as much as the reading is; only an Optical Sensor has one.
+    const drafted = { ...assigned(), Level: { ...blank.Level, device: 'opticalHue' as const, port: '5', ...lit } } as Parameters<typeof settingSources>[1];
+    expect(settingSources(['Level'], drafted)).toEqual([{ tag: 'I0', integer: false }]);
+    expect(settingSources(['Level'], { ...drafted, Level: { ...drafted.Level, device: 'distance' } })).toEqual([]);
+    expect(settingSources(['Level'], { ...drafted, Level: { ...drafted.Level, light: 'on' } })).toEqual([]);
   });
 });

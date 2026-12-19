@@ -17,8 +17,8 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
   if (!validate(program.program) || size != program.hardware.size() || size > max_tags)
     return {IoError::invalid_configuration};
   std::array<std::uint16_t, 8> threewire;
-  std::array<std::uint16_t, 21> smart;
-  threewire.fill(no_tag); smart.fill(no_tag);
+  std::array<std::uint16_t, 21> smart, device;
+  threewire.fill(no_tag); smart.fill(no_tag); device.fill(no_tag);
   // A tag that sets a motor's direction or stop mode is ON or OFF. No types means every tag is Boolean.
   const auto boolean = [&](std::uint16_t tag) { return program.program.types.empty() || program.program.types[tag] == TagType::boolean; };
   // A number setting from a tag needs an integer tag.
@@ -41,7 +41,9 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     switch (b.device) {
     case Device::digital_input: case Device::digital_output: case Device::led:
     case Device::potentiometer: case Device::light_sensor: case Device::line_tracker:
-    case Device::motor_position: case Device::motor_speed: case Device::motor_zero: break;
+    case Device::motor_position: case Device::motor_speed: case Device::motor_zero:
+    case Device::distance: case Device::optical_brightness: case Device::optical_hue:
+    case Device::rotation_angle: case Device::rotation_position: break;
     case Device::three_wire_motor:
       if (!percent(b.velocity_pct) || (b.direction_tag == no_tag && !valid_direction(b.direction))) return {IoError::invalid_configuration, i};
       break;
@@ -64,11 +66,24 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       return {IoError::invalid_configuration, i};
     if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i || !boolean(b.stop_tag)))
       return {IoError::invalid_configuration, i};
-    // A reading, from an analog sensor or a motor, and a motor zero take no settings.
+    // A reading and a motor zero take no settings, except an Optical Sensor's light; nothing else has a light.
     if ((reading(b.device) || b.device == Device::motor_zero) && (b.partner != no_tag || b.direction_tag != no_tag || b.stop_tag != no_tag || b.velocity_tag != no_tag ||
         b.target_tag != no_tag || b.on_position_tag != no_tag || b.off_position_tag != no_tag)) return {IoError::invalid_configuration, i};
-    // A motor's position, speed, or zero names its Smart Port beside whatever else uses it.
-    if (linked(b.device)) continue;
+    if (!optical(b.device) && (b.light || b.light_tag != no_tag)) return {IoError::invalid_configuration, i};
+    if (b.light_tag != no_tag && (b.light_tag >= size || b.light_tag == i || !boolean(b.light_tag)))
+      return {IoError::invalid_configuration, i};
+    if (plc::smart(b.device)) {
+      // A Smart Port holds one device, which any number of its readings, and a motor's zeros, may name. Readings of one
+      // Optical Sensor agree on its light.
+      auto& first = device[b.port - 1];
+      if (first == no_tag) first = static_cast<std::uint16_t>(i);
+      else {
+        const auto& other = program.hardware[first];
+        if (smart_family(other.device) != smart_family(b.device) ||
+            (optical(b.device) && (other.light != b.light || other.light_tag != b.light_tag))) return {IoError::invalid_configuration, i};
+      }
+      if (b.device != Device::motor) continue;
+    }
     // A port has one tag, or the two tags of a forward/reverse pair that name each other.
     if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
         !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};
@@ -105,7 +120,15 @@ IoStatus VEXHardware::sample(Values& values, Integers& readings) {
       if (!driver_.analog(i, percent)) return {IoError::read_failed, i};
       readings[i] = percent < 0 ? 0 : percent > 100 ? 100 : percent;
     }
-    if (feedback(bindings_[i].device) && !driver_.feedback(i, readings[i])) return {IoError::read_failed, i};
+    const auto d = bindings_[i].device;
+    if (feedback(d) || smart_sensor(d)) {
+      std::int32_t value = 0;
+      if (!driver_.feedback(i, value)) return {IoError::read_failed, i};
+      // Rounding can give 360 for 359.6°, and a reading may fall outside its range; hue and angle wrap, brightness stops.
+      if (d == Device::optical_hue || d == Device::rotation_angle) value = (value % 360 + 360) % 360;
+      if (d == Device::optical_brightness) value = value < 0 ? 0 : value > 100 ? 100 : value;
+      readings[i] = value;
+    }
   }
   return {};
 }
@@ -160,6 +183,13 @@ IoStatus VEXHardware::write(const Values& values, const Integers& integers) {
       }
       break;
     }
+    case Device::optical_brightness: case Device::optical_hue: {
+      // The port's light, sent when it changes. Readings of one sensor agree on it, so the first sends it.
+      const bool lit = b.light_tag == no_tag ? b.light : values[b.light_tag];
+      // A failed command leaves the light unknown, so the fault shutdown that follows still turns it off.
+      if (lit_[b.port] != lit) { ok = driver_.light(i, lit); lit_[b.port] = ok ? lit : -1; }
+      break;
+    }
     case Device::servo: {
       // A position from a tag is clamped to 0-100.
       const auto tag = values[i] ? b.on_position_tag : b.off_position_tag;
@@ -183,6 +213,10 @@ void VEXHardware::shutdown() {
     case Device::digital_output: driver_.digital(i, false); break;
     case Device::led: driver_.led(i, false); break;
     case Device::servo: driver_.disable_servo(i); break;
+    case Device::optical_brightness: case Device::optical_hue:
+      // Only a light known to be off is skipped; after a failure, the port's other readings, and later shutdowns, try again.
+      if (lit_[bindings_[i].port] != 0 && driver_.light(i, false)) lit_[bindings_[i].port] = 0;
+      break;
     default: break;
     }
   }
@@ -190,6 +224,6 @@ void VEXHardware::shutdown() {
 }
 void VEXHardware::release() {
   shutdown(); driver_.release();
-  count_ = 0; attached_.fill(false); prior_.fill(false);
+  count_ = 0; attached_.fill(false); prior_.fill(false); lit_.fill(-1);
 }
 } // namespace plc_vex
