@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -36,6 +37,7 @@ struct Driver : DeviceDriver {
   Integers feedbacks{};
   bool feedback(std::size_t tag, std::int32_t& value) override { ++reads; value = feedbacks[tag]; return tag != fail_read; }
   bool zero(std::size_t tag) override { events.push_back({"zero",tag,0}); return tag != fail_write; }
+  bool light(std::size_t tag, bool lit) override { events.push_back({"light",tag,double(lit)}); return tag != fail_write; }
   bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
   bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
   bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
@@ -402,6 +404,76 @@ int main(int argc, char** argv) {
     check(!hardware.configure(homing), "a motor zero past Smart Port 21 is rejected");
     homing.hardware[1].port = 5; homing.hardware[1].partner = 0;
     check(!hardware.configure(homing), "a motor zero with a partner is rejected");
+
+    // Smart Port sensors: Lamp (a bit, tag 0) lights the Optical Sensor on port 4, read as Bright (1) and Hue (2); Far
+    // (3) is a Distance Sensor on port 7, and Angle (4) a Rotation Sensor on port 8.
+    LoadedProgram seeing;
+    seeing.program.tags = {Role::output, Role::input, Role::input, Role::input, Role::input};
+    seeing.program.types = {TagType::boolean, TagType::integer, TagType::integer, TagType::integer, TagType::integer};
+    seeing.program.initial = {0, 0, 0, 0, 0};
+    seeing.program.networks = {{{{Opcode::constant,0,1},{Opcode::write,0,1}},1}};
+    seeing.hardware.resize(5);
+    seeing.hardware[0].device = Device::led; seeing.hardware[0].port = 1;
+    for (std::size_t i : {1, 2}) {
+      seeing.hardware[i].device = i == 1 ? Device::optical_brightness : Device::optical_hue;
+      seeing.hardware[i].port = 4; seeing.hardware[i].light_tag = 0;
+    }
+    seeing.hardware[3].device = Device::distance; seeing.hardware[3].port = 7;
+    seeing.hardware[4].device = Device::rotation_angle; seeing.hardware[4].port = 8;
+    check(bool(validate(seeing.program)), "sensor program validates");
+    driver.events.clear();
+    check(bool(hardware.configure(seeing)), "Smart Port sensors configure, two readings sharing the Optical Sensor");
+    check(driver.count("light") == 1 && driver.events.back().op == "light" && driver.events.back().value == 0,
+      "startup turns the light off once for the sensor");
+    Values seen{}; Integers sensed{};
+    driver.feedbacks[1] = 140; driver.feedbacks[2] = 360; driver.feedbacks[3] = 9999; driver.feedbacks[4] = -1;
+    check(bool(hardware.sample(seen, sensed)) && sensed[1] == 100 && sensed[2] == 0 && sensed[3] == 9999 && sensed[4] == 359,
+      "brightness stops at 100, hue and angle wrap, and distance is as read");
+    driver.feedbacks[1] = -2; driver.feedbacks[2] = 725; driver.feedbacks[4] = 90;
+    check(bool(hardware.sample(seen, sensed)) && sensed[1] == 0 && sensed[2] == 5 && sensed[4] == 90, "brightness stops at 0");
+    const auto lighting = [&](bool lamp) {
+      seen = {}; seen[0] = lamp; driver.events.clear();
+      check(bool(hardware.write(seen, sensed)), "light write");
+      std::string ops;
+      for (const auto& event : driver.events) if (event.op == "light") ops += event.op + std::to_string(event.tag) + "=" + std::to_string(int(event.value)) + " ";
+      return ops;
+    };
+    check(lighting(false).empty(), "a light already off is not sent again");
+    check(lighting(true) == "light1=1 ", "the light tag turning ON lights the sensor once");
+    check(lighting(true).empty(), "a light staying on is not sent again");
+    check(lighting(false) == "light1=0 ", "the light tag turning OFF darkens it");
+    lighting(true); driver.events.clear(); hardware.shutdown();
+    check(driver.count("light") == 1 && driver.events[1].op == "light" && driver.events[1].value == 0, "a fault turns the light off");
+    seeing.hardware[1].light_tag = seeing.hardware[2].light_tag = no_tag; seeing.hardware[1].light = seeing.hardware[2].light = true;
+    check(bool(hardware.configure(seeing)) && lighting(false) == "light1=1 " && lighting(true).empty(), "a fixed light stays on");
+    driver.fail_read = 3;
+    check(hardware.sample(seen, sensed).error == IoError::read_failed, "a failed sensor reading is reported");
+    driver.fail_read = max_tags;
+    check(bool(hardware.configure(seeing)), "reconfigure");
+    driver.missing = 4;
+    check(hardware.sample(seen, sensed).error == IoError::unavailable, "an unplugged sensor is a fault");
+    driver.missing = max_tags;
+    driver.fail_write = 1;
+    check(bool(hardware.configure(seeing)) && hardware.write(seen, sensed).error == IoError::write_failed, "a failed light stops the controller");
+    driver.fail_write = max_tags;
+    const auto rejects = [&](const char* label, const std::function<void(LoadedProgram&)>& change) {
+      auto changed = seeing; change(changed);
+      check(!hardware.configure(changed), label);
+    };
+    rejects("readings of one Optical Sensor with different lights", [](LoadedProgram& p) { p.hardware[2].light = false; });
+    rejects("readings of one Optical Sensor with different light tags", [](LoadedProgram& p) { p.hardware[1].light_tag = 0; });
+    rejects("a light from an integer tag", [](LoadedProgram& p) { p.hardware[1].light_tag = p.hardware[2].light_tag = 3; });
+    rejects("a light tag out of range", [](LoadedProgram& p) { p.hardware[1].light_tag = p.hardware[2].light_tag = max_tags; });
+    rejects("a light on a distance", [](LoadedProgram& p) { p.hardware[3].light = true; });
+    rejects("a light tag on a rotation", [](LoadedProgram& p) { p.hardware[4].light_tag = 0; });
+    rejects("a speed tag on a distance", [](LoadedProgram& p) { p.hardware[3].velocity_tag = 1; });
+    rejects("two kinds of sensor on one port", [](LoadedProgram& p) { p.hardware[4].port = 7; });
+    rejects("a sensor on a Smart Motor's port", [](LoadedProgram& p) {
+      p.hardware[0] = {}; p.hardware[0].device = Device::motor; p.hardware[0].port = 7; p.hardware[0].velocity_pct = 50; });
+    rejects("a motor reading on a sensor's port", [](LoadedProgram& p) { p.hardware[3].device = Device::motor_speed; p.hardware[3].port = 4; });
+    rejects("a sensor past Smart Port 21", [](LoadedProgram& p) { p.hardware[3].port = 22; });
+    rejects("a Boolean input on a distance", [](LoadedProgram& p) { p.program.types[3] = TagType::boolean; });
+    rejects("an output on a rotation", [](LoadedProgram& p) { p.program.tags[4] = Role::output; });
     paired.hardware[1].partner=0; paired.hardware[1].stop_mode=StopMode::hold;
     check(!hardware.configure(paired), "pair with different stop modes rejected");
   }

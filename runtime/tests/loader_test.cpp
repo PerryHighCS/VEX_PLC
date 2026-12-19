@@ -301,7 +301,7 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT MOTOR_FEEDBACK MOTOR_ZERO;",
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT MOTOR_FEEDBACK MOTOR_ZERO SMART_SENSOR;",
       "feature marker lists direction tags, motor pairs, stop tags, integer tags, timers and counters, and number settings from tags");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
@@ -488,6 +488,57 @@ int main() {
   reject_zeroing("motor zero with a setting", [](Json& d) { d["hardware"]["Home"]["stopMode"] = "hold"; });
   reject_zeroing("Boolean input on a motor zero", [](Json& d) { d["hardware"]["I1"] = {{"device", "motorZero"}, {"port", 2}}; });
   reject_zeroing("integer input on a motor zero", [](Json& d) { d["hardware"]["Turned"]["device"] = "motorZero"; });
+
+  // Smart Port sensors: a Distance Sensor on port 9, an Optical Sensor's brightness and hue on port 10, lit from I0,
+  // and a Rotation Sensor's angle and position on port 11.
+  const auto seeing = [&] {
+    auto d = zeroing();
+    for (const char* name : {"Far", "Bright", "Hue", "Angle", "Turns"}) d["tags"].push_back({{"name", name}, {"type", "int"}, {"role", "input"}});
+    d["hardware"]["Far"] = {{"device", "distance"}, {"port", 9}};
+    d["hardware"]["Bright"] = {{"device", "opticalBrightness"}, {"port", 10}, {"light", {{"tag", "I0"}}}};
+    d["hardware"]["Hue"] = {{"device", "opticalHue"}, {"port", 10}, {"light", {{"tag", "I0"}}}};
+    d["hardware"]["Angle"] = {{"device", "rotationAngle"}, {"port", 11}};
+    d["hardware"]["Turns"] = {{"device", "rotationPosition"}, {"port", 11}};
+    return d;
+  };
+  loaded = accept(seeing(), "Smart Port sensors");
+  check(loaded.hardware[9].device == Device::distance && loaded.hardware[9].port == 9 &&
+    loaded.hardware[10].device == Device::optical_brightness && loaded.hardware[10].light_tag == 0 &&
+    loaded.hardware[11].device == Device::optical_hue && loaded.hardware[11].port == 10 && loaded.hardware[11].light_tag == 0 &&
+    loaded.hardware[12].device == Device::rotation_angle && loaded.hardware[13].device == Device::rotation_position &&
+    loaded.hardware[13].port == 11, "sensor readings resolve, and two readings share each sensor's port");
+  json = seeing(); json["hardware"]["Bright"]["light"] = "on"; json["hardware"]["Hue"]["light"] = "on";
+  loaded = accept(json, "an Optical light that is always on");
+  check(loaded.hardware[10].light && loaded.hardware[11].light && loaded.hardware[10].light_tag == no_tag, "a fixed light resolves");
+  json = seeing(); json["hardware"]["Bright"]["light"] = "off"; json["hardware"].erase("Hue"); json["hardware"]["Hue"] = {{"device", "distance"}, {"port", 9}};
+  loaded = accept(json, "an Optical light that is off, and two readings of a Distance Sensor");
+  check(!loaded.hardware[10].light && loaded.hardware[10].light_tag == no_tag, "an unlit light resolves");
+  const auto reject_seeing = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = seeing(); change(d);
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), label + " is rejected");
+    ++cases;
+  };
+  reject_seeing("distance on a three-wire port", [](Json& d) { d["hardware"]["Far"]["port"] = "A"; });
+  reject_seeing("distance past Smart Port 21", [](Json& d) { d["hardware"]["Far"]["port"] = 22; });
+  reject_seeing("distance with a setting", [](Json& d) { d["hardware"]["Far"]["light"] = "on"; });
+  reject_seeing("rotation with a setting", [](Json& d) { d["hardware"]["Angle"]["velocityPct"] = 5; });
+  reject_seeing("optical without a light", [](Json& d) { d["hardware"]["Bright"].erase("light"); });
+  reject_seeing("unknown light setting", [](Json& d) { d["hardware"]["Bright"]["light"] = "dim"; });
+  reject_seeing("light as a Boolean", [](Json& d) { d["hardware"]["Bright"]["light"] = true; });
+  reject_seeing("light from an undeclared tag", [](Json& d) { d["hardware"]["Bright"]["light"] = {{"tag", "Nobody"}}; });
+  reject_seeing("light from an integer tag", [](Json& d) { d["hardware"]["Bright"]["light"] = {{"tag", "Count"}}; });
+  reject_seeing("light tag with another field", [](Json& d) { d["hardware"]["Bright"]["light"]["port"] = 1; });
+  reject_seeing("readings of one Optical Sensor with different lights", [](Json& d) { d["hardware"]["Hue"]["light"] = "on"; });
+  reject_seeing("readings of one Optical Sensor with different light tags", [](Json& d) { d["hardware"]["Hue"]["light"] = {{"tag", "I1"}}; });
+  reject_seeing("a sensor on a Smart Motor's port", [](Json& d) { d["hardware"]["Far"]["port"] = 1; });
+  reject_seeing("a Smart Motor on a sensor's port", [](Json& d) { d["hardware"]["Q0"]["port"] = 11; });
+  reject_seeing("a motor reading on a sensor's port", [](Json& d) { d["hardware"]["Knob"]["port"] = 9; });
+  reject_seeing("a motor zero on a sensor's port", [](Json& d) { d["hardware"]["Home"]["port"] = 10; });
+  reject_seeing("two kinds of sensor on one port", [](Json& d) { d["hardware"]["Angle"]["port"] = 10; });
+  reject_seeing("Boolean input on a distance", [](Json& d) { d["hardware"]["I1"] = {{"device", "distance"}, {"port", 12}}; });
+  reject_seeing("output on a rotation angle", [](Json& d) { d["hardware"]["Home"] = {{"device", "rotationAngle"}, {"port", 12}}; });
+  reject_seeing("MOVE into a distance", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Far"}); });
 
   // Number settings from an integer tag: speed, target, and servo positions.
   json = counting(); json["hardware"]["Q0"]["velocityPct"] = {{"tag", "Count"}};

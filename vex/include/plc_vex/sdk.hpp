@@ -16,6 +16,7 @@ public:
   bool analog(std::size_t, std::int32_t&) override;
   bool feedback(std::size_t, std::int32_t&) override;
   bool zero(std::size_t) override;
+  bool light(std::size_t, bool) override;
   bool digital(std::size_t, bool) override;
   bool led(std::size_t, bool) override;
   bool run(std::size_t, plc::Direction, double) override;
@@ -37,6 +38,10 @@ private:
     // A motor_position, motor_speed, or motor_zero tag's own handle on the motor, which never runs or stops it: run and
     // stop use motor alone.
     std::unique_ptr<vex::motor> sensed;
+    // Smart Port sensors, one handle per tag, so readings of one sensor share its port.
+    std::unique_ptr<vex::distance> distance;
+    std::unique_ptr<vex::optical> optical;
+    std::unique_ptr<vex::rotation> rotation;
     // Construct the servo only when the first valid scan commands a position:
     // its SDK constructor can center it. Placement storage avoids scan allocation.
     typename std::aligned_storage<sizeof(vex::servo), alignof(vex::servo)>::type servo_storage;

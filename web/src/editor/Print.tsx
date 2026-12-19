@@ -40,6 +40,7 @@ function settings(draft: AssignmentDraft): string {
     case 'motor': return `: ${draft.mode === 'run' ? `run ${direction(draft)}` : `go to ${number(draft, 'targetPositionDeg', '°')}`} at ${number(draft, 'velocityPct', '%')}, ${stopping(draft)} when OFF`;
     case 'threeWireMotor': return `: run ${direction(draft)} at ${number(draft, 'velocityPct', '%')}`;
     case 'servo': return `: ${number(draft, 'onPositionPct', '%')} when ON, ${number(draft, 'offPositionPct', '%')} when OFF`;
+    case 'opticalBrightness': case 'opticalHue': return draft.light === 'tag' ? `: light on while ${draft.lightTag} is ON` : `: light ${draft.light}`;
     default: return '';
   }
 }

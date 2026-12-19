@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample, quarterTurnsExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample, quarterTurnsExample, smartSensorExample, wallExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -241,6 +241,24 @@ it("reads a Smart Motor's position and speed, and a motor that nothing drives", 
   expect(result.scans.map(scan => [scan.Motor, scan.TurnedPast, scan.Fast, scan.DialPast])).toEqual([
     [true, false, false, false], [true, true, true, false], [false, true, false, true]]);
   expect(result.scans.map(scan => scan.Dial)).toEqual([0, -91, 91]);
+});
+
+it('reads Distance, Optical, and Rotation Sensors, two readings sharing each port', () => {
+  const scans: Record<string, boolean | number>[] = [{ Far: 9999, Bright: 50, Hue: 0, Angle: 0, Turns: 0 }, { Shine: true, Far: 199, Bright: 51, Hue: 120, Angle: 181, Turns: 361 },
+    { Far: 200, Bright: 10, Hue: 150, Angle: 359, Turns: -400 }];
+  const result = runWith(smartSensorExample(), { Shine: 'A', Far: '1', Bright: '2', Hue: '2', Angle: '3', Turns: '3', Near: 'B', Lit: 'C', Green: 'D', Past: 'E' }, scans);
+  expect(['Far', 'Bright', 'Hue', 'Angle', 'Turns'].map(name => result.hardware[name])).toEqual([{ device: 'distance', port: 1 },
+    { device: 'opticalBrightness', port: 2, light: { tag: 'Shine' } }, { device: 'opticalHue', port: 2, light: { tag: 'Shine' } },
+    { device: 'rotationAngle', port: 3 }, { device: 'rotationPosition', port: 3 }]);
+  expect(result.scans.map(scan => [scan.Near, scan.Lit, scan.Green, scan.Past, scan.Half])).toEqual([
+    [false, false, false, false, false], [true, true, true, true, true], [false, false, false, false, true]]);
+});
+
+it('stops the motor short of a wall, and runs it with nothing in view', () => {
+  const scans: Record<string, boolean | number>[] = [{ Far: 9999 }, { Start: true, Far: 9999 }, { Far: 500 }, { Far: 199 }, { Start: true, Far: 150 }, { Far: 9999 }, { Start: true, Far: 9999 }, { Stop: true, Far: 9999 }];
+  const result = runWith(wallExample(), { Start: 'A', Stop: 'B', Far: '2', Drive: '1' }, scans);
+  expect(result.hardware.Far).toEqual({ device: 'distance', port: 2 });
+  expect(result.scans.map(scan => scan.Drive)).toEqual([false, true, true, false, false, false, true, false]);
 });
 
 it('zeroes the motor on each press of Step, and keeps it moving to 90° until Stop', () => {

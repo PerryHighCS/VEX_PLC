@@ -551,7 +551,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Sensors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(20);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close', { exact: true }) })).toHaveCount(22);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -2818,7 +2818,8 @@ test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
   const setup = tagList(page).locator('.tag-body');
   const device = setup.getByLabel('Knob device', { exact: true });
   await expect(device).toHaveValue('potentiometer');
-  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker', 'Smart motor position', 'Smart motor speed']);
+  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker', 'Smart motor position', 'Smart motor speed',
+    'Distance sensor (mm)', 'Optical brightness', 'Optical hue', 'Rotation angle', 'Rotation position']);
   await expect(setup.getByText('Reads 0–100% each scan.')).toBeVisible();
   // An analog input has no start value.
   await expect(setup.getByLabel('Start value of Knob')).toHaveCount(0);
@@ -2882,6 +2883,56 @@ test("reads a Smart Motor's position and speed from its tag, and a motor that no
   // The printout names the motor tag the reading follows.
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('row', { name: /^Spin\b/ })).toContainText('Smart motor speed of Motor, port 3');
+  await page.emulateMedia({ media: 'screen' });
+});
+
+test('sets up Distance, Optical, and Rotation Sensors, and lights the Optical Sensor from a tag', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Smart sensor test');
+  await openTag(page, 'Hue');
+  const setup = tagList(page).locator('.tag-body');
+  const device = setup.getByLabel('Hue device', { exact: true });
+  await expect(device).toHaveValue('opticalHue');
+  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker', 'Smart motor position',
+    'Smart motor speed', 'Distance sensor (mm)', 'Optical brightness', 'Optical hue', 'Rotation angle', 'Rotation position']);
+  await expect(setup.getByLabel('Hue port', { exact: true })).toHaveValue('2');
+  await expect(setup.getByText('Reads the color each scan, 0–359° around the color wheel: red 0, green 120, blue 240.')).toBeVisible();
+  await expect(setup.getByLabel('Hue port', { exact: true }).locator('option')).toHaveCount(22);
+  await expect(setup.getByLabel('Hue light', { exact: true })).toHaveValue('tag');
+  await expect(setup.getByLabel('Hue light tag', { exact: true })).toHaveValue('Shine');
+  await expect(setup.getByText('Lit while this tag is ON.')).toBeVisible();
+  await setUp(page, 'Shine', 'A');
+  for (const [name, port] of [['Near', 'B'], ['Lit', 'C'], ['Green', 'D'], ['Past', 'E']]) await setUp(page, name, port);
+  // Another kind of sensor cannot share the Optical Sensor's port, but its second reading can.
+  await openTag(page, 'Hue');
+  const port = setup.getByLabel('Hue port', { exact: true });
+  await port.selectOption('3');
+  await expect(setup.getByText('Smart Port 3 also has Angle, a Rotation Sensor; Turns, a Rotation Sensor. A Smart Port holds one device.')).toBeVisible();
+  await expect(port).toHaveAttribute('aria-invalid', 'true');
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  await expect(page.getByRole('button', { name: 'Export VEX binary', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await port.selectOption('2');
+  // Both readings of one Optical Sensor need the same light.
+  const light = setup.getByLabel('Hue light', { exact: true });
+  await light.selectOption('on');
+  await expect(setup.getByText('Use the same light setting as Bright, which reads this Optical Sensor too.')).toBeVisible();
+  await expect(light).toHaveAttribute('aria-invalid', 'true');
+  await light.selectOption('tag');
+  await expect(setup.getByText('Use the same light setting')).toHaveCount(0);
+  await expect(tagRow(page, 'Hue')).toHaveAccessibleName(/^Hue: Optical hue, port 2, used 2 times on the ladder$/);
+  await expect(tagRow(page, 'Shine')).toHaveAccessibleName(/used 2 times on the ladder$/);
+  await page.screenshot({ path: test.info().outputPath('smart-sensors.png') });
+  const { program } = await downloadBinary(page);
+  const parsed = JSON.parse(program);
+  expect(['Far', 'Bright', 'Hue', 'Angle', 'Turns'].map(name => parsed.hardware[name])).toEqual([{ device: 'distance', port: 1 },
+    { device: 'opticalBrightness', port: 2, light: { tag: 'Shine' } }, { device: 'opticalHue', port: 2, light: { tag: 'Shine' } },
+    { device: 'rotationAngle', port: 3 }, { device: 'rotationPosition', port: 3 }]);
+  expect(runNative(program, [{ Far: 150, Bright: 80, Hue: 100, Angle: 200, Turns: 400 }]).map(scan => [scan.Near, scan.Lit, scan.Green, scan.Past, scan.Half]))
+    .toEqual([[true, true, true, true, true]]);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('row', { name: /^Hue\b/ })).toContainText('Optical hue, port 2: light on while Shine is ON');
+  await expect(page.getByRole('row', { name: /^Far\b/ })).toContainText('Distance sensor, port 1');
   await page.emulateMedia({ media: 'screen' });
 });
 

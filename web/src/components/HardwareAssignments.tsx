@@ -1,13 +1,13 @@
 import { useId } from 'react';
 import { digitalPorts, motorPorts, numberSettings, type AssignmentErrors, type AssignmentValidation, type NumberField } from '../hardware/assignments';
-import { isMotorLink, type AssignmentDraft, type Assignments, type HardwareTag } from '../hardware/types';
+import { isMotorLink, isOptical, isSmartSensor, type AssignmentDraft, type Assignments, type HardwareTag } from '../hardware/types';
 import ValueKind from './ValueKind';
 
 export function Assignment({ tag, draft, errors, tagNames = [], integerNames, motors, onChange }: {
   tag: HardwareTag;
   draft: AssignmentDraft;
   errors: AssignmentErrors;
-  /** Every tag in the project, to choose one that sets the direction. */
+  /** Every bit in the project, to choose one that sets a direction, stop mode, or light. */
   tagNames?: readonly string[];
   /** The project's integer tags, to set a speed, target, or position. Leave out to offer numbers only. */
   integerNames?: readonly string[];
@@ -17,6 +17,10 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
 }) {
   const id = useId();
   const smartMotor = draft.device === 'motor';
+  /** A Distance, Optical, or Rotation Sensor, on a Smart Port of its own. */
+  const sensor = isSmartSensor(draft.device);
+  /** The light's tag list, shown only for an Optical Sensor lit from a tag. While hidden, the light select carries its error. */
+  const lightTagShown = isOptical(draft.device) && draft.light === 'tag';
   /** A motor's position, speed, or zero, which names a Smart Motor tag or a Smart Port. */
   const linked = isMotorLink(draft.device);
   const reading = linked && draft.device !== 'motorZero';
@@ -65,6 +69,11 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
         <option value="lineTracker">Line tracker</option>
         <option value="motorPosition">Smart motor position</option>
         <option value="motorSpeed">Smart motor speed</option>
+        <option value="distance">Distance sensor (mm)</option>
+        <option value="opticalBrightness">Optical brightness</option>
+        <option value="opticalHue">Optical hue</option>
+        <option value="rotationAngle">Rotation angle</option>
+        <option value="rotationPosition">Rotation position</option>
       </> : tag.role === 'input' ? <option value="digitalInput">Digital input</option> : <>
         <option value="">Choose a device</option>
         <option value="motor">Smart motor</option>
@@ -98,16 +107,44 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
         draft.device === 'motorSpeed' ? 'Reads the motor\'s speed in rpm each scan, below 0 in reverse.' :
         'Each time this tag turns ON, the motor\'s position becomes 0. A position move that is ON starts again from there.'}</p>
     </> : <>
-      <label htmlFor={`${id}-port`}>{!draft.device ? 'Port' : smartMotor ? 'Smart Port' : 'Three-wire port'}</label>
+      <label htmlFor={`${id}-port`}>{!draft.device ? 'Port' : smartMotor || sensor ? 'Smart Port' : 'Three-wire port'}</label>
       <select id={`${id}-port`} aria-label={`${tag.name} port`} value={draft.port} disabled={!draft.device}
         aria-invalid={Boolean(errors.port)} aria-describedby={errors.port ? `${id}-port-error` : undefined}
         onChange={event => onChange({ ...draft, port: event.target.value })}>
         <option value="">Choose a port</option>
-        {(smartMotor ? motorPorts : digitalPorts).map(port => <option key={port} value={port}>{port}</option>)}
+        {(smartMotor || sensor ? motorPorts : digitalPorts).map(port => <option key={port} value={port}>{port}</option>)}
       </select>
     </>}
     {errors.port && <p id={`${id}-port-error`} className="field-error">{errors.port}</p>}
-    {tag.analog && !reading && <p className="note">Reads 0–100% each scan.</p>}
+    {tag.analog && !reading && !sensor && <p className="note">Reads 0–100% each scan.</p>}
+    {sensor && <p className="note">{{
+      distance: 'Reads the distance in millimeters each scan, about 20 to 2000. Nothing in view reads 9999.',
+      opticalBrightness: 'Reads the brightness each scan, 0–100%.',
+      opticalHue: 'Reads the color each scan, 0–359° around the color wheel: red 0, green 120, blue 240.',
+      rotationAngle: 'Reads the angle each scan, 0–359°. It wraps every turn.',
+      rotationPosition: 'Reads the position in degrees each scan, from 0 at start. Forward counts up.',
+    }[draft.device as string]}</p>}
+    {isOptical(draft.device) && <>
+      <label htmlFor={`${id}-light`}>Light</label>
+      <select id={`${id}-light`} aria-label={`${tag.name} light`} value={draft.light}
+        aria-invalid={Boolean(errors.light) && !lightTagShown}
+        aria-describedby={errors.light && !lightTagShown ? `${id}-light-error` : undefined}
+        onChange={event => onChange({ ...draft, light: event.target.value as AssignmentDraft['light'] })}>
+        <option value="off">Off</option><option value="on">On</option><option value="tag">From tag</option>
+      </select>
+      {lightTagShown && <>
+        <label htmlFor={`${id}-light-tag`}>Light tag</label>
+        <select id={`${id}-light-tag`} aria-label={`${tag.name} light tag`} value={draft.lightTag}
+          aria-invalid={Boolean(errors.light)} aria-describedby={`${id}-light-help${errors.light ? ` ${id}-light-error` : ''}`}
+          onChange={event => onChange({ ...draft, lightTag: event.target.value })}>
+          <option value="">Choose a tag</option>
+          {draft.lightTag && !tagNames.includes(draft.lightTag) && <option value={draft.lightTag}>{draft.lightTag}</option>}
+          {tagNames.map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <p id={`${id}-light-help`} className="note">Lit while this tag is ON.</p>
+      </>}
+      {errors.light && <p id={`${id}-light-error`} className="field-error">{errors.light}</p>}
+    </>}
     {smartMotor && <>
       <label htmlFor={`${id}-mode`}>Action</label>
       <select id={`${id}-mode`} aria-label={`${tag.name} action`} value={draft.mode}

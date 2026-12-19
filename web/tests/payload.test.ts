@@ -82,6 +82,12 @@ test('refuses motor settings the Brain application file cannot run', () => {
   const zero = { device: 'motorZero', port: 1 };
   expect(() => checkTemplateSupports(template, motors(forward, zero, reading))).not.toThrow();
   expect(() => checkTemplateSupports(older, motors(forward, zero))).toThrow(/cannot run MOTOR_ZERO\. /);
+  // Distance, Optical, and Rotation Sensors, whose readings share a sensor's port without making a pair.
+  const hue = { device: 'opticalHue', port: 5, light: { tag: 'Shine' } };
+  expect(() => checkTemplateSupports(template, motors(hue, { ...hue, device: 'opticalBrightness' }, { device: 'distance', port: 6 }))).not.toThrow();
+  for (const device of ['distance', 'opticalBrightness', 'opticalHue', 'rotationAngle', 'rotationPosition']) {
+    expect(() => checkTemplateSupports(older, motors({ device, port: 5, light: 'off' }))).toThrow(/cannot run SMART_SENSOR\. /);
+  }
   for (const binding of [{ ...forward, velocityPct: { tag: 'Speed' } }, { device: 'motor', port: 1, mode: 'position', targetPositionDeg: { tag: 'Angle' } },
     { device: 'servo', port: 'A', onPositionPct: 10, offPositionPct: { tag: 'Level' } }]) {
     expect(() => checkTemplateSupports(template, motors(binding))).not.toThrow();

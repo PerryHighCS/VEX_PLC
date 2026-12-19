@@ -9,7 +9,7 @@ const deviceIcons = {
   motor: 'M5 12A7 7 0 1 0 19 12A7 7 0 1 0 5 12M9 15V9L12 13L15 9V15',
 } as const;
 const deviceNames = {
-  button: ['a button', 'buttons'], sensor: ['an analog sensor', 'analog sensors'], led: ['an LED', 'LEDs'], motor: ['a motor', 'motors'],
+  button: ['a button', 'buttons'], sensor: ['a sensor', 'sensors'], led: ['an LED', 'LEDs'], motor: ['a motor', 'motors'],
 } as const;
 const shortNames = { button: ['Button', 'buttons'], sensor: ['Sensor', 'sensors'], led: ['LED', 'LEDs'], motor: ['Motor', 'motors'] } as const;
 function needsText(needs: ReturnType<typeof neededHardware>) {

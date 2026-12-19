@@ -216,8 +216,8 @@ Add and bench-test one group at a time:
 - [x] Check motor position and speed on hardware, as listed in the [hardware checklist](hardware-acceptance.md). **Motor feedback test** passes on a Brain; at 50% the speed reads 100 ± about 5 rpm (reported by the user, 2026-12-19).
 - [x] A coil that zeroes a Smart Motor's position while the program runs (2026-12-19). Decided 2026-12-19: an output tag set up as **Zero motor position** names a Smart Motor tag or a Smart Port, as a reading does, and its coil zeroes the position each time it turns ON. A position move that is ON starts again from the new zero. The Brain application is version 10 and lists `MOTOR_ZERO`. Examples: **Quarter turns** (Motors), and a Reset button in **Motor feedback test**.
 - [ ] Check zeroing on hardware, as listed in the [hardware checklist](hardware-acceptance.md).
-- [ ] Distance Sensor, in millimeters.
-- [ ] Optical Sensor (brightness and hue) and Rotation Sensor (angle).
+- [x] Distance Sensor, in millimeters, and Optical Sensor (brightness and hue) and Rotation Sensor (angle and position) (2026-12-19). Decided 2026-12-19: each reading is an analog input, chosen as **Distance sensor (mm)**, **Optical brightness**, **Optical hue**, **Rotation angle**, or **Rotation position**, on a Smart Port. Two readings of one sensor share its port, but a Smart Port holds only one device, so a sensor never shares a motor's port. The Optical Sensor's light is a setting of each reading: Off, On, or from a bit, lit while it is ON; readings of one sensor must agree. Nothing in view reads 9999 mm, so it compares as far away. An unplugged sensor is a fault. The Brain application is version 11 and lists `SMART_SENSOR`. Examples: **Stop short of a wall** (Sensors) and **Smart sensor test** (Hardware checks).
+- [ ] Check the Smart Port sensors on hardware, as listed in the [hardware checklist](hardware-acceptance.md).
 - [x] Add an example: an analog reading above a threshold turns on an output, such as a heater or fan (from the retired MakersDeck samples). **Fan above a setting** turns a fan on above 60% and off below 40%, so a wavering reading does not switch it on and off (2026-12-19).
 
 ### 5. Classroom readiness
@@ -232,7 +232,7 @@ These were not discussed individually and can be changed during review.
 
 - Two ordinary coils writing the same tag is an error. Set and reset coils may share a tag.
 - Forward and reverse both on stops the motor.
-- When the Distance Sensor sees no object, every compare on it is false.
+- When the Distance Sensor sees no object, it reads 9999 mm, so it compares as far away (decided 2026-12-19, in place of every compare being false, which would stop **Stop short of a wall** with nothing in view).
 - An unplugged Smart Port sensor stops the program, matching the current Smart Motor behavior.
 - Analog readings support `>`, `>=`, `<`, and `<=`, but not "equals", because readings fluctuate.
 - Timers, counters, latches, and integer tags reset when the program starts.

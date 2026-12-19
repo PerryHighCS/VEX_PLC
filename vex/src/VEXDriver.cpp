@@ -54,6 +54,20 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
     if (!e.sensed->installed()) return false;
     e.sensed->resetPosition();
     break;
+  case plc::Device::distance:
+    e.distance.reset(new vex::distance(b.port - 1));
+    if (!e.distance->installed()) return false;
+    break;
+  case plc::Device::optical_brightness: case plc::Device::optical_hue:
+    e.optical.reset(new vex::optical(b.port - 1));
+    if (!e.optical->installed()) return false;
+    break;
+  case plc::Device::rotation_angle: case plc::Device::rotation_position:
+    // The angle is absolute; the position counts from 0 at start, like a motor's.
+    e.rotation.reset(new vex::rotation(b.port - 1));
+    if (!e.rotation->installed()) return false;
+    e.rotation->resetPosition();
+    break;
   default: return false;
   }
   return true;
@@ -62,6 +76,9 @@ bool VEXDriver::connected(std::size_t tag) {
   const auto& e = entries_[tag];
   // Passive three-wire devices have no installed/disconnect detection.
   if (plc::linked(e.binding.device)) return e.sensed && e.sensed->installed();
+  if (e.binding.device == plc::Device::distance) return e.distance && e.distance->installed();
+  if (plc::optical(e.binding.device)) return e.optical && e.optical->installed();
+  if (plc::smart_sensor(e.binding.device)) return e.rotation && e.rotation->installed();
   return e.binding.device != plc::Device::motor || (e.motor && e.motor->installed());
 }
 bool VEXDriver::read(std::size_t tag, bool& value) {
@@ -77,9 +94,22 @@ bool VEXDriver::analog(std::size_t tag, std::int32_t& percent) {
   return false;
 }
 bool VEXDriver::feedback(std::size_t tag, std::int32_t& value) {
-  auto& e = entries_[tag]; if (!e.sensed) return false;
-  const double reading = e.binding.device == plc::Device::motor_position ? e.sensed->position(vex::rotationUnits::deg) :
-    e.sensed->velocity(vex::velocityUnits::rpm);
+  auto& e = entries_[tag];
+  double reading;
+  switch (e.binding.device) {
+  case plc::Device::motor_position: if (!e.sensed) return false; reading = e.sensed->position(vex::rotationUnits::deg); break;
+  case plc::Device::motor_speed: if (!e.sensed) return false; reading = e.sensed->velocity(vex::velocityUnits::rpm); break;
+  case plc::Device::distance:
+    // Nothing in view reads as far away.
+    if (!e.distance) return false;
+    reading = e.distance->isObjectDetected() ? e.distance->objectDistance(vex::distanceUnits::mm) : 9999;
+    break;
+  case plc::Device::optical_brightness: if (!e.optical) return false; reading = e.optical->brightness(); break;
+  case plc::Device::optical_hue: if (!e.optical) return false; reading = e.optical->hue(); break;
+  case plc::Device::rotation_angle: if (!e.rotation) return false; reading = e.rotation->angle(vex::rotationUnits::deg); break;
+  case plc::Device::rotation_position: if (!e.rotation) return false; reading = e.rotation->position(vex::rotationUnits::deg); break;
+  default: return false;
+  }
   if (!std::isfinite(reading)) return false;
   // Whole units, stopping at the 32-bit range rather than wrapping.
   const double limited = reading < -2147483648.0 ? -2147483648.0 : reading > 2147483647.0 ? 2147483647.0 : reading;
@@ -91,6 +121,12 @@ bool VEXDriver::zero(std::size_t tag) {
   if (!e.sensed || e.binding.device != plc::Device::motor_zero) return false;
   // The position belongs to the motor, so every handle on its port, and its own moves, count from here.
   e.sensed->resetPosition();
+  return true;
+}
+bool VEXDriver::light(std::size_t tag, bool lit) {
+  auto& e = entries_[tag]; if (!e.optical) return false;
+  if (lit) { e.optical->setLightPower(100, vex::percentUnits::pct); e.optical->setLight(vex::ledState::on); }
+  else e.optical->setLight(vex::ledState::off);
   return true;
 }
 bool VEXDriver::digital(std::size_t tag, bool value) {
@@ -152,7 +188,9 @@ void VEXDriver::release() {
     if (e.led) { e.led->off(); e.led->~led(); e.led = nullptr; }
     disable_servo(i);
     e.motor.reset(); e.legacy_motor.reset(); e.output.reset(); e.input.reset();
+    if (e.optical) e.optical->setLight(vex::ledState::off);
     e.pot.reset(); e.light.reset(); e.line.reset(); e.sensed.reset();
+    e.distance.reset(); e.optical.reset(); e.rotation.reset();
     e.binding = {};
   }
 }

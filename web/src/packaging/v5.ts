@@ -80,7 +80,7 @@ const opcodeMarker = 'VEXPLC_OPCODES ';
  * the version of the application they used into the slot's .ini file; a slot with an older stamp, or none,
  * can be upgraded. Programs from before version 2 have no stamp.
  */
-export const runtimeVersion = 10;
+export const runtimeVersion = 11;
 /** The application version marked in a Brain binary, or null without a mark. */
 export function runtimeOf(binary: ArrayBuffer | Uint8Array): number | null {
   const bytes = binary instanceof Uint8Array ? binary : new Uint8Array(binary);
@@ -106,7 +106,7 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   }
   // Features: a direction or stop mode from a tag, two motor tags sharing one port, integer, timer, and counter tags, which a
   // program may declare without any instruction that uses them, a speed, target, or servo position from an integer tag,
-  // analog sensors, a Smart Motor's position or speed, and zeroing its position.
+  // analog sensors, a Smart Motor's position or speed, zeroing its position, and Distance, Optical, and Rotation Sensors.
   const features = listed(text, 'VEXPLC_FEATURES ');
   const parsed = JSON.parse(json) as { tags?: { type?: unknown }[]; hardware?: Record<string, { device: string; port: unknown } & Record<string, unknown>> };
   const hardware = Object.values(parsed.hardware ?? {});
@@ -121,6 +121,11 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
     if (['motorPosition', 'motorSpeed'].includes(binding.device)) {
       // A reading shares its motor's port, so it makes no pair.
       needs.add('MOTOR_FEEDBACK');
+      continue;
+    }
+    if (['distance', 'opticalBrightness', 'opticalHue', 'rotationAngle', 'rotationPosition'].includes(binding.device)) {
+      // Readings of one sensor share its port without making a pair.
+      needs.add('SMART_SENSOR');
       continue;
     }
     if (binding.device === 'motorZero') {
