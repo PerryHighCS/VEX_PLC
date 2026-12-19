@@ -68,6 +68,14 @@ Limits: 1 MiB per file, measured both as opened and as Save would write it, 256 
 - A coil connected straight to the left rail is always on.
 - An empty path beside contacts is an error, because it would bypass them.
 
+## Share links
+
+**Copy link** puts the project in the URL fragment, which browsers do not send to the server: `#p1=` followed by the saved project text (as **Save** writes it), compressed with raw DEFLATE (`CompressionStream('deflate-raw')`) and encoded as unpadded base64url. The `1` is the link encoding's version, separate from the project format's. Code: `web/src/project/share.ts`.
+
+Opening the page with such a fragment, or changing to one, takes it off the address at once and then opens it as **Open** opens a file: it asks first about changes that are not in a file, and the text must pass the same checks. A link with another version number is refused as coming from a newer editor. Unpacking stops at the 1 MiB file limit, and a link that is not valid base64url, does not unpack, or is not UTF-8 is refused as damaged. Other fragments are left alone.
+
+The examples make links of a few thousand characters at most. The editor notes when a link passes 8,000 characters, past which some chat and course tools cut it short.
+
 ## Storage in a Brain slot
 
 The packaged binary holds the marker `VEXPLC_PAYLOAD_V2`, then three little-endian 32-bit sizes (capacity, program, project), then a 1 MiB data area with the program followed by the project. The two must fit in the area together. The Brain reads only the program. The editor's **Import VEX binary** reads the project back from a file saved with **Export VEX binary**. A slot or file with no project, such as the bare template, cannot be opened in the editor.

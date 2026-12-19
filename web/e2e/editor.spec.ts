@@ -547,7 +547,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await page.goto('./');
   await page.getByRole('button', { name: 'Program menu' }).click();
   const file = page.getByRole('list', { name: 'File' });
-  await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
+  await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/, /^Copy link/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Hardware checks']);
@@ -624,6 +624,49 @@ test('undoes, restores the draft after a reload, and explains problems', async (
   await expect(tagRow(page, 'Go')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByLabel('Name of Go', { exact: true })).toBeFocused();
   await expect(rungs(page).getByRole('button', { name: 'Normally open contact, Go' })).toBeVisible();
+});
+
+test('copies a link that opens the whole program, setup included, and asks before replacing changes', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await mapLatch(page);
+  await menu(page, 'Copy link');
+  await expect(page.locator('.toast')).toHaveText('Copied a link to this program. Anyone with the link can open a copy of it.');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link).toMatch(/#p1=[A-Za-z0-9_-]+$/);
+  expect(link.length).toBeLessThan(2_000);
+  expect(new URL(link).pathname).toBe(new URL(page.url()).pathname);
+  const saved = readFileSync(await downloaded(page, 'Save'), 'utf8');
+
+  // Another tab opens the same project, setup included, and takes the link off the address.
+  const other = await context.newPage();
+  await other.goto(link);
+  await expect(other.locator('.toast')).toHaveText('Opened Motor latch from a link.');
+  await expect(other.getByText('No errors. Ready to upload.')).toBeVisible();
+  expect(new URL(other.url()).hash).toBe('');
+  expect(readFileSync(await downloaded(other, 'Save'), 'utf8')).toBe(saved);
+  await other.close();
+
+  // A link arriving over changes that are in no file asks first. Cancelling keeps the work.
+  const name = page.getByLabel('Program name');
+  await name.fill('Changed');
+  await name.press('Enter');
+  const discard = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await page.evaluate(url => { location.hash = new URL(url).hash; }, link);
+  await expect(discard).toContainText('Opening a link replaces Changed');
+  expect(new URL(page.url()).hash).toBe('');
+  await discard.getByRole('button', { name: 'Cancel' }).click();
+  await expect(name).toHaveValue('Changed');
+  await page.evaluate(url => { location.hash = new URL(url).hash; }, link);
+  await discard.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(name).toHaveValue('Motor latch');
+
+  // A damaged or cut link says so and changes nothing.
+  await page.evaluate(url => { location.hash = new URL(url).hash.slice(0, 40); }, link);
+  await expect(page.getByRole('alert')).toHaveText('Could not open the link. The link is damaged or incomplete. Ask for it again, or for the project file.');
+  await expect(name).toHaveValue('Motor latch');
+  await expect(page.getByText('No errors. Ready to upload.')).toBeVisible();
 });
 
 test('keeps the program when a file cannot be opened, and sets aside a broken draft', async ({ page }) => {
