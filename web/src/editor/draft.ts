@@ -122,7 +122,9 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
     try { storeDraft(store, copy, text, true); } catch { /* Its copy is in the tab alone. */ }
     return { ...await begin(copy), copied: text };
   }
-  for (const draft of await others('')) if (await locks.take(draft.key, 0)) return begin(draft.key);
+  // Another tab may have discarded one since it was listed: holding its lock, it must still be there. A lock taken
+  // for one that is gone names a key no tab uses again.
+  for (const draft of await others('')) if (await locks.take(draft.key, 0) && store.getItem(draft.key) !== null) return begin(draft.key);
   const fresh = tabKey(base, makeId());
   await locks.take(fresh, 0);
   return begin(fresh);
@@ -150,7 +152,8 @@ export function loadDraft(store: Store, base: string, key: string, now = new Dat
   let draft: Omit<Draft, 'setAside'> = { project: null, unreadable: null, kept: true, unsaved: false };
   if (text !== null) {
     const project = opened(text);
-    draft = project ? { project, unreadable: null, kept: true, unsaved: store.getItem(unsavedKey(key)) === 'yes' } :
+    // Without its unsaved mark, which the browser may have refused, a draft counts as unsaved, to be safe.
+    draft = project ? { project, unreadable: null, kept: true, unsaved: store.getItem(unsavedKey(key)) !== 'no' } :
       { project: null, unreadable: text, kept: setAside(store, base, text, now), unsaved: false };
   }
   return { ...draft, setAside: listSetAside(store, base) };

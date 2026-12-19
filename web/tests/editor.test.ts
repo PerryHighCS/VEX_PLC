@@ -361,6 +361,18 @@ describe('browser draft', () => {
     expect((await openTab(drafts, session(), browser.tab(), 'base', { makeId: ids('y') })).key).toBe(tabKey('base', 'old'));
     expect((await openTab(drafts, session(), browser.tab(), 'base', { makeId: ids('z') })).key).toBe(tabKey('base', 'z'));
   });
+  it('passes over a draft discarded before its lock was taken, and counts a draft without its mark as unsaved', async () => {
+    const drafts = store();
+    storeDraft(drafts, tabKey('base', 'older'), mine, true, now);
+    storeDraft(drafts, tabKey('base', 'newer'), mine, true, later);
+    // Another tab discards the newer one just as this tab takes its lock.
+    const browser = locks().tab();
+    const take = browser.take;
+    browser.take = async (name, waitMs) => { if (name === tabKey('base', 'newer')) drafts.data.delete(name); return take(name, waitMs); };
+    expect((await openTab(drafts, session(), browser, 'base', { makeId: ids('x') })).key).toBe(tabKey('base', 'older'));
+    drafts.data.delete(`${tabKey('base', 'older')}:unsaved`);
+    expect(loadDraft(drafts, 'base', tabKey('base', 'older')).unsaved).toBe(true);
+  });
   it('passes over drafts that keep nothing', async () => {
     const drafts = store();
     storeDraft(drafts, tabKey('base', 'mine'), mine, true, now);
