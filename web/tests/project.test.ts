@@ -76,10 +76,13 @@ describe('project files', () => {
       d.tags.push({ name: 'Turned', role: 'input', comment: '', type: 'int' }, { name: 'Dial', role: 'input', comment: '', type: 'int' });
       d.hardware.Turned = { ...d.hardware.I0, device: 'motorPosition', port: '', motorTag: 'Q0' };
       d.hardware.Dial = { ...d.hardware.I0, device: 'motorSpeed', port: '7' };
+      d.tags.push({ name: 'Home', role: 'output', comment: '' });
+      d.hardware.Home = { ...d.hardware.I0, device: 'motorZero', port: '', motorTag: 'Q0' };
     });
     const read = openProject(JSON.stringify(reading));
     expect(read.ok && read.project.hardware.Turned).toMatchObject({ device: 'motorPosition', motorTag: 'Q0' });
     expect(read.ok && read.project.hardware.Dial).toMatchObject({ device: 'motorSpeed', port: '7', motorTag: '' });
+    expect(read.ok && read.project.hardware.Home).toMatchObject({ device: 'motorZero', motorTag: 'Q0' });
     // A reading of a port, like every other setup, saves without the field.
     expect(read.ok && JSON.parse(saveProject(read.project))).toEqual(reading);
     expect(openProject(JSON.stringify(changed(d => { d.hardware.I0 = { ...d.hardware.I0, motorTag: ' Q0' }; })))).toMatchObject({ ok: false });

@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { digitalPorts, motorPorts, numberSettings, type AssignmentErrors, type AssignmentValidation, type NumberField } from '../hardware/assignments';
-import { isMotorReading, type AssignmentDraft, type Assignments, type HardwareTag } from '../hardware/types';
+import { isMotorLink, type AssignmentDraft, type Assignments, type HardwareTag } from '../hardware/types';
 import ValueKind from './ValueKind';
 
 export function Assignment({ tag, draft, errors, tagNames = [], integerNames, motors, onChange }: {
@@ -17,7 +17,9 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
 }) {
   const id = useId();
   const smartMotor = draft.device === 'motor';
-  const reading = isMotorReading(draft.device);
+  /** A motor's position, speed, or zero, which names a Smart Motor tag or a Smart Port. */
+  const linked = isMotorLink(draft.device);
+  const reading = linked && draft.device !== 'motorZero';
   /** A motor reading's source, as one select's value: a Smart Motor tag, or a Smart Port. */
   const source = draft.motorTag ? `tag:${draft.motorTag}` : draft.port ? `port:${draft.port}` : '';
   /** The stop-mode tag list, shown only in run mode. While hidden, the stop-mode select carries its error. */
@@ -70,11 +72,12 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
         <option value="digitalOutput">Digital output</option>
         <option value="threeWireMotor">3-wire motor (MC29)</option>
         <option value="servo">3-wire servo</option>
+        <option value="motorZero">Zero motor position</option>
       </>}
     </select>
     {errors.device && <p id={`${id}-device-error`} className="field-error">{errors.device}</p>}
-    {reading ? <>
-      <label htmlFor={`${id}-port`}>Read from</label>
+    {linked ? <>
+      <label htmlFor={`${id}-port`}>{reading ? 'Read from' : 'Motor'}</label>
       <select id={`${id}-port`} aria-label={`${tag.name} motor`} value={source}
         aria-invalid={Boolean(errors.port)} aria-describedby={`${id}-port-help${errors.port ? ` ${id}-port-error` : ''}`}
         onChange={event => {
@@ -86,13 +89,14 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
         {motors?.length ? <optgroup label="Smart Motor tags">
           {motors.map(motor => <option key={motor.name} value={`tag:${motor.name}`}>{motor.name}{motor.port && ` (port ${motor.port})`}</option>)}
         </optgroup> : null}
-        <optgroup label="A motor nothing drives, on Smart Port">
+        <optgroup label={reading ? 'A motor nothing drives, on Smart Port' : 'A motor no tag drives, on Smart Port'}>
           {motorPorts.map(port => <option key={port} value={`port:${port}`}>Port {port}</option>)}
         </optgroup>
       </select>
       <p id={`${id}-port-help`} className="note">{draft.device === 'motorPosition' ?
         'Reads the motor\'s position in degrees each scan, from 0 at start. Forward counts up.' :
-        'Reads the motor\'s speed in rpm each scan, below 0 in reverse.'}</p>
+        draft.device === 'motorSpeed' ? 'Reads the motor\'s speed in rpm each scan, below 0 in reverse.' :
+        'Each time this tag turns ON, the motor\'s position becomes 0. A position move that is ON starts again from there.'}</p>
     </> : <>
       <label htmlFor={`${id}-port`}>{!draft.device ? 'Port' : smartMotor ? 'Smart Port' : 'Three-wire port'}</label>
       <select id={`${id}-port`} aria-label={`${tag.name} port`} value={draft.port} disabled={!draft.device}

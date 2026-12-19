@@ -301,7 +301,7 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT MOTOR_FEEDBACK;",
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT MOTOR_FEEDBACK MOTOR_ZERO;",
       "feature marker lists direction tags, motor pairs, stop tags, integer tags, timers and counters, and number settings from tags");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
@@ -463,6 +463,31 @@ int main() {
   reject_feeling("Boolean input on a motor position", [](Json& d) { d["hardware"]["I0"] = {{"device", "motorPosition"}, {"port", 2}}; });
   reject_feeling("output on a motor speed", [](Json& d) { d["hardware"]["Q0"] = {{"device", "motorSpeed"}, {"port", 2}}; });
   reject_feeling("MOVE into a motor position", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Turned"}); });
+
+  // A Boolean output that zeroes a Smart Motor's position, on the driven motor's port or one nothing drives.
+  const auto zeroing = [&] {
+    auto d = feeling();
+    d["tags"].push_back({{"name", "Home"}, {"type", "bool"}, {"role", "output"}});
+    d["networks"].push_back(Json::parse(R"({"sourceNodeId":90,"evaluate":[["READ","I1"],["WRITE","Home"]],"instructionSourceNodeIds":[91,92]})"));
+    d["hardware"]["Home"] = {{"device", "motorZero"}, {"port", 1}};
+    return d;
+  };
+  loaded = accept(zeroing(), "motor zero");
+  check(loaded.hardware[8].device == Device::motor_zero && loaded.hardware[8].port == 1 && loaded.hardware[2].partner == no_tag,
+    "a zero shares the motor's port with its readings");
+  json = zeroing(); json["hardware"]["Home"]["port"] = 7;
+  accept(json, "a zero on a port that is only read");
+  const auto reject_zeroing = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = zeroing(); change(d);
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), label + " is rejected");
+    ++cases;
+  };
+  reject_zeroing("motor zero on a three-wire port", [](Json& d) { d["hardware"]["Home"]["port"] = "A"; });
+  reject_zeroing("motor zero past Smart Port 21", [](Json& d) { d["hardware"]["Home"]["port"] = 22; });
+  reject_zeroing("motor zero with a setting", [](Json& d) { d["hardware"]["Home"]["stopMode"] = "hold"; });
+  reject_zeroing("Boolean input on a motor zero", [](Json& d) { d["hardware"]["I1"] = {{"device", "motorZero"}, {"port", 2}}; });
+  reject_zeroing("integer input on a motor zero", [](Json& d) { d["hardware"]["Turned"]["device"] = "motorZero"; });
 
   // Number settings from an integer tag: speed, target, and servo positions.
   json = counting(); json["hardware"]["Q0"]["velocityPct"] = {{"tag", "Count"}};

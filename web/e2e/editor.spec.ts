@@ -551,7 +551,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Sensors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(19);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(20);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -2507,7 +2507,8 @@ test('refuses an upgrade when the page has an older Brain application file', asy
   const marker = template.indexOf('VEXPLC_RUNTIME ');
   const older = Buffer.from(template);
   const version = Number(template.subarray(marker + 15, template.indexOf(';', marker)).toString('latin1'));
-  older.write(String(version - 1), marker + 15, 'latin1');
+  // The number ends at its semicolon, so a shorter number (9 for 10) leaves no digit behind.
+  older.write(`${version - 1};`, marker + 15, 'latin1');
   await page.route('**/vex/plc-template.bin', route => route.fulfill({ body: older, contentType: 'application/octet-stream' }));
   const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch, ini: stampedIni });
   await page.goto('./');
@@ -2856,6 +2857,7 @@ test("reads a Smart Motor's position and speed from its tag, and a motor that no
   // The motor tag has no port yet, and the reading says so.
   await expect(setup.getByText('Choose a Smart Port for Motor.')).toBeVisible();
   await setUp(page, 'Run', 'A');
+  await setUp(page, 'Reset', 'B');
   await setUp(page, 'Motor', '3');
   await expect(tagRow(page, 'Spin')).toHaveAccessibleName(/^Spin: Smart motor speed, port 3, used once on the ladder$/);
   await openTag(page, 'Spin');
@@ -2877,6 +2879,35 @@ test("reads a Smart Motor's position and speed from its tag, and a motor that no
   // The printout names the motor tag the reading follows.
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('row', { name: /^Spin\b/ })).toContainText('Smart motor speed of Motor, port 3');
+  await page.emulateMedia({ media: 'screen' });
+});
+
+test("zeroes a motor's position from an output tag that names the motor", async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Quarter turns');
+  await openTag(page, 'Zero');
+  const setup = tagList(page).locator('.tag-body');
+  const device = setup.getByLabel('Zero device', { exact: true });
+  await expect(device).toHaveValue('motorZero');
+  await expect(device.locator('option[value="motorZero"]')).toHaveText('Zero motor position');
+  const motor = setup.getByLabel('Zero motor', { exact: true });
+  await expect(motor).toHaveValue('tag:Turn');
+  await expect(setup.getByText('Each time this tag turns ON, the motor\'s position becomes 0.')).toBeVisible();
+  await setUp(page, 'Step', 'A');
+  await setUp(page, 'Stop', 'B');
+  await setUp(page, 'Turn', '4');
+  await expect(tagRow(page, 'Zero')).toHaveAccessibleName(/^Zero: Zero motor position, port 4, used once on the ladder$/);
+  // An output can zero a motor no tag drives, by its Smart Port, too.
+  await openTag(page, 'Zero');
+  await motor.selectOption('port:6');
+  await page.screenshot({ path: test.info().outputPath('motor-zero.png') });
+  await motor.selectOption('tag:Turn');
+  const { program } = await downloadBinary(page);
+  const parsed = JSON.parse(program);
+  expect(parsed.hardware.Zero).toEqual({ device: 'motorZero', port: 4 });
+  expect(runNative(program, [{}, { Step: true }, {}]).map(scan => [scan.Zero, scan.Turn])).toEqual([[false, false], [true, true], [false, true]]);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('row', { name: /^Zero\b/ })).toContainText('Zero motor position of Turn, port 4');
   await page.emulateMedia({ media: 'screen' });
 });
 

@@ -254,6 +254,16 @@ describe('analog sensors', () => {
     expect(read({ device: 'motorPosition', motorTag: 'I0' }).errors.Level.port).toBe('I0 is not a Smart Motor. Choose a Smart Motor tag or a Smart Port.');
     expect(read({ device: 'motorPosition', motorTag: 'Q0' }, { Q0: { ...assigned().Q0, port: '' } }).errors.Level.port).toBe('Choose a Smart Port for Q0.');
     expect(portOf({ ...drafts({}).Level, device: 'motorSpeed', motorTag: 'Q0' }, assigned())).toBe('1');
+    // An output zeroes a motor's position the same ways, sharing its port.
+    const zeroing: HardwareTag[] = [...tags, { name: 'Home', role: 'output' }];
+    const zero = (home: object) => validateAssignments(zeroing, { ...assigned(), Home: { ...createAssignments(zeroing).Home, device: 'motorZero', ...home } },
+      zeroing.map(tag => tag.name));
+    expect(zero({ motorTag: 'Q0' })).toMatchObject({ ok: true, hardware: { Q0: { port: 1 }, Home: { device: 'motorZero', port: 1 } } });
+    expect(zero({ port: '9' })).toMatchObject({ ok: true, hardware: { Home: { device: 'motorZero', port: 9 } } });
+    expect(zero({}).errors.Home.port).toBe('Choose a motor tag or a Smart Port.');
+    expect(zero({ motorTag: 'I1' }).errors.Home.port).toBe('I1 is not a Smart Motor. Choose a Smart Motor tag or a Smart Port.');
+    expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'motorZero', port: '2' } }).errors.I0.device).toBe('Inputs require a digital input.');
+    expect(validateAssignments(sensing, drafts({ device: 'motorZero', port: '2' })).errors.Level.device).toBe('An analog input needs an analog sensor.');
     // Only an analog input reads a motor.
     expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'motorPosition', port: '2' } }).errors.I0.device).toBe('Inputs require a digital input.');
     expect(validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, device: 'motorSpeed', port: '2' } }).errors.Q0.device).toBe('Choose a supported output device.');

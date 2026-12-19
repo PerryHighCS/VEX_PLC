@@ -342,9 +342,9 @@ class Validator {
       target.device = device == "digitalInput" ? Device::digital_input : device == "led" ? Device::led :
         device == "potentiometer" ? Device::potentiometer : device == "lightSensor" ? Device::light_sensor :
         device == "lineTracker" ? Device::line_tracker : Device::digital_output;
-    } else if (device == "motorPosition" || device == "motorSpeed") {
+    } else if (device == "motorPosition" || device == "motorSpeed" || device == "motorZero") {
       if (!object(value, {"device", "port"}, path)) return false;
-      target.device = device == "motorPosition" ? Device::motor_position : Device::motor_speed;
+      target.device = device == "motorPosition" ? Device::motor_position : device == "motorSpeed" ? Device::motor_speed : Device::motor_zero;
     } else if (device == "threeWireMotor") {
       if (!object(value, {"device", "port", "velocityPct", "direction"}, path)) return false;
       target.device = Device::three_wire_motor;
@@ -440,8 +440,8 @@ class Validator {
       if (!fits) return fail(path + ": incompatible device and tag role.");
       if (resolved.direction_tag == tag->second) return fail(path + ": a motor cannot take its direction from its own tag.");
       if (resolved.stop_tag == tag->second) return fail(path + ": a motor cannot take its stop mode from its own tag.");
-      // A motor's position or speed reads its Smart Port beside whatever else uses it.
-      if (feedback(resolved.device)) continue;
+      // A motor's position, speed, or zero names its Smart Port beside whatever else uses it.
+      if (linked(resolved.device)) continue;
       auto& owner = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
       if (owner == no_tag) { owner = tag->second; continue; }
       auto& first = output_.hardware[owner];

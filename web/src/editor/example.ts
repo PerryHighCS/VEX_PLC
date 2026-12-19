@@ -1,6 +1,6 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
-import { isMotorReading } from '../hardware/types';
+import { isMotorLink } from '../hardware/types';
 import { isAnalog, type CoilType, type ContactType, type Project, type Value } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -419,7 +419,9 @@ export function motorFeedbackExample(): Project {
   let project: Project = { ...blankProject(), name: 'Motor feedback test' };
   for (const [name, kind, comment] of [
     ['Run', 'input', 'Hold to run the motor'],
+    ['Reset', 'input', "Press to zero Motor's position"],
     ['Motor', 'output', 'A Smart Motor'],
+    ['Zero', 'output', "Zeroes Motor's position each time it turns ON"],
     ['Turned', 'analog', "Motor's position in degrees"],
     ['Spin', 'analog', "Motor's speed in rpm"],
     ['Dial', 'analog', 'A second Smart Motor, turned by hand: its position in degrees'],
@@ -428,7 +430,8 @@ export function motorFeedbackExample(): Project {
     ['DialPast', 'internal', 'ON past a quarter turn'],
   ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
   project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor' });
-  for (const [name, device, motorTag] of [['Turned', 'motorPosition', 'Motor'], ['Spin', 'motorSpeed', 'Motor'], ['Dial', 'motorPosition', '']] as const) {
+  for (const [name, device, motorTag] of [['Turned', 'motorPosition', 'Motor'], ['Spin', 'motorSpeed', 'Motor'], ['Dial', 'motorPosition', ''],
+    ['Zero', 'motorZero', 'Motor']] as const) {
     project = setHardware(project, name, { ...project.hardware[name], device, motorTag });
   }
   return buildRungs(project, [
@@ -436,6 +439,25 @@ export function motorFeedbackExample(): Project {
     [[['gt', 'Turned', 360]], [['TurnedPast', 'coil']], 'TurnedPast comes on once Motor has turned forward more than once around since start.'],
     [[['gt', 'Spin', 150]], [['Fast', 'coil']], 'Fast is on while Motor turns forward faster than 150 rpm. At 50%, the motor turns at about 100 rpm.'],
     [[['gt', 'Dial', 90]], [['DialPast', 'coil']], 'DialPast is on while the hand-turned motor is past a quarter turn forward. Nothing drives it.'],
+    [[['no', 'Reset']], [['Zero', 'coil']], "Reset turns Zero on, which sets Motor's position to 0 once. Turned counts up from there."],
+  ]);
+}
+
+/** Each press turns a motor a quarter turn further: it zeroes the motor's position, so the same 90° target is a new move. */
+export function quarterTurnsExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Quarter turns' };
+  for (const [name, kind, comment] of [
+    ['Step', 'input', 'Press to turn a quarter turn'],
+    ['Stop', 'input', 'Press to stop'],
+    ['Turn', 'output', 'A Smart Motor that goes to 90° while ON, and holds there'],
+    ['Zero', 'output', "Zeroes Turn's position each time it turns ON"],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Turn', { ...project.hardware.Turn, device: 'motor', mode: 'position', targetPositionDeg: '90', stopMode: 'hold' });
+  project = setHardware(project, 'Zero', { ...project.hardware.Zero, device: 'motorZero', motorTag: 'Turn' });
+  return buildRungs(project, [
+    [[['rising', 'Step']], [['Zero', 'coil'], ['Turn', 'set']],
+      'Each press of Step zeroes the motor where it stands and turns Turn on. A move that is ON starts again from the new zero, so the motor turns another 90°.'],
+    [[['no', 'Stop']], [['Turn', 'reset']], 'Stop turns Turn off, which stops the motor and holds it.'],
   ]);
 }
 
@@ -515,6 +537,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Motor direction', summary: 'A second button reverses the motor, set up as its direction tag.', description: 'A second button reverses the motor.', output: 'motor', build: directionExample },
     { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', description: 'A second button brakes the motor.', output: 'motor', build: brakeExample },
     { name: 'Speed steps', summary: 'Two buttons step the motor speed up and down, set up as its speed tag.', description: 'Two buttons step the motor speed.', output: 'motor', build: speedExample },
+    { name: 'Quarter turns', summary: 'Each press turns a motor 90° further, by zeroing its position before the same move.', description: 'Each press turns 90° further.', output: 'motor', build: quarterTurnsExample },
     { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', description: 'Two tags run one motor both ways.', output: 'motor', outputs: 1, build: motorPairExample },
   ] },
   { title: 'Timers and counters', examples: [
@@ -544,12 +567,12 @@ export const exampleGroups = groups.map(group => ({ ...group, examples: group.ex
 /** What to wire up for an example, counted from its input and output tags. */
 export function neededHardware(example: ExampleInfo): { device: 'button' | 'sensor' | 'motor' | 'led'; count: number }[] {
   const { tags, hardware } = example.build();
-  const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role && !isAnalog(tag)).length;
-  // A motor's position or speed reads a motor tag, which needs nothing more, or a motor that nothing drives.
-  const reading = (name: string) => isMotorReading(hardware[name]?.device ?? '');
-  const handTurned = tags.filter(tag => reading(tag.name) && !hardware[tag.name].motorTag).length;
+  // A motor's position, speed, or zero names a motor tag, which needs nothing more, or a motor that nothing drives.
+  const linked = (name: string) => isMotorLink(hardware[name]?.device ?? '');
+  const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role && !isAnalog(tag) && !linked(tag.name)).length;
+  const handTurned = tags.filter(tag => linked(tag.name) && !hardware[tag.name].motorTag).length;
   const outputs = example.outputs ?? count('output');
-  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: tags.filter(tag => isAnalog(tag) && !reading(tag.name)).length },
+  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: tags.filter(tag => isAnalog(tag) && !linked(tag.name)).length },
     ...(example.output === 'motor' ? [{ device: 'motor' as const, count: outputs + handTurned }] :
       [{ device: example.output, count: outputs }, { device: 'motor' as const, count: handTurned }])].filter(need => need.count > 0);
 }
