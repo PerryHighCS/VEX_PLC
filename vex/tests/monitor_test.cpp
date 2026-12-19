@@ -2,6 +2,7 @@
 #include "plc_vex/monitor.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <tuple>
 using namespace plc;
 using namespace plc_vex;
 namespace {
@@ -27,6 +28,10 @@ struct FakeScreen : Screen {
   const Drawn* find(const std::string& text) const {
     for (auto it = texts.rbegin(); it != texts.rend(); ++it) if (it->text == text) return &*it;
     return nullptr;
+  }
+  bool starts(const std::string& text) const {
+    for (const auto& drawn : texts) if (drawn.text.rfind(text, 0) == 0) return true;
+    return false;
   }
   void clear() { fills.clear(); texts.clear(); }
 };
@@ -177,11 +182,22 @@ int main() {
 
   // Integer tags: white on black, the value right-aligned, the name cut to fit beside it, redrawn when the value changes.
   check(TagMonitor::label("Count", 42).name == "Count" && TagMonitor::label("Count", 42).value == "42", "short name and value");
-  check(TagMonitor::label("Elapsed time", -1234).name == "Ela." && TagMonitor::label("Elapsed time", -1234).value == "-1234",
+  check(TagMonitor::label("Elapsed time", -999).name == "Elap." && TagMonitor::label("Elapsed time", -999).value == "-999",
     "a long name is cut to fit beside the value");
-  check(TagMonitor::label("Total", -2147483647 - 1).name.empty() && TagMonitor::label("Total", -2147483647 - 1).value == "-2147483648",
-    "the widest value shows alone, never cut");
-  check(TagMonitor::label("Ab", 12345678).name.empty(), "no room for two characters shows the value alone");
+  // Values longer than four characters are shortened, cut toward zero, so every name keeps at least five.
+  const std::pair<std::int64_t, const char*> shortened[] = {
+    {9999, "9999"}, {10000, "10k"}, {-999, "-999"}, {-1000, "-1k"}, {-1999, "-1k"}, {12345, "12k"}, {-12345, "-12k"},
+    {999999, "999k"}, {1000000, "1.0M"}, {1999999, "1.9M"}, {12345678, "12M"}, {999999999, "999M"},
+    {-99999, "-99k"}, {-100000, "-.1M"}, {-999999, "-.9M"}, {-1000000, "-1M"}, {-9999999, "-9M"}, {-99999999, "-99M"},
+    {-100000000, "-.1G"}, {1000000000, "1.0G"}, {2147483647, "2.1G"}, {-2147483647 - 1, "-2G"}};
+  for (const auto& [value, text] : shortened) check(TagMonitor::shorten(value) == text, text);
+  for (std::int64_t value = -2147483648LL; value <= 2147483647LL; value += 9973) {
+    const auto label = TagMonitor::label("LongerName", static_cast<std::int32_t>(value));
+    check(label.value.size() <= TagMonitor::value_chars && label.name.size() + 1 + label.value.size() <= TagMonitor::name_chars && label.name.size() >= 5,
+      "every value leaves the name five characters");
+  }
+  check(TagMonitor::label("Total", -2147483647 - 1).name == "Total" && TagMonitor::label("Total", -2147483647 - 1).value == "-2G",
+    "the widest value leaves the name whole");
   auto counting = program({{"Start", Role::input}, {"Count", Role::internal}, {"Run", Role::internal}});
   counting.program.types = {TagType::boolean, TagType::integer, TagType::boolean};
   screen.clear();
@@ -198,7 +214,7 @@ int main() {
   screen.clear();
   check(monitor.update(bits, numbers, 40200, 10) == 0, "an unchanged integer is not redrawn");
   numbers[1] = 2147483647;
-  check(monitor.update(bits, numbers, 40400, 20) == 1 && screen.find("2147483647") && !screen.find("Count"), "a changed integer is redrawn");
+  check(monitor.update(bits, numbers, 40400, 20) == 1 && screen.find("2.1G") && screen.find("Count"), "a changed integer is redrawn, its name beside it");
   numbers[1] = 1;
   screen.clear();
   monitor.update(bits, numbers, 40600, 30);
@@ -221,5 +237,81 @@ int main() {
   screen.clear();
   bits[2] = false;
   check(monitor.update(bits, numbers, 50400, 20) == 1 && screen.find("-3")->ink == Ink::white, "a done bit turning OFF redraws a negative count");
-  std::cout << "Monitor checks passed: layout, paging, change detection, integers, timers and counters, Test fault hold\n";
+  // Tapping a cell shows its tag's whole name and exact value in the header, redrawn as it changes.
+  auto detailed = program({{"Start", Role::input}, {"Accumulated total", Role::internal}, {"Delay", Role::internal}});
+  detailed.program.types = {TagType::boolean, TagType::integer, TagType::timer};
+  monitor.show(detailed);
+  bits = {}; numbers = {};
+  numbers[1] = 2147483647;
+  monitor.update(bits, numbers, 60000, 0);
+  const auto centre = [&](std::size_t n) { const auto& area = monitor.cells()[n].area; return std::pair{area.x + area.width / 2, area.y + area.height / 2}; };
+  int px = 0, py = 0;
+  std::tie(px, py) = centre(1);
+  monitor.touch(true, px, py, 60010);
+  monitor.touch(false, 0, 0, 60020);
+  check(monitor.detail() == 1, "a tap picks the tag");
+  screen.clear();
+  monitor.update(bits, numbers, 60030, 1);
+  check(screen.find("Accumulated total: 2147483647") && screen.find("Accumulated total: 2147483647")->y == 19, "the header shows the whole name and exact value");
+  check(!screen.starts("Running"), "the tag takes the header's place");
+  numbers[1] = -5;
+  screen.clear();
+  monitor.update(bits, numbers, 60200, 2);
+  check(screen.find("Accumulated total: -5") != nullptr, "the header follows the value");
+  screen.clear();
+  monitor.update(bits, numbers, 60400, 3);
+  check(!screen.find("Accumulated total: -5"), "an unchanged value is not redrawn");
+  // Another cell takes its place: a bit shows ON or OFF, a timer its value and done bit.
+  std::tie(px, py) = centre(0);
+  monitor.touch(true, px, py, 60500); monitor.touch(false, 0, 0, 60510);
+  monitor.update(bits, numbers, 60600, 4);
+  check(screen.find("Start: OFF") != nullptr, "a bit shows OFF");
+  std::tie(px, py) = centre(2);
+  numbers[2] = 250; bits[2] = true;
+  monitor.touch(true, px, py, 60700); monitor.touch(false, 0, 0, 60710);
+  monitor.update(bits, numbers, 60800, 5);
+  check(screen.find("Delay: 250 done") != nullptr, "a timer shows its value and done bit");
+  // The same cell again puts the header back, as does a tap off the cells, or the time running out.
+  monitor.touch(true, px, py, 60900); monitor.touch(false, 0, 0, 60910);
+  screen.clear();
+  monitor.update(bits, numbers, 61000, 6);
+  check(monitor.detail() == TagMonitor::no_tag && screen.find("Monitor test") && screen.starts("Running"), "the same cell again clears it");
+  monitor.touch(true, px, py, 61100); monitor.touch(false, 0, 0, 61110);
+  monitor.touch(true, 5, monitor.headings()[0].area.y + 5, 61200); monitor.touch(false, 0, 0, 61210);
+  check(monitor.detail() == TagMonitor::no_tag, "a tap on a heading clears it");
+  // With one page there are no arrows: a tap where they would be is off the tags, and clears it.
+  monitor.touch(true, px, py, 61220); monitor.touch(false, 0, 0, 61230);
+  monitor.touch(true, TagMonitor::next_button.x + 5, TagMonitor::next_button.y + 5, 61240); monitor.touch(false, 0, 0, 61250);
+  check(monitor.detail() == TagMonitor::no_tag, "a tap where the arrows would be clears it on one page");
+  monitor.touch(true, px, py, 61300); monitor.touch(false, 0, 0, 61310);
+  monitor.update(bits, numbers, 61400, 7);
+  screen.clear();
+  monitor.update(bits, numbers, 61300 + TagMonitor::detail_ms, 8);
+  check(monitor.detail() == TagMonitor::no_tag && screen.starts("Running"), "it clears after detail_ms");
+  // The Test fault button still works, and does not clear the tag.
+  monitor.touch(true, px, py, 80000); monitor.touch(false, 0, 0, 80010);
+  monitor.touch(true, TagMonitor::test_button.x + 5, TagMonitor::test_button.y + 5, 80020);
+  check(monitor.detail() == 2, "Test fault leaves the tag in the header");
+  monitor.touch(false, 0, 0, 80030);
+  // A page change clears it, and a long name is cut to leave the value and page number whole.
+  std::vector<std::pair<std::string, Role>> long_names;
+  for (int n = 0; n < 30; ++n) long_names.push_back({"A very long tag name number " + std::to_string(n), Role::internal});
+  auto paged = program(long_names);
+  paged.program.types.assign(30, TagType::integer);
+  monitor.show(paged);
+  bits = {}; numbers = {};
+  numbers[0] = -2147483647 - 1;
+  monitor.update(bits, numbers, 90000, 0);
+  std::tie(px, py) = centre(0);
+  monitor.touch(true, px, py, 90010); monitor.touch(false, 0, 0, 90020);
+  screen.clear();
+  monitor.update(bits, numbers, 90100, 1);
+  bool cut = false;
+  for (const auto& text : screen.texts) cut = cut || (text.text.find(": -2147483648") != std::string::npos && text.text.find(". :") == std::string::npos
+    && text.text.size() * 10 + 4 <= 476u - 30u - 10u && text.text.find("A very long tag name") == 0);
+  check(cut, "a long name is cut beside the exact value, clear of the page number");
+  check(screen.find("1/2") != nullptr, "the page number stays");
+  monitor.touch(true, TagMonitor::next_button.x + 5, TagMonitor::next_button.y + 5, 90200); monitor.touch(false, 0, 0, 90210);
+  check(monitor.detail() == TagMonitor::no_tag, "a page change clears it");
+  std::cout << "Monitor checks passed: layout, paging, change detection, integers, shortened values, timers and counters, tags in the header, Test fault hold\n";
 }
