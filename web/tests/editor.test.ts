@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { discardDraft, discardSetAside, loadDraft, storeDraft } from '../src/editor/draft';
+import { discardDraft, discardSetAside, loadDraft, pruneSetAside, storeDraft } from '../src/editor/draft';
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
@@ -374,6 +374,22 @@ describe('browser draft', () => {
     // With room again, the draft is set aside.
     const roomy = store('{');
     expect(loadDraft(roomy, 'key', now).kept).toBe(true);
+  });
+  it('drops set-aside drafts of the ladder just kept', () => {
+    const mine = saveProject(latchProject());
+    const drafts = store(mine);
+    // The same ladder, as an older editor wrote it, and a different one.
+    drafts.data.set('key:unreadable', JSON.stringify(JSON.parse(mine)));
+    drafts.data.set('key:set-aside:1-a', JSON.stringify({ text: '{', keptAt: now.toISOString() }));
+    const { setAside } = loadDraft(drafts, 'key', now);
+    expect(setAside).toHaveLength(2);
+    const left = pruneSetAside(drafts, setAside, mine);
+    expect(left.map(item => item.text)).toEqual(['{']);
+    expect(loadDraft(drafts, 'key', later).setAside.map(item => item.text)).toEqual(['{']);
+    // One another tab changed stays.
+    const other = loadDraft(store(mine), 'key', now);
+    expect(pruneSetAside(store(), [{ ...left[0], project: latchProject() }], mine)).toHaveLength(1);
+    expect(other.setAside).toEqual([]);
   });
   it('removes the draft itself for a student who discards it', () => {
     const drafts = store('{');

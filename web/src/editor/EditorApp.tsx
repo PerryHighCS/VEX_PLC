@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { discardDraft, discardSetAside, draftKey, listSetAside, loadDraft, storeDraft, type Draft, type SetAside } from './draft';
+import { discardDraft, discardSetAside, draftKey, listSetAside, loadDraft, pruneSetAside, storeDraft, type Draft, type SetAside } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -46,6 +46,8 @@ export default function EditorApp() {
   const [draft] = useState(firstDraft);
   // Drafts an editor could not open, kept in this browser until the student discards each one.
   const [setAside, setSetAside] = useState(draft.setAside);
+  const keptAside = useRef(setAside);
+  useLayoutEffect(() => { keptAside.current = setAside; });
   const [discardingKept, setDiscardingKept] = useState<SetAside | null>(null);
   // The draft this editor could not open, until the student changes something or discards it. Without a copy set
   // aside, autosave waits rather than replace it.
@@ -144,7 +146,12 @@ export default function EditorApp() {
       if (text === unreadKept.current) return;
       unreadKept.current = null;
     }
-    try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); }
+    try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); return; }
+    // A set-aside draft of the ladder now kept here adds nothing, so it goes.
+    try {
+      const left = pruneSetAside(localStorage, keptAside.current, text);
+      if (left.length !== keptAside.current.length) setSetAside(left);
+    } catch { /* It stays listed, to discard by hand. */ }
   }, [text, unsaved, held, freed]);
   /**
    * Remove the unreadable draft itself, while it is still the one this editor read, and let autosave resume. False

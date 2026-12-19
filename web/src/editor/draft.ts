@@ -1,4 +1,4 @@
-import { openProject } from '../project/file';
+import { openProject, saveProject } from '../project/file';
 import type { Project } from '../project/types';
 
 export const draftKey = (base: string) => `vex-plc:ladder-draft:${base}`;
@@ -73,6 +73,13 @@ export function discardSetAside(store: Store, kept: SetAside): boolean {
   if (store.getItem(kept.key) !== kept.stored) return false;
   store.removeItem(kept.key);
   return true;
+}
+/**
+ * Remove set-aside drafts that hold the same ladder as `saved`, a draft just stored: they keep nothing more. Returns
+ * the drafts still set aside. A draft another tab changed meanwhile stays.
+ */
+export function pruneSetAside(store: Store, kept: readonly SetAside[], saved: string): SetAside[] {
+  return kept.filter(item => !(item.project && saveProject(item.project) === saved && discardSetAside(store, item)));
 }
 /** Remove the draft itself, for an unreadable one the student discards. */
 export function discardDraft(store: Store, key: string) {

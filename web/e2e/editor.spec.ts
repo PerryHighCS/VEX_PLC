@@ -842,8 +842,29 @@ test('keeps a draft an older editor set aside, and opens it', async ({ page }) =
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(':unreadable')))).toEqual([]);
   await kept.getByRole('button', { name: /^Open Newer work/ }).click();
   await expect(page.getByLabel('Program name')).toHaveValue('Newer work');
+  // Once the open ladder is kept as the draft, the set-aside copy adds nothing, so it goes.
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByLabel('Program name')).toHaveValue('Newer work');
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:')))).toEqual([]);
+});
+
+test('lists no copy an older editor left of the draft that is open', async ({ page }) => {
+  // Switching to an older editor and back left a copy of the very draft this editor reopens.
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await page.getByLabel('Program name').fill('Mine');
+  await page.getByLabel('Program name').press('Enter');
+  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? '', draftName.source);
+  await expect.poll(stored).toContain('"Mine"');
+  await page.evaluate(([source, text]) => localStorage.setItem(`${Object.keys(localStorage).find(name => new RegExp(source).test(name))!}:unreadable`, text),
+    [draftName.source, await stored()]);
+  await page.reload();
+  await expect(page.getByLabel('Program name')).toHaveValue('Mine');
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:') || key.endsWith(':unreadable')))).toEqual([]);
 });
 
 test('edits from the keyboard', async ({ page }) => {
