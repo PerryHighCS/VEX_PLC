@@ -909,6 +909,38 @@ test('keeps each tab\'s ladder in its own draft', async ({ context, page }) => {
   await expect(nameOf(page)).toHaveValue('First again');
 });
 
+test('keeps a listed draft another tab took up and changed, showing it as it is', async ({ context, page }) => {
+  const nameOf = (tab: Page) => tab.getByLabel('Program name');
+  const rename = async (tab: Page, name: string) => { await nameOf(tab).fill(name); await nameOf(tab).press('Enter'); };
+  const second = await context.newPage();
+  for (const [tab, name] of [[page, 'One'], [second, 'Two']] as const) {
+    await tab.goto('./');
+    await menu(tab, 'Load example', 'Motor latch');
+    await rename(tab, name);
+  }
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).filter(text => text.includes('"Two"')).length)).toBe(1);
+  await page.close(); await second.close();
+  const lister = await context.newPage();
+  await lister.goto('./');
+  await expect(nameOf(lister)).toHaveValue('Two');
+  const row = lister.getByRole('region', { name: 'Other drafts in this browser' }).getByRole('listitem');
+  await expect(row).toContainText('One, changed ');
+  // Another tab takes it up, changes it, and closes.
+  const taker = await context.newPage();
+  await taker.goto('./');
+  await expect(nameOf(taker)).toHaveValue('One');
+  await rename(taker, 'One changed');
+  await expect.poll(() => taker.evaluate(() => Object.values(localStorage).some(text => text.includes('"One changed"')))).toBe(true);
+  await taker.close();
+  await row.getByRole('button', { name: /^Discard One/ }).click();
+  await lister.getByRole('dialog', { name: 'Discard the draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(lister.getByRole('alert').filter({ hasText: 'Its row now shows it as it is.' })).toBeVisible();
+  await expect(row).toContainText('One changed, changed ');
+  await row.getByRole('button', { name: /^Discard One changed/ }).click();
+  await lister.getByRole('dialog', { name: 'Discard the draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(lister.getByRole('region', { name: 'Other drafts in this browser' })).toHaveCount(0);
+});
+
 test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) => {
   await page.goto('./');
   const notice = page.getByText("This browser cannot keep each tab's draft apart.");

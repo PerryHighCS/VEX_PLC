@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { discardKept, listSetAside, loadDraft, openTab, pruneKept, storeDraft, tabKey, type Locks } from '../src/editor/draft';
+import { discardKept, listSetAside, loadDraft, openTab, pruneKept, rereadKept, storeDraft, tabKey, withCopy, type Locks } from '../src/editor/draft';
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
@@ -434,6 +434,43 @@ describe('browser draft', () => {
     expect(drafts.data.has('base:tab:c')).toBe(true);
     expect(await discardKept(drafts, browser, current)).toBe(true);
     expect([...drafts.data.keys()].filter(name => name.startsWith('base:tab:c'))).toEqual([]);
+  });
+  it('opens a copied tab\'s ladder whatever the browser kept of it', () => {
+    const empty = { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] };
+    expect(withCopy(empty, undefined)).toBe(empty);
+    // Readable: it opens, unsaved, even when its unsaved mark was not stored.
+    expect(withCopy({ ...empty, project: latchProject(), unsaved: false }, mine)).toMatchObject({ project: latchProject(), unsaved: true });
+    expect(withCopy(empty, mine)).toMatchObject({ project: latchProject(), unsaved: true });
+    // Unreadable and not stored: it stays, to download or discard, and autosave waits unless a copy is set aside.
+    expect(withCopy(empty, '{')).toMatchObject({ project: null, unreadable: '{', kept: false });
+    const aside = { key: 'base:set-aside:1-a', stored: '', text: '{', keptAt: now.toISOString(), project: null };
+    expect(withCopy({ ...empty, setAside: [aside] }, '{')).toMatchObject({ unreadable: '{', kept: true });
+  });
+  it('leaves no marks behind a draft the browser would not take', async () => {
+    // A store with room for small values only.
+    const tight = store();
+    const set = tight.setItem;
+    tight.setItem = (key: string, value: string) => { if (value.length > 100) throw new DOMException('full', 'QuotaExceededError'); set(key, value); };
+    expect(() => storeDraft(tight, 'base:tab:a', mine, true, now)).toThrow();
+    expect(tight.data.size).toBe(0);
+    // An existing draft keeps its text, and is still this tab's latest.
+    storeDraft(tight, 'base:tab:b', '{}', false, now);
+    expect(() => storeDraft(tight, 'base:tab:b', mine, true, later)).toThrow();
+    expect(tight.data.get('base:tab:b')).toBe('{}');
+    // Marks left without a draft go when a tab starts, unless a tab holds that draft.
+    const drafts = store([['base:tab:gone:changed', now.toISOString()], ['base:tab:gone:unsaved', 'yes'], ['base:tab:held:changed', now.toISOString()]]);
+    await openTab(drafts, session(), locks(['base:tab:held']).tab(), 'base', { makeId: ids('x') });
+    expect([...drafts.data.keys()].filter(name => name.includes('gone') || name.includes('held'))).toEqual(['base:tab:held:changed']);
+  });
+  it('reads a closed tab\'s draft again after a refused discard', async () => {
+    const drafts = store();
+    storeDraft(drafts, 'base:tab:c', mine, true, now);
+    const listed = { key: 'base:tab:c', stored: mine, text: mine, project: latchProject(), changed: now.toISOString() };
+    storeDraft(drafts, 'base:tab:c', '{"changed": true}', true, later);
+    expect(await rereadKept(drafts, locks().tab(), listed)).toMatchObject({ key: 'base:tab:c', text: '{"changed": true}', changed: later.toISOString(), project: null });
+    expect(await rereadKept(drafts, locks(['base:tab:c']).tab(), listed)).toBeNull();
+    drafts.data.delete('base:tab:c');
+    expect(await rereadKept(drafts, locks().tab(), listed)).toBeNull();
   });
   it('drops kept drafts of a ladder kept elsewhere', async () => {
     const drafts = store();

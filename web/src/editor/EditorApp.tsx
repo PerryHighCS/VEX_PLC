@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { browserLocks, discardDraft, discardKept, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, tabKey, type Draft, type Kept } from './draft';
+import { browserLocks, discardDraft, discardKept, rereadKept, withCopy, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, tabKey, type Draft, type Kept } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -44,12 +44,8 @@ function start(): Promise<Start> {
   starting ??= (async () => {
     try {
       const { key, others, copied } = await openTab(localStorage, sessionStorage, locks, base, { untouched });
-      let draft = loadDraft(localStorage, base, key);
-      // A copied tab whose copy the browser had no room to keep still opens it.
-      if (copied !== undefined && draft.project === null && draft.unreadable === null) {
-        const opened = openProject(copied);
-        if (opened.ok) draft = { ...draft, project: opened.project, unsaved: true };
-      }
+      // A copied tab opens what it copied, whatever the browser had room to keep.
+      const draft = withCopy(loadDraft(localStorage, base, key), copied);
       return { key, draft, others, shared: !!locks.shared };
     } catch {
       return { key: tabKey(base, 'unavailable'), draft: { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }, others: [], shared: !!locks.shared };
@@ -551,9 +547,16 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
         const drop = (list: Kept[]) => list.filter(item => item.key !== kept.key);
         try {
           if (!await discardKept(localStorage, locks, kept)) {
-            if (other) setOthers(drop); else setSetAside(listSetAside(localStorage, base));
-            setError(other ? 'That draft is open in another tab, or changed there, so it was not discarded.' :
-              'That draft changed in another tab, so it was not discarded. The list now shows what this browser keeps.');
+            if (!other) {
+              setSetAside(listSetAside(localStorage, base));
+              setError('That draft changed in another tab, so it was not discarded. The list now shows what this browser keeps.');
+              return;
+            }
+            // A tab took it up since it was listed: changed and closed again, it stays listed as it is now.
+            const now = await rereadKept(localStorage, locks, kept);
+            setOthers(list => now ? list.map(item => item.key === kept.key ? now : item) : drop(list));
+            setError(now ? 'That draft changed in another tab, so it was not discarded. Its row now shows it as it is.' :
+              'That draft is open in another tab, so it was not discarded.');
             return;
           }
           if (other) { setOthers(drop); return; }

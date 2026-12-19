@@ -66,15 +66,28 @@ function setAside(store: Store, base: string, text: string, now: Date): boolean 
   const name = `${setAsidePrefix(base)}${now.getTime()}-${Math.random().toString(36).slice(2, 10)}`;
   try { store.setItem(name, JSON.stringify({ text, keptAt: now.toISOString() })); return true; } catch { return false; }
 }
+/** A tab's draft as the store holds it now, or null. */
+function readTab(store: Store, name: string): Kept | null {
+  const stored = store.getItem(name);
+  return stored === null ? null : { key: name, stored, text: stored, project: opened(stored), changed: store.getItem(changedKey(name)) };
+}
 /** Every tab's draft, most recently changed first. */
 function tabDrafts(store: Store, base: string): Kept[] {
   const drafts: Kept[] = [];
   for (const name of keys(store)) {
     if (!name.startsWith(tabPrefix(base)) || name.slice(tabPrefix(base).length).includes(':')) continue;
-    const stored = store.getItem(name);
-    if (stored !== null) drafts.push({ key: name, stored, text: stored, project: opened(stored), changed: store.getItem(changedKey(name)) });
+    const draft = readTab(store, name);
+    if (draft) drafts.push(draft);
   }
   return drafts.sort((a, b) => (b.changed ?? '').localeCompare(a.changed ?? ''));
+}
+/** Remove the marks of drafts that are gone, as a write the browser refused part way may leave, unless a tab holds them. */
+async function dropOrphans(store: Store, locks: Locks, base: string) {
+  for (const name of keys(store)) {
+    const draft = name.replace(/:(unsaved|changed)$/, '');
+    if (draft === name || !name.startsWith(tabPrefix(base)) || draft.slice(tabPrefix(base).length).includes(':')) continue;
+    if (store.getItem(draft) === null) await locks.attempt(draft, () => { if (store.getItem(draft) === null) store.removeItem(name); });
+  }
 }
 
 /**
@@ -86,6 +99,7 @@ function tabDrafts(store: Store, base: string): Kept[] {
 export async function openTab(store: Store, session: Session, locks: Locks, base: string,
   { untouched = [], makeId = newId }: { untouched?: readonly string[]; makeId?: () => string } = {}): Promise<Opened> {
   const others = async (key: string) => {
+    try { await dropOrphans(store, locks, base); } catch { /* They are tried again at the next start. */ }
     const open = await locks.held();
     const free = tabDrafts(store, base).filter(draft => draft.key !== key && !open.has(draft.key));
     try { return await pruneKept(store, locks, free, untouched); } catch { return free; }
@@ -116,6 +130,16 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
 
 /** This tab's draft key, the drafts of closed tabs, and the ladder a copied tab starts from. */
 export interface Opened { key: string; others: Kept[]; copied?: string }
+/**
+ * A copied tab's draft, from the copied text whatever the browser kept of it: a ladder to open, counted as unsaved,
+ * or one this editor cannot open, to download or discard, which autosave waits on unless a copy of it is set aside.
+ */
+export function withCopy(draft: Draft, copied: string | undefined): Draft {
+  if (copied === undefined) return draft;
+  const project = opened(copied);
+  if (project) return { ...draft, project, unreadable: null, kept: true, unsaved: true };
+  return draft.unreadable === copied ? draft : { ...draft, project: null, unreadable: copied, kept: draft.setAside.some(kept => kept.text === copied), unsaved: false };
+}
 
 /**
  * Read this tab's draft. One this editor cannot open, perhaps from a newer editor, is set aside, because the next
@@ -144,6 +168,12 @@ export async function discardKept(store: Store, locks: Locks, kept: Kept): Promi
   return kept.keptAt === undefined ? (await locks.attempt(kept.key, remove)) ?? false : remove();
 }
 /**
+ * A closed tab's draft as the store holds it now, read holding its lock: null when it is gone, or a tab has it open.
+ */
+export async function rereadKept(store: Store, locks: Locks, kept: Kept): Promise<Kept | null> {
+  return (await locks.attempt(kept.key, () => readTab(store, kept.key))) ?? null;
+}
+/**
  * Remove kept drafts whose ladder is one of `texts`, such as the draft just stored: they keep nothing more. Returns
  * the drafts still kept. A draft another tab changed or took up meanwhile stays.
  */
@@ -160,8 +190,13 @@ export function discardDraft(store: Store, key: string) {
 }
 /** Store a draft. Its time goes first: if that fails nothing changed, and if a later write fails it is still the latest. */
 export function storeDraft(store: Store, key: string, text: string, unsaved: boolean, now = new Date()) {
+  const existed = store.getItem(key) !== null;
   store.setItem(changedKey(key), now.toISOString());
-  store.setItem(key, text);
+  try { store.setItem(key, text); } catch (cause) {
+    // A new draft the browser would not take leaves no time behind it.
+    if (!existed) try { store.removeItem(changedKey(key)); } catch { /* Removed at a later start. */ }
+    throw cause;
+  }
   store.setItem(unsavedKey(key), unsaved ? 'yes' : 'no');
 }
 
