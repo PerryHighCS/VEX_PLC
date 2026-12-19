@@ -279,6 +279,10 @@ int main() {
   monitor.touch(true, px, py, 61100); monitor.touch(false, 0, 0, 61110);
   monitor.touch(true, 5, monitor.headings()[0].area.y + 5, 61200); monitor.touch(false, 0, 0, 61210);
   check(monitor.detail() == TagMonitor::no_tag, "a tap on a heading clears it");
+  // With one page there are no arrows: a tap where they would be is off the tags, and clears it.
+  monitor.touch(true, px, py, 61220); monitor.touch(false, 0, 0, 61230);
+  monitor.touch(true, TagMonitor::next_button.x + 5, TagMonitor::next_button.y + 5, 61240); monitor.touch(false, 0, 0, 61250);
+  check(monitor.detail() == TagMonitor::no_tag, "a tap where the arrows would be clears it on one page");
   monitor.touch(true, px, py, 61300); monitor.touch(false, 0, 0, 61310);
   monitor.update(bits, numbers, 61400, 7);
   screen.clear();

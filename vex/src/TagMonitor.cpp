@@ -241,7 +241,7 @@ TagMonitor::Action TagMonitor::touch(bool pressing, int x, int y, std::uint64_t 
     }
     else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; page_pending_ = true; detail_ = no_tag; }
     else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; page_pending_ = true; detail_ = no_tag; }
-    else if (!test_button.contains(x, y) && !previous_button.contains(x, y) && !next_button.contains(x, y)) {
+    else if (!test_button.contains(x, y) && (pages_ <= 1 || (!previous_button.contains(x, y) && !next_button.contains(x, y)))) {
       // A cell shows its tag in the header; the same cell again, or anywhere else, puts the header back.
       std::size_t tapped = no_tag;
       for (const auto& cell : cells_) if (cell.page == page_ && cell.area.contains(x, y)) tapped = cell.tag;
