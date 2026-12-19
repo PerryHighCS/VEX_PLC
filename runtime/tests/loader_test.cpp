@@ -370,7 +370,8 @@ int main() {
   // Math: two values and a destination, typed as MOVE's are.
   {
     auto d = counting(); d["networks"][1]["evaluate"][1] = Json::array({"DIV", "Count", -7, "Count"});
-    const auto& math = accept(d, "DIV").program.networks[1].evaluate[1];
+    const auto divided = accept(d, "DIV");
+    const auto& math = divided.program.networks[1].evaluate[1];
     check(math.opcode == Opcode::divide && math.operand == 3 && math.left.tag == 3 && math.right.number == -7 && math.source_node_id == 8, "DIV resolves");
     const std::pair<const char*, Opcode> ops[] = {{"ADD", Opcode::add}, {"SUB", Opcode::subtract}, {"MUL", Opcode::multiply}, {"MOD", Opcode::modulo}};
     for (const auto& [name, op] : ops) {
