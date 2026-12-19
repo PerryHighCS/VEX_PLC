@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { discardKept, listSetAside, loadDraft, openTab, pruneKept, rereadKept, storeDraft, tabKey, withCopy, type Locks } from '../src/editor/draft';
+import { browserLocks, discardKept, listOthers, listSetAside, loadDraft, openTab, pruneKept, rereadKept, storeDraft, tabKey, withCopy, type Locks } from '../src/editor/draft';
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
@@ -500,6 +500,32 @@ describe('browser draft', () => {
     expect(await rereadKept(drafts, locks(['base:tab:c']).tab(), listed)).toBeNull();
     drafts.data.delete('base:tab:c');
     expect(await rereadKept(drafts, locks().tab(), listed)).toBeNull();
+  });
+  it('drops a closed draft only while this tab\'s draft still holds its ladder', async () => {
+    const drafts = store();
+    storeDraft(drafts, 'base:tab:mine', mine, true, later);
+    storeDraft(drafts, 'base:tab:c', mine, true, now);
+    const closed = { key: 'base:tab:c', stored: mine, text: mine, project: latchProject(), changed: now.toISOString() };
+    // A later autosave replaced this tab's copy before the removal ran: the closed draft stays.
+    storeDraft(drafts, 'base:tab:mine', '{"later": true}', true, later);
+    expect(await pruneKept(drafts, locks().tab(), [closed], [mine], { key: 'base:tab:mine', text: mine })).toHaveLength(1);
+    expect(drafts.data.has('base:tab:c')).toBe(true);
+    storeDraft(drafts, 'base:tab:mine', mine, true, later);
+    expect(await pruneKept(drafts, locks().tab(), [closed], [mine], { key: 'base:tab:mine', text: mine })).toHaveLength(0);
+  });
+  it('lists the drafts no open tab holds, and without locks removes none of them', async () => {
+    const drafts = store();
+    for (const id of ['mine', 'open', 'closed']) storeDraft(drafts, tabKey('base', id), mine, true, now);
+    expect((await listOthers(drafts, locks([tabKey('base', 'open')]).tab(), 'base', tabKey('base', 'mine'))).map(item => item.key)).toEqual([tabKey('base', 'closed')]);
+    // A browser without Web Locks.
+    vi.stubGlobal('navigator', {});
+    const without = browserLocks();
+    vi.unstubAllGlobals();
+    expect(without.shared).toBe(true);
+    const [closed] = (await listOthers(drafts, without, 'base', tabKey('base', 'mine'))).filter(item => item.key === tabKey('base', 'closed'));
+    expect(await discardKept(drafts, without, closed)).toBe(false);
+    expect(await pruneKept(drafts, without, [closed], [mine])).toHaveLength(1);
+    expect(drafts.data.has(tabKey('base', 'closed'))).toBe(true);
   });
   it('drops kept drafts of a ladder kept elsewhere', async () => {
     const drafts = store();

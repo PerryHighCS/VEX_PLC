@@ -956,6 +956,26 @@ test('keeps each tab apart when the browser refuses session storage', async ({ c
   await expect(page.getByText('could not keep a draft')).toHaveCount(0);
 });
 
+test('lists a tab\'s draft once that tab closes, when this one is back in focus', async ({ context, page }) => {
+  const nameOf = (tab: Page) => tab.getByLabel('Program name');
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  const other = await context.newPage();
+  await other.goto('./');
+  await menu(other, 'Load example', 'Motor latch');
+  await nameOf(other).fill('Closed later');
+  await nameOf(other).press('Enter');
+  await expect.poll(() => other.evaluate(() => Object.values(localStorage).some(text => text.includes('"Closed later"')))).toBe(true);
+  const list = page.getByRole('region', { name: 'Other drafts in this browser' });
+  await expect(list).toHaveCount(0);
+  await other.close();
+  // The closed tab lets go of its lock soon after; each return to this tab reads the list again.
+  await expect.poll(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    return list.getByRole('listitem').filter({ hasText: 'Closed later, changed ' }).count();
+  }).toBe(1);
+});
+
 test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) => {
   await page.goto('./');
   const notice = page.getByText("This browser cannot keep each tab's draft apart.");
@@ -965,6 +985,19 @@ test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) =
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined }));
   await page.reload();
   await expect(notice).toBeVisible();
+  // Nor can it tell an open tab's draft from a closed one, so it offers no Discard for them.
+  await menu(page, 'Load example', 'Motor latch');
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(text => text.includes('"Motor latch"')))).toBe(true);
+  await page.evaluate(() => {
+    const base = Object.keys(localStorage).find(name => /:tab:[^:]+$/.test(name))!.replace(/:tab:[^:]+$/, '');
+    localStorage.setItem(`${base}:tab:other`, localStorage.getItem(Object.keys(localStorage).find(name => /:tab:[^:]+$/.test(name))!)!.replace('"Motor latch"', '"Elsewhere"'));
+    localStorage.setItem(`${base}:tab:other:changed`, '2000-01-01T00:00:00.000Z');
+  });
+  await page.reload();
+  const others = page.getByRole('region', { name: 'Other drafts in this browser' }).getByRole('listitem');
+  await expect(others.filter({ hasText: 'Elsewhere' })).toHaveCount(1);
+  await expect(others.getByRole('button', { name: /^Discard / })).toHaveCount(0);
+  await expect(others.getByRole('button', { name: /^Download / }).first()).toBeVisible();
   await add(page, 'Normally open');
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(name => /:tab:[^:]+$/.test(name)))).toBe(true);
 });

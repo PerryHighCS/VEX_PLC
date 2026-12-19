@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { browserLocks, discardDraft, discardKept, rereadKept, withCopy, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, type Draft, type Kept } from './draft';
+import { browserLocks, discardDraft, discardKept, listOthers, rereadKept, withCopy, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, type Draft, type Kept } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -81,6 +81,18 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
   const [others, setOthers] = useState(closed);
   const keptOthers = useRef(others);
   useLayoutEffect(() => { keptOthers.current = others; });
+  // Other tabs close while this one is open, so the list is read again whenever this tab comes back into focus.
+  useEffect(() => {
+    if (key === null) return;
+    const refresh = () => {
+      void (async () => {
+        const free = await listOthers(localStorage, locks, base, key);
+        setOthers(await pruneKept(localStorage, locks, free, untouched));
+      })().catch(() => { /* The list stays as it was. */ });
+    };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [key]);
   const [discardingKept, setDiscardingKept] = useState<{ kept: Kept; other: boolean } | null>(null);
   // The draft this editor could not open, until the student changes something or discards it. Without a copy set
   // aside, autosave waits rather than replace it.
@@ -183,7 +195,8 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
     try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); return; }
     // A set-aside draft, or a closed tab's, of the ladder now kept here adds nothing, so it goes.
     const prune = async (list: Kept[], set: (change: (list: Kept[]) => Kept[]) => void) => {
-      const left = new Set((await pruneKept(localStorage, locks, list, [text])).map(item => item.key));
+      // Only while this tab's draft still holds the ladder: a later autosave may have replaced it.
+      const left = new Set((await pruneKept(localStorage, locks, list, [text], { key, text })).map(item => item.key));
       if (left.size !== list.length) set(current => current.filter(item => left.has(item.key) || !list.includes(item)));
     };
     void prune(keptAside.current, setSetAside).catch(() => { /* It stays listed, to discard by hand. */ });
@@ -472,7 +485,7 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
               {' '}{others.length === 1 ? 'It stays' : 'Each stays'} in this browser until you open it here or discard it.</>}
             label={kept => `${kept.project?.name ?? 'Draft'}${kept.changed ? `, changed ${new Date(kept.changed).toLocaleString()}` : ''}`} file="draft.json"
             onOpen={kept => unlessUnsaved('Opening another draft', () => replace(kept.project!, `Opened the draft ${kept.project!.name}.`))}
-            onDiscard={kept => setDiscardingKept({ kept, other: true })} />}
+            onDiscard={shared ? undefined : kept => setDiscardingKept({ kept, other: true })} />}
         </section>
         <div className="edit-bar">
           <div className="toolbar" role="group" aria-label="Add to ladder">
@@ -591,7 +604,8 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
 /** Drafts kept in this browser beside this tab's own, each to open, download, or discard. */
 function KeptList({ id, title, note, kept, label, file, onOpen, onDiscard }: {
   id: string; title: string; note: ReactNode; kept: Kept[]; label: (kept: Kept) => string; file: string;
-  onOpen: (kept: Kept) => void; onDiscard: (kept: Kept) => void;
+  // Without onDiscard, as without locks, nothing here can be discarded.
+  onOpen: (kept: Kept) => void; onDiscard?: (kept: Kept) => void;
 }) {
   return <section className="set-aside" aria-labelledby={id}>
     <h3 id={id}>{title}</h3>
@@ -604,7 +618,7 @@ function KeptList({ id, title, note, kept, label, file, onOpen, onDiscard }: {
           {item.project && <button type="button" className="secondary" aria-label={`Open ${name}`} onClick={() => onOpen(item)}>Open</button>}
           <button type="button" className="secondary" aria-label={`Download ${name}`}
             onClick={() => save(new Blob([item.text], { type: 'application/json' }), file)}>Download</button>
-          <button type="button" className="secondary" aria-label={`Discard ${name}`} onClick={() => onDiscard(item)}>Discard</button>
+          {onDiscard && <button type="button" className="secondary" aria-label={`Discard ${name}`} onClick={() => onDiscard(item)}>Discard</button>}
         </li>;
       })}
     </ul>

@@ -100,8 +100,7 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
   { untouched = [], makeId = newId }: { untouched?: readonly string[]; makeId?: () => string } = {}): Promise<Opened> {
   const others = async (key: string) => {
     try { await dropOrphans(store, locks, base); } catch { /* They are tried again at the next start. */ }
-    const open = await locks.held();
-    const free = tabDrafts(store, base).filter(draft => draft.key !== key && !open.has(draft.key));
+    const free = await listOthers(store, locks, base, key);
     try { return await pruneKept(store, locks, free, untouched); } catch { return free; }
   };
   const begin = async (key: string) => {
@@ -131,6 +130,11 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
   return begin(fresh);
 }
 
+/** The drafts no open tab holds, other than `key`, most recently changed first. */
+export async function listOthers(store: Store, locks: Locks, base: string, key: string): Promise<Kept[]> {
+  const open = await locks.held();
+  return tabDrafts(store, base).filter(draft => draft.key !== key && !open.has(draft.key));
+}
 /** This tab's draft key, the drafts of closed tabs, and the ladder a copied tab starts from. */
 export interface Opened { key: string; others: Kept[]; copied?: string }
 /**
@@ -161,11 +165,14 @@ export function loadDraft(store: Store, base: string, key: string, now = new Dat
 }
 /**
  * Remove a kept draft, only while its key still holds what was listed and, for a tab's draft, no tab has taken it up:
- * the check and the removal hold its lock. False if it changed or is open; throws if the store fails.
+ * the check and the removal hold its lock. Without locks no tab's draft is removed, since an open one cannot be told
+ * from a closed one. With `copy`, only while that key still holds that text, the copy that makes it unneeded. False
+ * if it was not removed; throws if the store fails.
  */
-export async function discardKept(store: Store, locks: Locks, kept: Kept): Promise<boolean> {
+export async function discardKept(store: Store, locks: Locks, kept: Kept, copy?: { key: string; text: string }): Promise<boolean> {
   const remove = () => {
     if (store.getItem(kept.key) !== kept.stored) return false;
+    if (copy && store.getItem(copy.key) !== copy.text) return false;
     discardDraft(store, kept.key);
     return true;
   };
@@ -178,12 +185,13 @@ export async function rereadKept(store: Store, locks: Locks, kept: Kept): Promis
   return (await locks.attempt(kept.key, () => readTab(store, kept.key))) ?? null;
 }
 /**
- * Remove kept drafts whose ladder is one of `texts`, such as the draft just stored: they keep nothing more. Returns
- * the drafts still kept. A draft another tab changed or took up meanwhile stays.
+ * Remove kept drafts whose ladder is one of `texts`: they keep nothing more. With `copy`, the draft just stored, a
+ * removal also needs that key to hold that text still, so a later autosave cannot leave no copy at all. Returns the
+ * drafts still kept. A draft another tab changed or took up meanwhile stays.
  */
-export async function pruneKept(store: Store, locks: Locks, kept: readonly Kept[], texts: readonly string[]): Promise<Kept[]> {
+export async function pruneKept(store: Store, locks: Locks, kept: readonly Kept[], texts: readonly string[], copy?: { key: string; text: string }): Promise<Kept[]> {
   const left: Kept[] = [];
-  for (const item of kept) if (!(item.project && texts.includes(saveProject(item.project)) && await discardKept(store, locks, item))) left.push(item);
+  for (const item of kept) if (!(item.project && texts.includes(saveProject(item.project)) && await discardKept(store, locks, item, copy))) left.push(item);
   return left;
 }
 /** Remove a draft. */
@@ -209,7 +217,8 @@ export function storeDraft(store: Store, key: string, text: string, unsaved: boo
 /** navigator.locks, holding each lock taken until the page closes. Without them, every draft counts as free. */
 export function browserLocks(): Locks {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  if (!locks) return { held: async () => new Set(), take: async () => true, attempt: async (_, act) => act(), shared: true };
+  // Without locks a tab cannot tell another tab's open draft from a closed one, so it removes none.
+  if (!locks) return { held: async () => new Set(), take: async () => true, attempt: async () => null, shared: true };
   return {
     attempt: (name, act) => locks.request(name, { ifAvailable: true }, lock => lock === null ? null : act()),
     held: async () => new Set(((await locks.query()).held ?? []).map(lock => lock.name).filter((name): name is string => !!name)),
