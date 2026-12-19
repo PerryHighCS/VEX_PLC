@@ -286,7 +286,7 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
   // A bit is refused where an integer belongs, and the reverse is named on the drawing.
   await rungs(page).getByRole('button', { name: /^Greater than compare contact/ }).click();
   await tagField.fill('Lamp');
-  await expect(page.getByRole('alert').filter({ hasText: 'Lamp is a bit. This needs an integer tag.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Lamp is a bit. This needs an integer, timer, or counter tag.' })).toBeVisible();
   await tagField.press('Escape');
 
   // Rung 2: Lamp moves the tag Limit, a new integer, into Count.
@@ -300,7 +300,7 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
   await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Move' }).click();
   await tagField.fill('Count');
   await tagField.press('Enter');
-  await page.getByLabel('Value to move: a number or a tag').selectOption('An integer tag');
+  await page.getByLabel('Value to move: a number or a tag').selectOption('A tag');
   const valueTag = page.getByRole('combobox', { name: 'Value to move tag' });
   await valueTag.fill('Limit');
   await page.getByRole('option', { name: 'New integer “Limit”' }).click();
@@ -335,6 +335,84 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
   expect(readFileSync(await downloaded(page, 'Save'), 'utf8')).toBe(text);
 });
 
+test('builds a timer, a counter, and a Reset coil, names wrong types, and runs them in the C++ runtime', async ({ page }) => {
+  await page.goto('./');
+  await page.getByLabel('Program name').fill('Timing');
+  // A timer from the Tags tab: internal, with neither a port nor a start value.
+  await tab(page, 'Tags').click();
+  await page.getByLabel('New tag name').fill('Delay');
+  await page.getByLabel('New tag type').selectOption('Timer');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await expect(page.getByLabel('Type of Delay')).toHaveValue('timer');
+  await expect(page.getByRole('row').filter({ has: page.getByLabel('Type of Delay') })).toContainText('No port needed');
+  await tab(page, 'Ladder').click();
+
+  // Rung 1: Go runs Delay, an on-delay timer with a 1500 ms preset. A bit is refused for the timer.
+  await add(page, 'Normally open'); await useTag(page, 'Go', 'input');
+  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
+  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'On-delay timer' }).click();
+  await expect(toolbar(page).getByRole('button', { name: 'On-delay timer' })).toHaveAttribute('title', 'Add an on-delay timer coil');
+  await tagField(page).fill('Go');
+  await expect(page.getByRole('alert').filter({ hasText: 'Go is a bit. This needs a timer tag.' })).toBeVisible();
+  await useTag(page, 'Delay');
+  const preset = page.getByRole('textbox', { name: 'Preset (milliseconds), number' });
+  await preset.fill('1500');
+  await preset.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^On-delay timer coil, Delay, 1500 ms/ })).toBeVisible();
+
+  // Rung 2: each time Delay finishes, Hits, a new counter, counts up toward 2.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  await add(page, 'Normally open'); await useTag(page, 'Delay');
+  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
+  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Count up' }).click();
+  await useTag(page, 'Hits', 'counter');
+  const count = page.getByRole('textbox', { name: 'Preset, number' });
+  await count.fill('2');
+  await count.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^Count up coil, Hits, preset 2/ })).toBeVisible();
+
+  // Rung 3: Clear resets Hits. A timer coil cannot use the counter, and a second runner is named.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  await add(page, 'Normally open'); await useTag(page, 'Clear', 'input');
+  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
+  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Reset timer or counter' }).click();
+  await useTag(page, 'Hits');
+  await page.getByLabel('Coil type', { exact: true }).selectOption('ctu');
+  await expect(rungs(page).getByRole('button', { name: /^Count up coil, Hits, preset 0\. Problem: Another counter coil already counts Hits/ })).toBeVisible();
+  await page.getByLabel('Coil type', { exact: true }).selectOption('ton');
+  await expect(rungs(page).getByRole('button', { name: /^On-delay timer coil, Hits, 0 ms\. Problem: Hits is a counter\./ })).toBeVisible();
+  await page.getByLabel('Coil type', { exact: true }).selectOption('res');
+  await expect(rungs(page).getByRole('button', { name: /^Reset timer or counter coil, Hits$/ })).toBeVisible();
+
+  // Rung 4: Light shows the counter's done bit.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  await add(page, 'Normally open'); await useTag(page, 'Hits');
+  await add(page, 'Coil'); await useTag(page, 'Light', 'output');
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('timer-counter.png') });
+
+  const saved = JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
+  expect(saved.tags.filter(tag => tag.type)).toEqual([
+    { name: 'Delay', role: 'internal', comment: '', type: 'timer' }, { name: 'Hits', role: 'internal', comment: '', type: 'counter' }]);
+
+  await setUp(page, 'Go', 'A');
+  await setUp(page, 'Clear', 'B');
+  await setUp(page, 'Light', 'H', 'led');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).networks.map((network: { evaluate: unknown[] }) => network.evaluate)).toEqual([
+    [['CONST', true], ['READ', 'Go'], ['AND'], ['TON', 'Delay', 1500]],
+    [['CONST', true], ['READ', 'Delay'], ['AND'], ['CTU', 'Hits', 2]],
+    [['CONST', true], ['READ', 'Clear'], ['AND'], ['RES', 'Hits']],
+    [['CONST', true], ['READ', 'Hits'], ['AND'], ['WRITE', 'Light']],
+  ]);
+  // Go is held for 1500 ms twice; the second finish counts Hits to 2, which lights Light until Clear.
+  const steps: [Record<string, boolean>, number][] = [
+    [{ Go: true }, 0], [{ Go: true }, 1500], [{}, 1520], [{ Go: true }, 1540], [{ Go: true }, 3040], [{ Clear: true }, 3060]];
+  const scans = runNative(program, steps.map(([inputs]) => inputs), steps.map(([, time]) => time));
+  expect(scans.map(scan => (scan.Hits as { value: number }).value)).toEqual([0, 1, 1, 1, 2, 0]);
+  expect(scans.map(scan => scan.Light)).toEqual([false, false, false, false, true, false]);
+});
+
 test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Program menu' }).click();
@@ -342,13 +420,14 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(10);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(12);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
   await expect(dialog.getByRole('button', { name: 'Motor latch' })).toHaveAccessibleDescription(/Needs 2 buttons and a motor\.$/);
+  await expect(dialog.getByRole('button', { name: 'Timer and counter test' })).toHaveAccessibleDescription(/Needs 2 buttons and 2 LEDs\.$/);
   await page.screenshot({ path: test.info().outputPath('examples-dialog.png') });
   const section = dialog.getByLabel('Section');
   await expect(section).toHaveValue('');
@@ -361,7 +440,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(4);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(5);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();

@@ -9,10 +9,16 @@ import ConfirmDialog from './ConfirmDialog';
 import { icons } from './LadderCanvas';
 import SetupPopup from './SetupPopup';
 import { addTag, deleteTag, kindOf, renameTag, setHardware, setInitial, setTagKind, tagNameProblem, tagUses, updateTag, type TagKind } from './edit';
-import { integerRange, isInteger } from '../project/types';
+import { integerRange, tagClass, type ProjectTag as Tag } from '../project/types';
+import { classNames } from '../compiler/ladder';
 
-/** Bits are inputs, outputs, or internal; integers are internal, holding a whole number. */
-export const kindNames: Record<TagKind, string> = { input: 'Input', output: 'Output', internal: 'Internal bit', integer: 'Integer' };
+/** Bits are inputs, outputs, or internal; integers, timers, and counters are internal. */
+export const kindNames: Record<TagKind, string> = {
+  input: 'Input', output: 'Output', internal: 'Internal bit', integer: 'Integer', timer: 'Timer', counter: 'Counter',
+};
+/** What each tag that is not a bit is, for motor settings, which need a bit. */
+export const notBits = (tags: readonly Tag[]) =>
+  new Map(tags.flatMap(tag => tagClass(tag) === 'bit' ? [] : [[tag.name, classNames[tagClass(tag)]] as const]));
 
 /** A whole number an integer tag can hold, typed with an optional minus sign; null for anything else. */
 export function readWhole(text: string): number | null {
@@ -62,10 +68,10 @@ export function hardwareErrors(project: Project) {
   const uses = tagUses(project);
   const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
   const names = project.tags.map(tag => tag.name);
-  const integers = project.tags.filter(isInteger).map(tag => tag.name);
-  const onLadder = validateAssignments(used, project.hardware, names, integers);
+  const others = notBits(project.tags);
+  const onLadder = validateAssignments(used, project.hardware, names, others);
   return (tag: HardwareTag) =>
-    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, integers)).errors[tag.name];
+    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, others)).errors[tag.name];
 }
 
 export function TagTable({ project, onChange }: {
@@ -101,7 +107,7 @@ export function TagTable({ project, onChange }: {
               {ready ? <><span aria-hidden="true">✓ </span><span className="visually-hidden">Set up, </span>{deviceNames[draft.device]}, port {draft.port}</> :
                 draft.port ? 'Needs attention' : 'Set up'}
             </>}>
-              <Assignment tag={physical} draft={draft} errors={errors} tagNames={project.tags.filter(item => item.type !== 'int').map(item => item.name)}
+              <Assignment tag={physical} draft={draft} errors={errors} tagNames={project.tags.filter(item => !item.type).map(item => item.name)}
                 onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} />
             </SetupPopup> : tag.type === 'int' ? <CommitField label={`Start value of ${tag.name}`} prefix="Starts at" value={String(tag.initial ?? 0)}
               onCommit={text => {

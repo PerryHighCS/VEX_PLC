@@ -136,9 +136,12 @@ describe('motor directions', () => {
     // An integer tag cannot set a direction; a bit beside it still can.
     const names = ['I0', 'I1', 'Q0', 'Count'];
     const withInteger = (directionTag: string) =>
-      validateAssignments(tags, { ...assigned(), Q0: motor({ direction: 'tag', directionTag }) }, names, ['Count']);
+      validateAssignments(tags, { ...assigned(), Q0: motor({ direction: 'tag', directionTag }) }, names, new Map([['Count', 'an integer tag']]));
     expect(withInteger('Count').errors.Q0.direction).toBe('Count is an integer tag. Choose a bit to set the direction.');
     expect(withInteger('I1').ok).toBe(true);
+    const timer = validateAssignments(tags, { ...assigned(), Q0: motor({ direction: 'tag', directionTag: 'Delay' }) }, ['I0', 'I1', 'Q0', 'Delay'],
+      new Map([['Delay', 'a timer']]));
+    expect(timer.errors.Q0.direction).toBe('Delay is a timer. Choose a bit to set the direction.');
     expect(validateAssignments(tags, { ...assigned(), Q0: { ...motor({ direction: 'tag', directionTag: 'I1' }), device: 'threeWireMotor', port: 'C' } }))
       .toMatchObject({ ok: true, hardware: { Q0: { device: 'threeWireMotor', direction: { tag: 'I1' } } } });
     // A motor moving to a position has no direction, so the setting is not checked.
@@ -163,7 +166,7 @@ describe('motor directions', () => {
     expect(run({ stopTag: 'I1' })).toMatchObject({ ok: true, hardware: { Q0: { mode: 'run', stopMode: { tag: 'I1' } } } });
     expect(run({ stopTag: '' }).errors.Q0.stopMode).toContain('Choose the tag that sets the stop mode');
     expect(run({ stopTag: 'Q0' }).errors.Q0.stopMode).toContain('cannot set its own stop mode');
-    expect(validateAssignments(tags, { ...assigned(), Q0: motor({ stopMode: 'tag', stopTag: 'Count' }) }, ['I0', 'I1', 'Q0', 'Count'], ['Count'])
+    expect(validateAssignments(tags, { ...assigned(), Q0: motor({ stopMode: 'tag', stopTag: 'Count' }) }, ['I0', 'I1', 'Q0', 'Count'], new Map([['Count', 'an integer tag']]))
       .errors.Q0.stopMode).toBe('Count is an integer tag. Choose a bit to set the stop mode.');
     expect(run({ stopTag: 'I1', mode: 'position', targetPositionDeg: '90' }).errors.Q0.stopMode).toContain('needs a fixed stop mode');
     // An MC29 has no stop mode, so the setting is not checked.

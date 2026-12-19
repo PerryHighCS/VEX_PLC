@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { isCoilType, isIntegerType, projectLimits, type CompareType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
+import { hasValue, isCoilType, isCompareType, isCounterType, isTimerType, projectLimits, type CompareType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
 import { dropSlotAt, rungSlotAt, stretchBy, stretchCells, type StretchCells } from './drag';
@@ -13,29 +13,38 @@ export const leafNames: Record<LeafType, string> = {
   eq: 'Equal compare contact', ne: 'Not equal compare contact', gt: 'Greater than compare contact',
   ge: 'Greater or equal compare contact', lt: 'Less than compare contact', le: 'Less or equal compare contact',
   coil: 'Coil', set: 'Set coil', reset: 'Reset coil', move: 'Move coil',
+  ton: 'On-delay timer coil', tof: 'Off-delay timer coil', tp: 'Pulse timer coil',
+  ctu: 'Count up coil', ctd: 'Count down coil', res: 'Reset timer or counter coil',
 };
 export const shortNames: Record<LeafType, string> = {
   no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge', falling: 'Falling edge',
   eq: 'Equal', ne: 'Not equal', gt: 'Greater than', ge: 'Greater or equal', lt: 'Less than', le: 'Less or equal',
   coil: 'Coil', set: 'Set', reset: 'Reset', move: 'Move',
+  ton: 'On-delay timer', tof: 'Off-delay timer', tp: 'Pulse timer', ctu: 'Count up', ctd: 'Count down', res: 'Reset timer or counter',
 };
+/** The IEC 61131-3 name written inside a timer, counter, or Reset coil. */
+export const blockNames: Partial<Record<LeafType, string>> = { ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD', res: 'RES' };
 /** How each compare reads between its two sides. */
 export const compareSigns: Record<CompareType, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' };
 const valueText = (value: Value | undefined) => typeof value === 'number' ? String(value) : value || '?';
-/** The whole statement a compare or Move makes, for screen readers and tooltips. */
+/** A timer's preset in milliseconds, or a counter's preset. */
+const presetText = (leaf: Leaf) => isTimerType(leaf.type) ? `${valueText(leaf.value)} ms` : `preset ${valueText(leaf.value)}`;
+/** The whole statement an element with a value makes, for screen readers and tooltips. */
 export function leafLabel(leaf: Leaf): string {
   const tag = leaf.tag || '?';
   if (leaf.type === 'move') return `${valueText(leaf.value)} → ${tag}`;
-  if (isIntegerType(leaf.type)) return `${tag} ${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  if (isCompareType(leaf.type)) return `${tag} ${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  if (isTimerType(leaf.type) || isCounterType(leaf.type)) return `${tag}, ${presetText(leaf)}`;
   return tag;
 }
 /**
- * What a compare or Move shows below its symbol, so its tag above keeps the full width: the compare's sign and
- * value, or where a Move's value comes from. Null for other elements.
+ * What an element with a value shows below its symbol, so its tag above keeps the full width: a compare's sign
+ * and value, where a Move's value comes from, or a timer's or counter's preset. Null for other elements.
  */
 export function leafDetail(leaf: Leaf): string | null {
   if (leaf.type === 'move') return `from ${valueText(leaf.value)}`;
-  if (isIntegerType(leaf.type)) return `${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  if (isCompareType(leaf.type)) return `${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  if (isTimerType(leaf.type) || isCounterType(leaf.type)) return presetText(leaf);
   return null;
 }
 /** Letters drawn inside the symbol, as in IEC 61131-3: P and N edges, S and R coils. */
@@ -55,10 +64,13 @@ const letters: Partial<Record<LeafType, string>> = {
 };
 export function LeafSymbol({ type }: { type: LeafType }) {
   return <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">
-    {isCoilType(type) ? <path d="M0 16H21M43 16H64M27 4C19 11 19 21 27 28M37 4C45 11 45 21 37 28" /> :
+    {/* A timer, counter, or Reset coil spreads its arcs to fit its name between them. */}
+    {blockNames[type] ? <path d="M0 16H11M53 16H64M17 4C9 11 9 21 17 28M47 4C55 11 55 21 47 28" /> :
+      isCoilType(type) ? <path d="M0 16H21M43 16H64M27 4C19 11 19 21 27 28M37 4C45 11 45 21 37 28" /> :
       <path d="M0 16H24M40 16H64M24 4V28M40 4V28" />}
     {type === 'nc' && <path d="M20 28L44 4" />}
     {letters[type] && <path className="leaf-letter" d={letters[type]} />}
+    {blockNames[type] && <text className="leaf-name" x="32" y="20" textAnchor="middle">{blockNames[type]}</text>}
   </svg>;
 }
 
@@ -412,13 +424,13 @@ export default function LadderCanvas({ project, sel, problems, warnings, onSelec
     const comment = project.tags.find(tag => tag.name === leaf.tag)?.comment;
     return <span className="leaf-cell" data-cell={key}><button type="button"
       className={`leaf${trouble ? ' has-problem' : caution ? ' has-warning' : ''}`} data-stop={key}
-      aria-pressed={key === selected} title={[isIntegerType(leaf.type) ? leafLabel(leaf) : leaf.tag, comment, ...(trouble ?? []), ...(caution ?? []).map(text => `Warning: ${text}`)].filter(Boolean).join('\n')}
-      aria-label={`${leafNames[leaf.type]}, ${isIntegerType(leaf.type) ? leafLabel(leaf) : leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
+      aria-pressed={key === selected} title={[hasValue(leaf.type) ? leafLabel(leaf) : leaf.tag, comment, ...(trouble ?? []), ...(caution ?? []).map(text => `Warning: ${text}`)].filter(Boolean).join('\n')}
+      aria-label={`${leafNames[leaf.type]}, ${hasValue(leaf.type) ? leafLabel(leaf) : leaf.tag || 'no tag'}${trouble ? `. Problem: ${trouble.join(' ')}` : ''}${caution ? `. Warning: ${caution.join(' ')}` : ''}`}
       onClick={event => { event.stopPropagation(); choose(at); }} onDoubleClick={() => { if (!previewing) onEdit(); }}
       onPointerDown={event => begin(event, { kind: 'element', from: at, x: event.clientX, y: event.clientY, moved: false })}>
       <span className="leaf-tag">{leaf.tag || '?'}</span>
       <LeafSymbol type={leaf.type} />
-      {isIntegerType(leaf.type) && <span className={`leaf-detail${typeof leaf.value === 'number' ? ' is-number' : ''}`}>{leafDetail(leaf)}</span>}
+      {hasValue(leaf.type) && <span className={`leaf-detail${typeof leaf.value === 'number' ? ' is-number' : ''}`}>{leafDetail(leaf)}</span>}
     </button>
     {key === selected && <DeleteHere label="Delete selected element" onClick={() => removeAt(at)} />}</span>;
   }

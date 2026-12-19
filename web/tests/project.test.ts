@@ -120,7 +120,7 @@ describe('project files', () => {
     ['a blank name', changed(d => { d.name = ' '; }), 'project name'],
     ['duplicate tags', changed(d => { d.tags.push(d.tags[0]); }), 'Duplicate tag: I0'],
     ['an unknown role', changed(d => { d.tags[0].role = 'sensor'; }), 'invalid role'],
-    ['an unsupported element', changed(d => { d.rungs[0].elements[1].type = 'ton'; }), 'unsupported element ton'],
+    ['an unsupported element', changed(d => { d.rungs[0].elements[1].type = 'timer'; }), 'unsupported element timer'],
     ['an unknown element tag', changed(d => { d.rungs[0].elements[1].tag = 'X9'; }), 'Element 3: unknown tag'],
     ['duplicate IDs', changed(d => { d.rungs[0].elements[1].id = 4; }), 'Duplicate element ID: 4'],
     ['a rung ID reused by an element', changed(d => { d.rungs[0].id = 4; }), 'Duplicate element ID: 4'],
@@ -138,6 +138,34 @@ describe('project files', () => {
     let nested: Element[] = [];
     for (let i = 0; i <= projectLimits.branchDepth; ++i) nested = [branch(nested, [])];
     expect(rejected(project([nested], []))).toContain('nested too deeply');
+  });
+});
+
+describe('timer and counter tags in project files', () => {
+  const timing = () => project([
+    [leaf('no', 1, 'I0'), valued('ton', 2, 'Delay', 1500)],
+    [leaf('no', 3, 'Delay'), valued('ctu', 4, 'Hits', 'Limit')],
+    [leaf('no', 5, 'I1'), branch([leaf('res', 6, 'Delay')], [leaf('res', 7, 'Hits')])],
+  ], ['I0', 'I1', 'Delay', 'Hits', 'Limit'], { Delay: 'timer', Hits: 'counter', Limit: 3 });
+  it('saves and opens timers, counters, and their coils', () => {
+    const saved = JSON.parse(saveProject(timing()));
+    expect(saved.tags.slice(2, 4)).toEqual([
+      { name: 'Delay', role: 'internal', comment: '', type: 'timer' }, { name: 'Hits', role: 'internal', comment: '', type: 'counter' }]);
+    expect(saved.rungs[0].elements[1]).toEqual({ type: 'ton', id: 2, tag: 'Delay', value: 1500 });
+    expect(saved.rungs[2].elements[1].paths[0][0]).toEqual({ type: 'res', id: 6, tag: 'Delay' });
+    expect(openProject(saveProject(timing()))).toEqual({ ok: true, project: timing() });
+  });
+  it('refuses broken timer and counter tags and coils', () => {
+    const broken = (edit: (data: any) => void) => {
+      const data = JSON.parse(saveProject(timing()));
+      edit(data);
+      return rejected(data);
+    };
+    expect(broken(data => { data.tags[2].role = 'output'; })).toBe('Tag Delay: timer tags must be internal.');
+    expect(broken(data => { data.tags[3].role = 'input'; })).toBe('Tag Hits: counter tags must be internal.');
+    expect(broken(data => { data.tags[3].initial = 0; })).toBe('Tag: unknown field initial.');
+    expect(broken(data => { delete data.rungs[0].elements[1].value; })).toContain('missing value');
+    expect(broken(data => { data.rungs[2].elements[1].paths[0][0].value = 1; })).toContain('unknown field value');
   });
 });
 
@@ -168,6 +196,7 @@ describe('integer tags, compares, and Move in project files', () => {
     expect(rejected(broken(data => { delete data.tags[2].initial; }))).toBe('Tag: missing initial.');
     expect(rejected(broken(data => { data.tags[2].initial = 2147483648; }))).toMatch('start value must be a whole number');
     expect(rejected(broken(data => { data.tags[2].initial = 1.5; }))).toMatch('start value must be a whole number');
+    expect(rejected(broken(data => { data.tags[2].type = 'timer'; }))).toBe('Tag: unknown field initial.');
     expect(rejected(broken(data => { data.tags[0].initial = 0; }))).toMatch('unknown field');
     expect(rejected(broken(data => { delete data.rungs[0].elements[1].value; }))).toBe('Rung 1 element: missing value.');
     expect(rejected(broken(data => { data.rungs[0].elements[1].value = 'Gone'; }))).toMatch('the value must be');

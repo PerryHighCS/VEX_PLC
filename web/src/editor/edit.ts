@@ -3,8 +3,8 @@ import { flattenBranches } from '../project/branches';
 import { createAssignments, settingSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, settingTags, validName } from '../project/file';
-import { isCoilType, isIntegerType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
-  type Rung, type Value } from '../project/types';
+import { hasValue, isCoilType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+  type Rung, type TagClass, type Value } from '../project/types';
 import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
   resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 
@@ -79,9 +79,9 @@ export function insertContact(source: Project, selection: Selection, type: Conta
   const after = selKind(sel) === 'element' ? sel.trail[sel.trail.length - 1] + 1 : series.length;
   return insertAt(project, sel.rung, home, Math.min(after, beforeCoil(series)), makeLeaf(type, tag));
 }
-/** A new element. Compares and MOVE start with the value 0. */
+/** A new element. Compares, MOVE, and timer and counter coils start with the value 0. */
 export function makeLeaf(type: LeafType, tag: string): Leaf {
-  return isIntegerType(type) ? { type, id: 0, tag, value: 0 } : { type, id: 0, tag };
+  return hasValue(type) ? { type, id: 0, tag, value: 0 } : { type, id: 0, tag };
 }
 
 /** Coils end a path. A second coil goes on its own branch path. */
@@ -205,12 +205,12 @@ function mapLeaves(project: Project, change: (leaf: Leaf) => Leaf): Project {
     isBranch(element) ? { ...element, paths: element.paths.map(path => path.map(visit)) } : change(element);
   return { ...project, rungs: project.rungs.map(rung => ({ ...rung, elements: rung.elements.map(visit) })) };
 }
-/** Change an element. A compare or MOVE keeps a value, starting at 0; other types have none. */
+/** Change an element. An element with a value keeps it, starting at 0; other types have none. */
 export function updateLeaf(project: Project, id: number, patch: { type?: LeafType; tag?: string; value?: Value }): Project {
   return mapLeaves(project, leaf => {
     if (leaf.id !== id) return leaf;
     const { value, ...next } = { ...leaf, ...patch };
-    return isIntegerType(next.type) ? { ...next, value: value ?? 0 } : next;
+    return hasValue(next.type) ? { ...next, value: value ?? 0 } : next;
   });
 }
 export function selectedLeaf(project: Project, sel: Selection): Leaf | null {
@@ -267,17 +267,21 @@ function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string
     return [name, keep ? project.hardware[previous] : defaults[name]];
   })) };
 }
-/** A kind of tag: a bit with its role, or an integer, which is internal. */
-export type TagKind = ProjectTag['role'] | 'integer';
-export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? 'integer' : tag.role;
+/** A tag's kind as the Tags tab offers it: a bit's role, or an integer, timer, or counter (all internal). */
+export type TagKind = ProjectTag['role'] | 'integer' | 'timer' | 'counter';
+export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? 'integer' : tag.type ?? tag.role;
 const ofKind = (kind: TagKind): Pick<ProjectTag, 'role' | 'type' | 'initial'> =>
-  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } : { role: kind };
+  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } :
+    kind === 'timer' || kind === 'counter' ? { role: 'internal', type: kind } : { role: kind };
+/** The kinds of tag with each class: a bit is an input, output, or internal bit. */
+export const kindsOf = (classes: readonly TagClass[]): TagKind[] => classes.flatMap((type): TagKind[] =>
+  type === 'bit' ? ['input', 'output', 'internal'] : [type === 'int' ? 'integer' : type]);
 export function addTag(project: Project, name: string, kind: TagKind): Project {
   // In the order the file reader gives: name, role, comment, then an integer's type and start value.
   const { role, ...integer } = ofKind(kind);
   return withTags(project, [...project.tags, { name, role, comment: '', ...integer }]);
 }
-/** Make a tag another kind. An integer becoming a bit loses its start value; a bit becoming an integer starts at 0. */
+/** Make a tag another kind. Only an integer has a start value: it keeps it, or a tag becoming one starts at 0. */
 export function setTagKind(project: Project, name: string, kind: TagKind): Project {
   return withTags(project, project.tags.map(tag => {
     if (tag.name !== name || kindOf(tag) === kind) return tag;

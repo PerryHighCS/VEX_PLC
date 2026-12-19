@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -10,7 +10,7 @@ import { branch, latchProject, leaf, project } from '../test-support/project';
 import { latchOutputs, latchScans, runNative } from '../test-support/native';
 
 /** Compile, map every physical tag, and run the resulting JSON in the production C++ runtime. */
-function run(source: Project, scans: Record<string, boolean>[], output: Partial<AssignmentDraft> = { device: 'led' }) {
+function run(source: Project, scans: Record<string, boolean>[], output: Partial<AssignmentDraft> = { device: 'led' }, times?: number[]) {
   const compiled = compileProject(source);
   if (!compiled.ok) throw new Error(compiled.diagnostics.map(d => d.message).join(' '));
   const assignments = structuredClone(source.hardware);
@@ -21,7 +21,7 @@ function run(source: Project, scans: Record<string, boolean>[], output: Partial<
   if (!bindings.ok) throw new Error('Invalid test hardware assignments.');
   const bound = bindHardware(compiled.program, bindings.hardware);
   if (!bound.ok) throw new Error(bound.message);
-  return runNative(`${JSON.stringify(bound.program, null, 2)}\n`, scans);
+  return runNative(`${JSON.stringify(bound.program, null, 2)}\n`, scans, times);
 }
 const inputs = (count: number) => Array.from({ length: 2 ** count }, (_, bits) =>
   Object.fromEntries(Array.from({ length: count }, (_, i) => [`I${i}`, Boolean(bits & (1 << i))])));
@@ -232,8 +232,8 @@ it('runs the Integer display test example from the editor', () => {
   expect(scans.map(scan => scan.NotZero)).toEqual([true, true, true, true, false, false, false]);
 });
 
-// Hand-written IR until the editor emits timers and counters: every timer and counter instruction, through the
-// production loader and core, with timestamps from the test.
+// Hand-written IR: every timer and counter instruction, through the production loader and core, with timestamps from
+// the test.
 it('runs timers, counters, and RES in the production runtime', () => {
   const read = (tag: string) => ['READ', tag];
   const program = {
@@ -268,5 +268,39 @@ it('runs timers, counters, and RES in the production runtime', () => {
     { On: at(0, false), Off: at(0, true), Pulse: at(0, true), Up: at(2, true), Down: at(-2, true), Done: true },
     // Clear: RES runs after the counters, so they end this scan reset, and Done, read later, sees it.
     { On: at(0, false), Off: at(0, true), Pulse: at(40, true), Up: at(0, false), Down: at(2, false), Done: false },
+  ]);
+});
+
+// The editor's own timer and counter output, run in the production runtime with timestamps from the test.
+it('runs the Timed runs example: 3 seconds a run, 3 runs until Stop', () => {
+  // A press of Start, then each scan named by its time in milliseconds.
+  const runOnce = (from: number) => [[{ Start: true }, from], [{}, from + 20], [{}, from + 3020], [{}, from + 3040], [{}, from + 3060]] as const;
+  const steps = [[{}, 0] as const, ...runOnce(20), ...runOnce(4000), ...runOnce(8000), [{ Start: true }, 12000] as const, [{}, 12020] as const,
+    [{ Stop: true }, 12040] as const, [{ Start: true }, 12060] as const];
+  const scans = run(timedRunsExample(), steps.map(([inputs]) => inputs), { device: 'led' }, steps.map(([, time]) => time));
+  const runs = [true, true, true, false, false];
+  expect(scans.map(scan => scan.Motor)).toEqual([false, ...runs, ...runs, ...runs, false, false, false, true]);
+  expect(scans.map(scan => (scan.Runs as { value: number }).value)).toEqual(
+    [0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0]);
+});
+
+it('runs the Timer and counter test example', () => {
+  const steps: [Record<string, boolean>, number][] = [
+    [{}, 0], [{ Hold: true }, 20], [{ Hold: true }, 5000], [{ Hold: true }, 5020], [{}, 5040], [{}, 10020], [{}, 10040],
+    // Both buttons load Down's preset first; the Reset rung comes after the counters, so it wins.
+    [{ Hold: true, Press: true }, 10900], [{}, 10920],
+    ...Array.from({ length: 5 }, (_, i): [Record<string, boolean>, number][] => [[{ Press: true }, 11000 + i * 40], [{}, 11020 + i * 40]]).flat(),
+    [{ Hold: true }, 12000], [{ Hold: true, Press: true }, 12020],
+  ];
+  const scans = run(timerTestExample(), steps.map(([inputs]) => inputs), { device: 'led' }, steps.map(([, time]) => time));
+  const block = (scan: (typeof scans)[number], name: string) => scan[name] as { value: number; done: boolean };
+  expect(scans.slice(0, 7).map(scan => [scan.OnLight, block(scan, 'OffDelay').done, scan.PulseLight].map(Number).join(''))).toEqual(
+    ['000', '011', '011', '110', '010', '010', '000']);
+  expect(scans.slice(7).map(scan => [block(scan, 'Up').value, block(scan, 'Down').value, block(scan, 'Up').done])).toEqual([
+    [0, 5, false], [0, 5, false],
+    [1, 4, false], [1, 4, false], [2, 3, false], [2, 3, false], [3, 2, false], [3, 2, false], [4, 1, false], [4, 1, false],
+    [5, 0, true], [5, 0, true],
+    // Hold alone counts nothing; Press added to it is a press, but the Reset rung after the counters wins.
+    [5, 0, true], [0, 5, false],
   ]);
 });

@@ -17,7 +17,13 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] The Brain shows the uploaded program's name in the chosen slot, with the chosen icon. Check each built-in icon.
 - [x] The PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
 - [ ] Tag monitor: every tag shows by name, grouped as inputs, outputs, and internal tags; OFF is white on black and ON is black on white, readable at arm's length. An integer tag shows its value at the right of its cell, readable, including a negative ten-digit value: load the **Integer display test** example, and press each button. Pressing and releasing buttons updates the screen promptly, and the PLC badge stays clear. Integer display checked 2026-12-18: values readable, including -2147483648, at 50 scans per second; the rest of this item is still open.
-- [ ] Timers and counters: an on-delay, off-delay, and pulse time to within one scan of their presets on the Brain, counters count each press once, Reset works, and their cells show the value and turn black on white while done. Check the scan rate with many timers. Restarting the program returns every timer and counter to rest, and an output a timer or counter drives goes to its safe state on a fault (Test fault) and stays off after a restart until its rung turns it on again. Native tests and the binary's markers do not establish any of this. Needs the editor support that follows the core.
+- [x] Timers and counters (reported by the user, 2026-12-19), with **Load example › Timer and counter test** on 2 buttons and 2 LEDs (hold both buttons first, since a down counter starts at 0 and that loads its preset of 5):
+  - The on-delay and pulse timers reach 5000, their preset, and the lights follow them. Counters count, Reset works, and the tag monitor shows values and done bits.
+  - Restarting the program returns every timer and counter to rest.
+  - Test fault turns off an LED that a timer drives, and it stays off after the restart.
+  - The scan rate stays at 50 per second with the test's three timers and two counters.
+  - **Timed runs**, a timer and counter in a motor latch, works.
+- [x] Scan rate with many timers and counters: with 200 timers and 50 counters (254 tags and 253 rungs, near the 256 limits), the header stays at 50 per second while idle, while Hold runs every timer, and while Press is pressed repeatedly (reported by the user, 2026-12-19). Turning the monitor's page hides the rate until it is measured again, as designed, and it comes back at 50 per second. The program was a temporary file, not a kept example.
 - [ ] Tag monitor paging: with more tags than fit, the page number shows and the arrows page through them by touch.
 - [ ] Scan rate with the monitor on: with 20 ms scans the header shows about 50/s, both while nothing changes and while buttons are pressed repeatedly. Record the numbers.
 

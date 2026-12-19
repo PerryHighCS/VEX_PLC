@@ -61,6 +61,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
    symbol's wire onto theirs, so the two meet level and at the same weight. */
 .leaf .leaf-symbol { translate: 0 calc(var(--line) / 2 - 1px); }
 .leaf-symbol .leaf-letter { stroke-width: calc(var(--line) * .75); stroke-linecap: round; stroke-linejoin: round; }
+.leaf-symbol .leaf-name { fill: currentColor; stroke: none; font: 700 12px/1 system-ui, sans-serif; }
 .split { display: flex; }
 .editor .split .split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .editor .split .split-arrow { justify-content: center; padding: 6px 4px; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
