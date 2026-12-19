@@ -262,7 +262,10 @@ int main() {
     {Opcode::scale, {25, 100, 0, 0, 10}, 8}, {Opcode::scale, {200, 200, 2000, 20, 100}, 20}, {Opcode::scale, {2000, 200, 2000, 20, 100}, 100},
     {Opcode::scale, {1100, 200, 2000, 20, 100}, 60}, {Opcode::scale, {high, low, high, low, high}, high}, {Opcode::scale, {low, low, high, low, high}, low},
     {Opcode::scale, {0, low, high, low, high}, 0}, {Opcode::scale, {high, 0, 1, 0, high}, high}, {Opcode::scale, {low, 0, 1, 0, high}, low},
-    {Opcode::scale, {high, low, high, high, low}, low}, {Opcode::scale, {7, 7, 9, 5, 5}, 5}};
+    {Opcode::scale, {high, low, high, high, low}, low}, {Opcode::scale, {7, 7, 9, 5, 5}, 5},
+    // Halves round the whole result, output low included, away from zero: -0.5, 0.5, -1.5, and 1.5.
+    {Opcode::scale, {1, 0, 2, -1, 0}, -1}, {Opcode::scale, {1, 0, 2, 1, 0}, 1}, {Opcode::scale, {1, 0, 2, -3, 0}, -2},
+    {Opcode::scale, {1, 0, 2, 3, 0}, 2}, {Opcode::scale, {3, 0, 2, -1, 0}, 1}, {Opcode::scale, {-1, 0, 2, 1, 0}, 2}};
   for (const auto& m : ranged) {
     for (int tagged = 0; tagged < 2; ++tagged) {
       // Tags 0-4 hold the values, tag 5 the result; rung 2 lights tag 6 when it is as expected.
@@ -279,8 +282,9 @@ int main() {
         m.op == Opcode::limit ? "LIMIT result" : "SCALE result");
     }
   }
+#ifdef __SIZEOF_INT128__
   {
-    // SCALE is exact: compare it with 128-bit arithmetic, which the host has and the Brain does not.
+    // SCALE is exact: compare it with 128-bit arithmetic, which GCC and Clang have and the Brain and MSVC do not.
     std::uint64_t seed = 0x9E3779B97F4A7C15u;
     const auto next = [&] { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return seed; };
     // Mostly small numbers, sometimes the whole range, so both rounding and saturation come up.
@@ -292,17 +296,20 @@ int main() {
     for (int i = 0; i < 200000; ++i) {
       const std::int64_t value = pick(), in_low = pick(), in_high = pick(), out_low = pick(), out_high = pick();
       if (in_low == in_high) continue;
-      const __int128 n = static_cast<__int128>(value - in_low) * (out_high - out_low), d = in_high - in_low;
+      // The whole result as one fraction, out_low included, rounded to the nearest whole number, halves away from zero.
+      const __int128 d = in_high - in_low;
+      const __int128 n = static_cast<__int128>(value - in_low) * (out_high - out_low) + static_cast<__int128>(out_low) * d;
       const __int128 size_n = n < 0 ? -n : n, size_d = d < 0 ? -d : d;
       __int128 q = size_n / size_d;
       if (2 * (size_n % size_d) >= size_d) ++q;
-      __int128 exact = out_low + ((n < 0) != (d < 0) ? -q : q);
+      __int128 exact = (n < 0) != (d < 0) ? -q : q;
       if (exact > high) exact = high;
       if (exact < low) exact = low;
       if (scaled(value - in_low, out_high - out_low, in_high - in_low, static_cast<std::int32_t>(out_low)) != static_cast<std::int32_t>(exact)) ++wrong;
     }
     check(wrong == 0, "SCALE matches exact arithmetic");
   }
+#endif
   // SCALE over an input range of zero width fails the scan, as DIV by zero does.
   {
     Instruction flat{Opcode::scale, 1, 88, number(3), Operand{0}};

@@ -25,8 +25,15 @@ std::int32_t scaled(std::int64_t offset, std::int64_t span, std::int64_t width, 
     quotient <<= 1;
     if (remainder >= d) { remainder -= d; quotient |= 1u; }
   }
-  // Halves round away from zero, as the size is rounded before the sign is applied.
-  if (remainder >= d - remainder) ++quotient;
+  // Round the whole result, base included, to the nearest whole number. The remainder is below d, under 2^34, so
+  // doubling it never overflows. Only an exact half depends on the base: it rounds away from zero, so it goes up
+  // in size when the whole result has the offset's sign, and down when the base outweighs the offset.
+  bool up = remainder * 2 > d;
+  if (remainder * 2 == d && quotient <= static_cast<std::uint64_t>(high - low)) {
+    const std::int64_t twice = 2 * static_cast<std::int64_t>(quotient) + 1;
+    up = (2 * static_cast<std::int64_t>(base) + (negative ? -twice : twice) < 0) == negative;
+  }
+  if (up) ++quotient;
   if (quotient > static_cast<std::uint64_t>(high - low)) return static_cast<std::int32_t>(negative ? low : high);
   const std::int64_t exact = base + (negative ? -static_cast<std::int64_t>(quotient) : static_cast<std::int64_t>(quotient));
   return static_cast<std::int32_t>(exact < low ? low : exact > high ? high : exact);
