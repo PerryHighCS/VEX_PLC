@@ -1,5 +1,6 @@
 #include "plc_vex/monitor.hpp"
 #include <cstdio>
+#include <utility>
 
 namespace plc_vex {
 namespace {
@@ -21,11 +22,28 @@ std::string TagMonitor::fit(const std::string& name, std::size_t chars) {
   return name.substr(0, starts[chars - 1]) + ".";
 }
 
+std::string TagMonitor::shorten(std::int64_t value) {
+  auto exact = std::to_string(value);
+  if (exact.size() <= value_chars) return exact;
+  const std::string sign = value < 0 ? "-" : "";
+  const std::uint64_t size = value < 0 ? 0 - static_cast<std::uint64_t>(value) : static_cast<std::uint64_t>(value);
+  const std::pair<std::uint64_t, char> units[] = {{1000, 'k'}, {1000000, 'M'}, {1000000000, 'G'}};
+  for (const auto& [unit, suffix] : units) {
+    // The first that fits, in order: tenths (1.2M), whole units (12M), or tenths of a unit not yet reached (-.1M).
+    std::vector<std::string> ways;
+    const auto whole = size / unit, tenths = size * 10 / unit % 10;
+    if (whole >= 1 && whole < 10) ways.push_back(sign + std::to_string(whole) + "." + std::to_string(tenths) + suffix);
+    if (whole >= 1) ways.push_back(sign + std::to_string(whole) + suffix);
+    if (whole == 0 && tenths >= 1) ways.push_back(sign + "." + std::to_string(tenths) + suffix);
+    for (const auto& way : ways) if (way.size() <= value_chars) return way;
+  }
+  return exact;  // Out of reach for a 32-bit tag.
+}
+
 TagMonitor::Label TagMonitor::label(const std::string& name, std::int32_t value) {
-  const auto number = std::to_string(value);
-  // One space between the name and the value; a name needs two characters, so a cut one is not just ".".
-  const auto room = number.size() + 1 < name_chars ? name_chars - number.size() - 1 : 0;
-  return {room >= 2 ? fit(name, room) : std::string(), number};
+  const auto number = shorten(value);
+  // One space between the name and the value.
+  return {fit(name, name_chars - number.size() - 1), number};
 }
 
 void TagMonitor::show(const plc::LoadedProgram& program) {
@@ -61,6 +79,7 @@ void TagMonitor::show(const plc::LoadedProgram& program) {
   page_ = 0;
   shown_ = true; has_drawn_ = false; pressed_ = holding_ = faulted_ = hinting_ = false; has_rate_start_ = false;
   page_pending_ = behind_ = false;
+  detail_ = no_tag; header_pending_ = false; has_rate_ = false;
   screen_.fill({0, 0, screen_width, screen_height}, Ink::black);
   draw_header(0, false);
   draw_test_button(TestLabel::ready);
@@ -68,17 +87,39 @@ void TagMonitor::show(const plc::LoadedProgram& program) {
 }
 
 void TagMonitor::draw_header(std::uint64_t rate, bool has_rate) {
+  rate_ = rate; has_rate_ = has_rate;
+  if (detail_ != no_tag) return;  // The rate shows again once the tag leaves the header.
   screen_.fill(header, Ink::black);
   screen_.text(4, baseline, fit(name_, 20), Ink::white, Ink::black);
   char status[32];
   if (has_rate) std::snprintf(status, sizeof status, "Running %llu/s", static_cast<unsigned long long>(rate));
   else std::snprintf(status, sizeof status, "Running");
   screen_.text(214, baseline, status, Ink::green, Ink::black);
-  if (pages_ > 1) {
-    char where[16];
-    std::snprintf(where, sizeof where, "%u/%u", static_cast<unsigned>(page_ + 1), static_cast<unsigned>(pages_));
-    screen_.text(476 - 10 * static_cast<int>(std::string(where).size()), baseline, where, Ink::white, Ink::black);
-  }
+  draw_page_number();
+}
+
+int TagMonitor::draw_page_number() {
+  if (pages_ <= 1) return screen_width - 4;
+  char where[16];
+  std::snprintf(where, sizeof where, "%u/%u", static_cast<unsigned>(page_ + 1), static_cast<unsigned>(pages_));
+  const int x = 476 - 10 * static_cast<int>(std::string(where).size());
+  screen_.text(x, baseline, where, Ink::white, Ink::black);
+  return x;
+}
+
+void TagMonitor::draw_detail(std::int64_t state) {
+  screen_.fill(header, Ink::black);
+  const int right = draw_page_number() - (pages_ > 1 ? 10 : 0);
+  // A bit's state, or the exact value, and a timer's or counter's done bit.
+  const auto type = types_[detail_];
+  std::string shown;
+  if (type == plc::TagType::boolean) shown = state ? "ON" : "OFF";
+  else if (type == plc::TagType::integer) shown = std::to_string(state);
+  else shown = std::to_string((state - (state & 1)) / 2) + ((state & 1) ? " done" : "");
+  const auto room = static_cast<std::size_t>((right - 4) / 10);
+  const auto name = fit(names_[detail_], room > shown.size() + 2 ? room - shown.size() - 2 : 1);
+  screen_.text(4, baseline, name + ": " + shown, Ink::white, Ink::black);
+  detail_drawn_ = state;
 }
 
 void TagMonitor::draw_test_button(TestLabel label) {
@@ -149,6 +190,17 @@ std::size_t TagMonitor::update(const plc::Values& values, const plc::Integers& i
     draw_header((scans - rate_scans_) * 1000 / (now_ms - rate_start_), true);
     rate_start_ = now_ms; rate_scans_ = scans;
   }
+  // The tag in the header: shown or cleared at the first update after a tap, then redrawn as it changes.
+  if (detail_ != no_tag && now_ms - detail_start_ >= detail_ms) { detail_ = no_tag; header_pending_ = true; }
+  if (header_pending_ && !page_pending_) {
+    header_pending_ = false;
+    if (detail_ == no_tag) draw_header(rate_, has_rate_);
+    else { draw_detail(state(detail_, values, integers)); last_detail_ = now_ms; }
+  }
+  else if (detail_ != no_tag && now_ms - last_detail_ >= redraw_ms) {
+    const auto shown = state(detail_, values, integers);
+    if (shown != detail_drawn_) { draw_detail(shown); last_detail_ = now_ms; }
+  }
   // A new page: its frame now, its tags from the next update.
   if (page_pending_) {
     page_pending_ = false;
@@ -187,8 +239,17 @@ TagMonitor::Action TagMonitor::touch(bool pressing, int x, int y, std::uint64_t 
     if (test_button.contains(x, y)) {
       holding_ = true; faulted_ = hinting_ = false; hold_start_ = now_ms; draw_test_button(TestLabel::holding);
     }
-    else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; page_pending_ = true; }
-    else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; page_pending_ = true; }
+    else if (pages_ > 1 && previous_button.contains(x, y)) { page_ = (page_ + pages_ - 1) % pages_; page_pending_ = true; detail_ = no_tag; }
+    else if (pages_ > 1 && next_button.contains(x, y)) { page_ = (page_ + 1) % pages_; page_pending_ = true; detail_ = no_tag; }
+    else if (!test_button.contains(x, y) && (pages_ <= 1 || (!previous_button.contains(x, y) && !next_button.contains(x, y)))) {
+      // A cell shows its tag in the header; the same cell again, or anywhere else, puts the header back.
+      std::size_t tapped = no_tag;
+      for (const auto& cell : cells_) if (cell.page == page_ && cell.area.contains(x, y)) tapped = cell.tag;
+      const auto before = detail_;
+      detail_ = tapped == detail_ ? no_tag : tapped;
+      detail_start_ = now_ms;
+      if (detail_ != before) header_pending_ = true;
+    }
     return Action::none;
   }
   if (!holding_) {

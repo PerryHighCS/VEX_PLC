@@ -24,6 +24,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
   - The scan rate stays at 50 per second with the test's three timers and two counters.
   - **Timed runs**, a timer and counter in a motor latch, works.
 - [x] Scan rate with many timers and counters: with 200 timers and 50 counters (254 tags and 253 rungs, near the 256 limits), the header stays at 50 per second while idle, while Hold runs every timer, and while Press is pressed repeatedly (reported by the user, 2026-12-19). Turning the monitor's page hides the rate until it is measured again, as designed, and it comes back at 50 per second. The program was a temporary file, not a kept example.
+- [ ] Shortened values and tapping (#34): with **Load example › Math test**, after each press of Press, Total reads `1.0G`, `2.0G`, then `2.1G`, Negative `-1G`, `-2G`, then `-2G`, and every name stays readable beside its value. Tap Total: the header shows `Total: 2147483647` in place of the program name and scan rate, and follows the value. Tap it again, or a heading, and the header returns; it also returns after 10 seconds and on a page change. Holding **Test fault** still works while a tag is in the header.
 - [ ] Tag monitor paging: with more tags than fit, the page number shows and the arrows page through them by touch.
 - [ ] Scan rate with the monitor on: with 20 ms scans the header shows about 50/s, both while nothing changes and while buttons are pressed repeatedly. Record the numbers.
 
