@@ -484,10 +484,12 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
           <p className="note file-status" role="status">{held ? 'This browser is not keeping a draft of your changes until the one it could not open is discarded. Use Save to keep your work.' :
             autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
           {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
-          {unreadable !== null && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
-            {held ? 'There is no room to set it aside, so it stays in place until you discard it.' : 'It is kept below.'}{' '}
+          {/* A draft that was set aside is in the list below, which says why and offers it. Only one with no room to be set
+              aside needs its own notice. */}
+          {held && <p role="alert" className="error">The draft saved in this browser could not be opened.
+            {' '}There is no room to set it aside, so it stays in place until you discard it.{' '}
             <button type="button" className="secondary" onClick={() => save(new Blob([unreadable], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button>
-            {held && <>{' '}<button type="button" className="secondary" onClick={() => setDiscardingUnreadable(true)}>Discard it</button></>}</p>}
+            {' '}<button type="button" className="secondary" onClick={() => setDiscardingUnreadable(true)}>Discard it</button></p>}
           {setAside.length > 0 && <KeptList id="set-aside-title" title="Drafts set aside" kept={setAside}
             note={<>An editor could not open {setAside.length === 1 ? 'this draft' : 'these drafts'}, perhaps after the site changed version.
               {' '}{setAside.length === 1 ? 'It stays' : 'They stay'} in this browser until you discard {setAside.length === 1 ? 'it' : 'them'}.</>}
