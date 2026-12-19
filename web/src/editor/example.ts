@@ -1,5 +1,6 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
+import { isMotorReading } from '../hardware/types';
 import { isAnalog, type CoilType, type ContactType, type Project, type Value } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -410,6 +411,34 @@ export function analogTestExample(): Project {
   ]);
 }
 
+/**
+ * A Smart Motor's position and speed, and the position of a second motor that nothing drives, turned by hand. Each
+ * sets a bit past a mark; the tag monitor shows every reading.
+ */
+export function motorFeedbackExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Motor feedback test' };
+  for (const [name, kind, comment] of [
+    ['Run', 'input', 'Hold to run the motor'],
+    ['Motor', 'output', 'A Smart Motor'],
+    ['Turned', 'analog', "Motor's position in degrees"],
+    ['Spin', 'analog', "Motor's speed in rpm"],
+    ['Dial', 'analog', 'A second Smart Motor, turned by hand: its position in degrees'],
+    ['TurnedPast', 'internal', 'ON past one turn'],
+    ['Fast', 'internal', 'ON above 150 rpm'],
+    ['DialPast', 'internal', 'ON past a quarter turn'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor' });
+  for (const [name, device, motorTag] of [['Turned', 'motorPosition', 'Motor'], ['Spin', 'motorSpeed', 'Motor'], ['Dial', 'motorPosition', '']] as const) {
+    project = setHardware(project, name, { ...project.hardware[name], device, motorTag });
+  }
+  return buildRungs(project, [
+    [[['no', 'Run']], [['Motor', 'coil']], 'Run turns Motor on. Turned and Spin read it.'],
+    [[['gt', 'Turned', 360]], [['TurnedPast', 'coil']], 'TurnedPast comes on once Motor has turned forward more than once around since start.'],
+    [[['gt', 'Spin', 150]], [['Fast', 'coil']], 'Fast is on while Motor turns forward faster than 150 rpm. At 50%, the motor turns at about 100 rpm.'],
+    [[['gt', 'Dial', 90]], [['DialPast', 'coil']], 'DialPast is on while the hand-turned motor is past a quarter turn forward. Nothing drives it.'],
+  ]);
+}
+
 /** Counts parts with ADD, and splits them into full boxes of 6 and the parts left over with DIV and MOD. */
 export function boxesExample(): Project {
   let project: Project = { ...blankProject(), name: 'Boxes of six' };
@@ -504,6 +533,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Integer display test', summary: 'Three buttons move numbers into an integer tag, to read on the Brain screen.', description: 'Buttons move numbers into an integer.', output: 'led', build: integerExample },
     { name: 'Timer and counter test', summary: 'Two buttons run every timer and counter, to time and count on the Brain.', description: 'Checks timers and counters.', output: 'led', build: timerTestExample },
     { name: 'Analog sensor test', summary: 'A potentiometer, light sensor, and line tracker each light an LED above 50%.', description: 'Checks the analog sensors.', output: 'led', build: analogTestExample },
+    { name: 'Motor feedback test', summary: "Shows a motor's position and speed, and the position of a second motor turned by hand.", description: 'Shows motor position and speed.', output: 'motor', build: motorFeedbackExample },
     { name: 'Math test', summary: 'Two buttons check every math coil, the integer limits, and dividing by zero.', description: 'Checks math and divide by zero.', output: 'led', build: mathTestExample },
   ] },
 ];
@@ -513,8 +543,13 @@ export const exampleGroups = groups.map(group => ({ ...group, examples: group.ex
 
 /** What to wire up for an example, counted from its input and output tags. */
 export function neededHardware(example: ExampleInfo): { device: 'button' | 'sensor' | 'motor' | 'led'; count: number }[] {
-  const { tags } = example.build();
+  const { tags, hardware } = example.build();
   const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role && !isAnalog(tag)).length;
-  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: tags.filter(isAnalog).length },
-    { device: example.output, count: example.outputs ?? count('output') }].filter(need => need.count > 0);
+  // A motor's position or speed reads a motor tag, which needs nothing more, or a motor that nothing drives.
+  const reading = (name: string) => isMotorReading(hardware[name]?.device ?? '');
+  const handTurned = tags.filter(tag => reading(tag.name) && !hardware[tag.name].motorTag).length;
+  const outputs = example.outputs ?? count('output');
+  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: tags.filter(tag => isAnalog(tag) && !reading(tag.name)).length },
+    ...(example.output === 'motor' ? [{ device: 'motor' as const, count: outputs + handTurned }] :
+      [{ device: example.output, count: outputs }, { device: 'motor' as const, count: handTurned }])].filter(need => need.count > 0);
 }

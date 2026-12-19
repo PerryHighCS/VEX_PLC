@@ -27,7 +27,8 @@ export function validName(value: unknown): value is string {
 }
 
 const draftChoices = {
-  device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo', 'potentiometer', 'lightSensor', 'lineTracker'],
+  device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo', 'potentiometer', 'lightSensor', 'lineTracker',
+    'motorPosition', 'motorSpeed'],
   mode: ['run', 'position'],
   direction: ['forward', 'reverse', 'tag'],
   stopMode: ['coast', 'brake', 'hold', 'tag'],
@@ -39,7 +40,7 @@ const draftChoices = {
 const draftText = ['port', 'velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'] as const;
 
 /** Draft fields that name a tag. */
-export const settingTags = ['directionTag', 'stopTag', 'velocityTag', 'targetTag', 'onPositionTag', 'offPositionTag'] as const;
+export const settingTags = ['directionTag', 'stopTag', 'velocityTag', 'targetTag', 'onPositionTag', 'offPositionTag', 'motorTag'] as const;
 /**
  * Fields added after the first saved projects, with the values they had before. Saving leaves a field out while it has
  * that value, so a project that uses none of them saves as older editors wrote it, and they can still open it.

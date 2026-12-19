@@ -33,13 +33,15 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       if (b.device != Device::none) return {IoError::invalid_configuration, i};
       continue;
     }
-    // A Boolean input needs a digital input, an integer input an analog sensor, and an output neither.
+    // A Boolean input needs a digital input, an integer input a reading (an analog sensor, or a Smart Motor's
+    // position or speed), and an output neither.
     const bool integer = !program.program.types.empty() && program.program.types[i] == TagType::integer;
-    if (role == Role::input ? (integer ? !analog(b.device) : b.device != Device::digital_input) :
-        b.device == Device::digital_input || analog(b.device)) return {IoError::invalid_configuration, i};
+    if (role == Role::input ? (integer ? !reading(b.device) : b.device != Device::digital_input) :
+        b.device == Device::digital_input || reading(b.device)) return {IoError::invalid_configuration, i};
     switch (b.device) {
     case Device::digital_input: case Device::digital_output: case Device::led:
-    case Device::potentiometer: case Device::light_sensor: case Device::line_tracker: break;
+    case Device::potentiometer: case Device::light_sensor: case Device::line_tracker:
+    case Device::motor_position: case Device::motor_speed: break;
     case Device::three_wire_motor:
       if (!percent(b.velocity_pct) || (b.direction_tag == no_tag && !valid_direction(b.direction))) return {IoError::invalid_configuration, i};
       break;
@@ -55,13 +57,19 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       break;
     default: return {IoError::invalid_configuration, i};
     }
-    if (b.port == 0 || b.port > (b.device == Device::motor ? 21 : 8)) return {IoError::invalid_configuration, i};
+    if (b.port == 0 || b.port > (plc::smart(b.device) ? 21 : 8)) return {IoError::invalid_configuration, i};
     if (!number(b.velocity_tag) || !number(b.target_tag) || !number(b.on_position_tag) || !number(b.off_position_tag))
       return {IoError::invalid_configuration, i};
     if (b.direction_tag != no_tag && (b.direction_tag >= size || b.direction_tag == i || !boolean(b.direction_tag)))
       return {IoError::invalid_configuration, i};
     if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i || !boolean(b.stop_tag)))
       return {IoError::invalid_configuration, i};
+    // A motor's position or speed reads its Smart Port beside whatever else uses it, and takes no settings.
+    if (feedback(b.device)) {
+      if (b.partner != no_tag || b.direction_tag != no_tag || b.stop_tag != no_tag || b.velocity_tag != no_tag || b.target_tag != no_tag)
+        return {IoError::invalid_configuration, i};
+      continue;
+    }
     // A port has one tag, or the two tags of a forward/reverse pair that name each other.
     if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
         !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};
@@ -98,6 +106,7 @@ IoStatus VEXHardware::sample(Values& values, Integers& readings) {
       if (!driver_.analog(i, percent)) return {IoError::read_failed, i};
       readings[i] = percent < 0 ? 0 : percent > 100 ? 100 : percent;
     }
+    if (feedback(bindings_[i].device) && !driver_.feedback(i, readings[i])) return {IoError::read_failed, i};
   }
   return {};
 }

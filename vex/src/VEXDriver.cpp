@@ -47,6 +47,13 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
     e.motor->resetPosition();
     e.motor->setStopping(brake(b.stop_mode));
     break;
+  case plc::Device::motor_position: case plc::Device::motor_speed:
+    // A reading only: the motor, driven by another tag or by hand, is never commanded here. Its position counts
+    // from 0 at start, like a driven motor's.
+    e.sensed.reset(new vex::motor(b.port - 1, vex::gearSetting::ratio18_1, false));
+    if (!e.sensed->installed()) return false;
+    e.sensed->resetPosition();
+    break;
   default: return false;
   }
   return true;
@@ -54,6 +61,7 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
 bool VEXDriver::connected(std::size_t tag) {
   const auto& e = entries_[tag];
   // Passive three-wire devices have no installed/disconnect detection.
+  if (plc::feedback(e.binding.device)) return e.sensed && e.sensed->installed();
   return e.binding.device != plc::Device::motor || (e.motor && e.motor->installed());
 }
 bool VEXDriver::read(std::size_t tag, bool& value) {
@@ -67,6 +75,16 @@ bool VEXDriver::analog(std::size_t tag, std::int32_t& percent) {
   if (e.light) { percent = e.light->brightness(vex::percentUnits::pct); return true; }
   if (e.line) { percent = e.line->reflectivity(vex::percentUnits::pct); return true; }
   return false;
+}
+bool VEXDriver::feedback(std::size_t tag, std::int32_t& value) {
+  auto& e = entries_[tag]; if (!e.sensed) return false;
+  const double reading = e.binding.device == plc::Device::motor_position ? e.sensed->position(vex::rotationUnits::deg) :
+    e.sensed->velocity(vex::velocityUnits::rpm);
+  if (!std::isfinite(reading)) return false;
+  // Whole units, stopping at the 32-bit range rather than wrapping.
+  const double limited = reading < -2147483648.0 ? -2147483648.0 : reading > 2147483647.0 ? 2147483647.0 : reading;
+  value = static_cast<std::int32_t>(std::llround(limited));
+  return true;
 }
 bool VEXDriver::digital(std::size_t tag, bool value) {
   auto& e = entries_[tag]; if (!e.output) return false;
@@ -127,7 +145,7 @@ void VEXDriver::release() {
     if (e.led) { e.led->off(); e.led->~led(); e.led = nullptr; }
     disable_servo(i);
     e.motor.reset(); e.legacy_motor.reset(); e.output.reset(); e.input.reset();
-    e.pot.reset(); e.light.reset(); e.line.reset();
+    e.pot.reset(); e.light.reset(); e.line.reset(); e.sensed.reset();
     e.binding = {};
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAssignments, settingSources, validateAssignments } from '../src/hardware/assignments';
+import { createAssignments, portOf, settingSources, validateAssignments } from '../src/hardware/assignments';
 import type { HardwareTag } from '../src/hardware/types';
 
 const tags: HardwareTag[] = [{ name: 'I0', role: 'input' }, { name: 'I1', role: 'input' }, { name: 'Q0', role: 'output' }];
@@ -239,5 +239,23 @@ describe('analog sensors', () => {
     // A button cannot be a sensor, nor an output.
     expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'potentiometer' } }).errors.I0.device).toBe('Inputs require a digital input.');
     expect(validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, device: 'lightSensor', port: 'D' } }).errors.Q0.device).toBe('Choose a supported output device.');
+  });
+  it("reads a Smart Motor's position or speed from a motor tag's port, or a Smart Port nothing drives", () => {
+    const names = sensing.map(tag => tag.name);
+    const read = (level: object, others: object = {}) => validateAssignments(sensing, { ...drafts({ port: '', ...level }), ...others }, names);
+    expect(read({ device: 'motorPosition', motorTag: 'Q0' })).toMatchObject({ ok: true, hardware: { Level: { device: 'motorPosition', port: 1 } } });
+    expect(read({ device: 'motorSpeed', port: '21' })).toMatchObject({ ok: true, hardware: { Level: { device: 'motorSpeed', port: 21 } } });
+    // It shares the motor's port, unlike a second motor.
+    expect(read({ device: 'motorSpeed', port: '1' })).toMatchObject({ ok: true, hardware: { Q0: { port: 1 }, Level: { port: 1 } } });
+    expect(read({ device: 'motorPosition' }).errors.Level.port).toBe('Choose a motor tag or a Smart Port.');
+    expect(read({ device: 'motorPosition', port: '22' }).errors.Level.port).toBe('Choose a valid port.');
+    expect(read({ device: 'motorPosition', port: 'A' }).errors.Level.port).toBe('Choose a valid port.');
+    expect(read({ device: 'motorPosition', motorTag: 'Gone' }).errors.Level.port).toBe('Tag Gone does not exist.');
+    expect(read({ device: 'motorPosition', motorTag: 'I0' }).errors.Level.port).toBe('I0 is not a Smart Motor. Choose a Smart Motor tag or a Smart Port.');
+    expect(read({ device: 'motorPosition', motorTag: 'Q0' }, { Q0: { ...assigned().Q0, port: '' } }).errors.Level.port).toBe('Choose a Smart Port for Q0.');
+    expect(portOf({ ...drafts({}).Level, device: 'motorSpeed', motorTag: 'Q0' }, assigned())).toBe('1');
+    // Only an analog input reads a motor.
+    expect(validateAssignments(tags, { ...assigned(), I0: { ...assigned().I0, device: 'motorPosition', port: '2' } }).errors.I0.device).toBe('Inputs require a digital input.');
+    expect(validateAssignments(tags, { ...assigned(), Q0: { ...assigned().Q0, device: 'motorSpeed', port: '2' } }).errors.Q0.device).toBe('Choose a supported output device.');
   });
 });

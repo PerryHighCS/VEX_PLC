@@ -33,6 +33,8 @@ struct Driver : DeviceDriver {
   bool read(std::size_t tag, bool& value) override { ++reads; value = inputs[tag]; return tag != fail_read; }
   Integers analogs{};
   bool analog(std::size_t tag, std::int32_t& percent) override { ++reads; percent = analogs[tag]; return tag != fail_read; }
+  Integers feedbacks{};
+  bool feedback(std::size_t tag, std::int32_t& value) override { ++reads; value = feedbacks[tag]; return tag != fail_read; }
   bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
   bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
   bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
@@ -273,6 +275,35 @@ int main(int argc, char** argv) {
     check(!hardware.configure(sensing), "an internal tag on a potentiometer is rejected");
     sensing.program.tags.back() = Role::input; sensor.port = 1;
     check(!hardware.configure(sensing), "a potentiometer sharing a port is rejected");
+
+    // A Smart Motor's position and speed: read from the driven motor's port, or from a port nothing drives.
+    sensor = {}; sensor.device = Device::motor_position; sensor.port = sensing.hardware[2].port;
+    check(bool(hardware.configure(sensing)), "a motor position shares its motor's Smart Port");
+    driver.feedbacks[integer] = -1234;
+    check(bool(hardware.sample(bits, readings)) && readings[integer] == -1234, "a motor position is sampled unlimited");
+    driver.events.clear();
+    check(bool(hardware.write(off, readings)) && driver.count("run") + driver.count("move") + driver.count("stop") == 1,
+      "only the motor's own tag commands it");
+    sensor.device = Device::motor_speed; sensor.port = 21;
+    check(bool(hardware.configure(sensing)), "a motor speed reads a port nothing drives");
+    driver.feedbacks[integer] = 150;
+    check(bool(hardware.sample(bits, readings)) && readings[integer] == 150, "a motor speed is sampled");
+    driver.events.clear();
+    check(bool(hardware.write(off, readings)) && driver.events.size() == 1, "a motor that is only read is never commanded");
+    driver.fail_read = integer;
+    check(hardware.sample(bits, readings).error == IoError::read_failed, "a failed motor reading is reported");
+    driver.fail_read = max_tags; driver.missing = integer;
+    check(hardware.sample(bits, readings).error == IoError::unavailable, "an unplugged motor that is only read is a fault");
+    driver.missing = max_tags;
+    check(bool(hardware.configure(sensing)), "reconnect");
+    sensor.port = 22;
+    check(!hardware.configure(sensing), "a motor speed past Smart Port 21 is rejected");
+    sensor.port = 21; sensor.velocity_tag = 0;
+    check(!hardware.configure(sensing), "a motor speed with a setting is rejected");
+    sensor.velocity_tag = no_tag; sensing.program.types.back() = TagType::boolean;
+    check(!hardware.configure(sensing), "a Boolean input on a motor speed is rejected");
+    sensing.program.types.back() = TagType::integer; sensing.program.tags.back() = Role::output;
+    check(!hardware.configure(sensing), "an output on a motor speed is rejected");
   }
   binding.stop_tag=2;
   check(!hardware.configure(program), "a motor cannot take its stop mode from its own tag");

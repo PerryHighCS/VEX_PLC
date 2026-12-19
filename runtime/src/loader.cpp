@@ -342,6 +342,9 @@ class Validator {
       target.device = device == "digitalInput" ? Device::digital_input : device == "led" ? Device::led :
         device == "potentiometer" ? Device::potentiometer : device == "lightSensor" ? Device::light_sensor :
         device == "lineTracker" ? Device::line_tracker : Device::digital_output;
+    } else if (device == "motorPosition" || device == "motorSpeed") {
+      if (!object(value, {"device", "port"}, path)) return false;
+      target.device = device == "motorPosition" ? Device::motor_position : Device::motor_speed;
     } else if (device == "threeWireMotor") {
       if (!object(value, {"device", "port", "velocityPct", "direction"}, path)) return false;
       target.device = Device::three_wire_motor;
@@ -379,7 +382,7 @@ class Validator {
       else if (stop == "hold") target.stop_mode = StopMode::hold;
       else return fail(path + ": unknown stop mode.");
     } else return fail(path + ": unsupported device " + device + ".");
-    if (target.device == Device::motor) {
+    if (smart(target.device)) {
       const auto* port = field(value, "port", path);
       std::uint64_t number;
       if (!port || !integer(*port, number, 21, path + ".port")) return false;
@@ -429,13 +432,16 @@ class Validator {
       auto& resolved = output_.hardware[tag->second];
       const std::string path = "hardware." + it.key();
       if (!binding(it.value(), resolved, path)) return false;
-      // A Boolean input needs a digital input, an integer input an analog sensor, and an output neither.
+      // A Boolean input needs a digital input, an integer input a reading (an analog sensor, or a Smart Motor's
+      // position or speed), and an output neither.
       const bool integer = output_.program.types[tag->second] == TagType::integer;
-      const bool fits = role != Role::input ? resolved.device != Device::digital_input && !analog(resolved.device) :
-        integer ? analog(resolved.device) : resolved.device == Device::digital_input;
+      const bool fits = role != Role::input ? resolved.device != Device::digital_input && !reading(resolved.device) :
+        integer ? reading(resolved.device) : resolved.device == Device::digital_input;
       if (!fits) return fail(path + ": incompatible device and tag role.");
       if (resolved.direction_tag == tag->second) return fail(path + ": a motor cannot take its direction from its own tag.");
       if (resolved.stop_tag == tag->second) return fail(path + ": a motor cannot take its stop mode from its own tag.");
+      // A motor's position or speed reads its Smart Port beside whatever else uses it.
+      if (feedback(resolved.device)) continue;
       auto& owner = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
       if (owner == no_tag) { owner = tag->second; continue; }
       auto& first = output_.hardware[owner];

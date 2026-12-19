@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -231,6 +231,16 @@ it('sets the motor speed from the knob, and checks each analog sensor', () => {
     [{ Knob: 51, Light: 50, Line: 100 }]);
   expect(Object.values(test.hardware).map(binding => binding.device)).toEqual(['potentiometer', 'lightSensor', 'lineTracker', 'led', 'led', 'led']);
   expect([test.scans[0].KnobHigh, test.scans[0].LightHigh, test.scans[0].LineHigh]).toEqual([true, false, true]);
+});
+
+it("reads a Smart Motor's position and speed, and a motor that nothing drives", () => {
+  const scans = [{ Run: true, Turned: 0, Spin: 0, Dial: 0 }, { Run: true, Turned: 361, Spin: 151, Dial: -91 }, { Run: false, Turned: 361, Spin: -150, Dial: 91 }];
+  const result = runWith(motorFeedbackExample(), { Run: 'A', Motor: '1', Dial: '2' }, scans);
+  expect([result.hardware.Turned, result.hardware.Spin, result.hardware.Dial]).toEqual([
+    { device: 'motorPosition', port: 1 }, { device: 'motorSpeed', port: 1 }, { device: 'motorPosition', port: 2 }]);
+  expect(result.scans.map(scan => [scan.Motor, scan.TurnedPast, scan.Fast, scan.DialPast])).toEqual([
+    [true, false, false, false], [true, true, true, false], [false, true, false, true]]);
+  expect(result.scans.map(scan => scan.Dial)).toEqual([0, -91, 91]);
 });
 
 it('loads a forward and reverse motor pair on one port', () => {
