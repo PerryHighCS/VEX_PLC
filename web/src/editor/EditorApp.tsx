@@ -8,6 +8,7 @@ import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary, disconnectBrain } from '../transfer/v5';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
+import { decodeShare, encodeShare, longLink } from '../project/share';
 import { leafGroups, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
@@ -209,6 +210,62 @@ export default function EditorApp() {
     setSavedText(saveProject(opened.project));
   }
 
+  /** Copy a link that carries the whole program, hardware setup included, as Save would write it. */
+  async function copyLink() {
+    setError('');
+    const link = encodeShare(text).then(code => `${location.origin}${location.pathname}#${code}`);
+    try {
+      // A pending item keeps the press that asked for it, which Safari needs to allow the copy.
+      if (typeof ClipboardItem === 'undefined') await navigator.clipboard.writeText(await link);
+      else await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then(url => new Blob([url], { type: 'text/plain' })) })]);
+      const { length } = await link;
+      setNotice({ text: length > longLink ?
+        `Copied a link to this program. At ${length.toLocaleString('en-US')} characters, some places may cut it short; Save makes a file to share instead.` :
+        'Copied a link to this program. Anyone with the link can open a copy of it.' });
+    } catch { setError('The link could not be copied. Try again, or use Save to share a file.'); }
+  }
+  /** A program from a share link, checked and confirmed like a file being opened. */
+  async function openLink(fragment: string) {
+    const request = ++opening.current;
+    const start = current.current.text;
+    const shared = await decodeShare(fragment);
+    if (!shared || request !== opening.current) return;
+    if (!shared.ok) { setError(`Could not open the link. ${shared.message}`); return; }
+    const opened = openProject(shared.text);
+    if (!opened.ok) { setError(`Could not open the link. ${opened.message}`); return; }
+    if (editedSince(start)) {
+      setError('The program in the link was not opened, because the ladder changed while it was being read. Open the link again to replace your changes.');
+      return;
+    }
+    replace(opened.project, `Opened ${opened.project.name === untitled ? 'the program' : opened.project.name} from a link.`);
+    // The link holds it, as a file would.
+    setSavedText(saveProject(opened.project));
+  }
+  /**
+   * Take a share link from the address, on arrival or when it changes. It is taken off the address at once, so a
+   * reload keeps later edits and the address does not pass for where the work is kept.
+   */
+  function takeLink() {
+    const fragment = location.hash;
+    if (!/^#p\d+=/.test(fragment)) return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    unlessUnsaved('Opening a link', () => void openLink(fragment));
+  }
+  const latestTake = useRef(takeLink);
+  useLayoutEffect(() => { latestTake.current = takeLink; });
+  useEffect(() => {
+    latestTake.current();
+    // A link can arrive while a name or description is still being typed. Apply that first, as Save from the
+    // keyboard does, so the question about unsaved changes counts it.
+    const take = () => {
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) flushSync(() => field.blur());
+      latestTake.current();
+    };
+    window.addEventListener('hashchange', take);
+    return () => window.removeEventListener('hashchange', take);
+  }, []);
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return;
@@ -291,6 +348,7 @@ export default function EditorApp() {
                 { label: 'Open', icon: 'open', onSelect: () => unlessUnsaved('Opening a file', () => fileInput.current!.click()) },
                 { label: 'Load example', icon: 'example', onSelect: () => unlessUnsaved('Loading an example', () => setExamplesOpen(true)) },
                 { label: 'Save', icon: 'save', shortcut: saveShortcut, onSelect: saveFile },
+                { label: 'Copy link', icon: 'link', onSelect: () => void copyLink() },
               ] },
               { label: 'Brain', items: [
                 { label: 'Upload to Brain', icon: 'upload', blocked: uploadBlocked, onSelect: () => showBrain('upload') },
