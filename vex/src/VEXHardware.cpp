@@ -64,12 +64,11 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       return {IoError::invalid_configuration, i};
     if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i || !boolean(b.stop_tag)))
       return {IoError::invalid_configuration, i};
-    // A motor's position or speed reads its Smart Port beside whatever else uses it, and takes no settings.
-    if (feedback(b.device)) {
-      if (b.partner != no_tag || b.direction_tag != no_tag || b.stop_tag != no_tag || b.velocity_tag != no_tag || b.target_tag != no_tag)
-        return {IoError::invalid_configuration, i};
-      continue;
-    }
+    // A reading, from an analog sensor or a motor, takes no settings.
+    if (reading(b.device) && (b.partner != no_tag || b.direction_tag != no_tag || b.stop_tag != no_tag || b.velocity_tag != no_tag ||
+        b.target_tag != no_tag || b.on_position_tag != no_tag || b.off_position_tag != no_tag)) return {IoError::invalid_configuration, i};
+    // A motor's position or speed reads its Smart Port beside whatever else uses it.
+    if (feedback(b.device)) continue;
     // A port has one tag, or the two tags of a forward/reverse pair that name each other.
     if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
         !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};

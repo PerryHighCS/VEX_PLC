@@ -298,9 +298,18 @@ int main(int argc, char** argv) {
     check(bool(hardware.configure(sensing)), "reconnect");
     sensor.port = 22;
     check(!hardware.configure(sensing), "a motor speed past Smart Port 21 is rejected");
-    sensor.port = 21; sensor.velocity_tag = 0;
-    check(!hardware.configure(sensing), "a motor speed with a setting is rejected");
-    sensor.velocity_tag = no_tag; sensing.program.types.back() = TagType::boolean;
+    sensor.port = 21;
+    // Every setting field, each naming a valid integer tag, as a servo's or motor's would.
+    for (auto field : {&HardwareBinding::velocity_tag, &HardwareBinding::target_tag, &HardwareBinding::on_position_tag,
+                       &HardwareBinding::off_position_tag}) {
+      for (const auto device : {Device::motor_speed, Device::potentiometer}) {
+        sensor.device = device; sensor.port = device == Device::motor_speed ? 21 : 5; sensor.*field = integer;
+        check(!hardware.configure(sensing), "a reading with a number setting is rejected");
+        sensor.*field = no_tag;
+        check(bool(hardware.configure(sensing)), "a reading without settings configures");
+      }
+    }
+    sensor.device = Device::motor_speed; sensor.port = 21; sensing.program.types.back() = TagType::boolean;
     check(!hardware.configure(sensing), "a Boolean input on a motor speed is rejected");
     sensing.program.types.back() = TagType::integer; sensing.program.tags.back() = Role::output;
     check(!hardware.configure(sensing), "an output on a motor speed is rejected");
