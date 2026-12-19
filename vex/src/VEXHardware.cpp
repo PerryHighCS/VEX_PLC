@@ -41,7 +41,7 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
     switch (b.device) {
     case Device::digital_input: case Device::digital_output: case Device::led:
     case Device::potentiometer: case Device::light_sensor: case Device::line_tracker:
-    case Device::motor_position: case Device::motor_speed: break;
+    case Device::motor_position: case Device::motor_speed: case Device::motor_zero: break;
     case Device::three_wire_motor:
       if (!percent(b.velocity_pct) || (b.direction_tag == no_tag && !valid_direction(b.direction))) return {IoError::invalid_configuration, i};
       break;
@@ -64,11 +64,11 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       return {IoError::invalid_configuration, i};
     if (b.stop_tag != no_tag && (b.device != Device::motor || b.stop_tag >= size || b.stop_tag == i || !boolean(b.stop_tag)))
       return {IoError::invalid_configuration, i};
-    // A reading, from an analog sensor or a motor, takes no settings.
-    if (reading(b.device) && (b.partner != no_tag || b.direction_tag != no_tag || b.stop_tag != no_tag || b.velocity_tag != no_tag ||
+    // A reading, from an analog sensor or a motor, and a motor zero take no settings.
+    if ((reading(b.device) || b.device == Device::motor_zero) && (b.partner != no_tag || b.direction_tag != no_tag || b.stop_tag != no_tag || b.velocity_tag != no_tag ||
         b.target_tag != no_tag || b.on_position_tag != no_tag || b.off_position_tag != no_tag)) return {IoError::invalid_configuration, i};
-    // A motor's position or speed reads its Smart Port beside whatever else uses it.
-    if (feedback(b.device)) continue;
+    // A motor's position, speed, or zero names its Smart Port beside whatever else uses it.
+    if (linked(b.device)) continue;
     // A port has one tag, or the two tags of a forward/reverse pair that name each other.
     if (b.partner != no_tag && (b.partner >= size || b.partner == i || program.hardware[b.partner].partner != i ||
         !motor_pair(b, program.hardware[b.partner]))) return {IoError::invalid_configuration, i};
@@ -114,6 +114,14 @@ IoStatus VEXHardware::write(const Values& values, const Integers& integers) {
   // Check availability before sending any normal output commands.
   for (std::size_t i = 0; i < count_; ++i)
     if (attached_[i] && !driver_.connected(i)) return {IoError::unavailable, i};
+  // A zero tag turning ON sets its motor's position to 0 before any motor is commanded, so a position move that is ON
+  // on that port starts again, measured from the new zero.
+  std::array<bool, 22> zeroed{};
+  for (std::size_t i = 0; i < count_; ++i) {
+    if (bindings_[i].device != Device::motor_zero || !values[i] || prior_[i]) continue;
+    if (!driver_.zero(i)) { shutdown(); return {IoError::write_failed, i}; }
+    zeroed[bindings_[i].port] = true;
+  }
   for (std::size_t i = 0; i < count_; ++i) {
     const auto& b = bindings_[i];
     bool ok = true;
@@ -143,9 +151,9 @@ IoStatus VEXHardware::write(const Values& values, const Integers& integers) {
       if (!on) ok = driver_.stop(i, stop);
       else if (b.device == Device::three_wire_motor || b.mode == MotorMode::run) ok = driver_.run(i, direction, velocity);
       else {
-        // A move starts when the tag turns ON, or when its target or speed changes while it stays ON.
+        // A move starts when the tag turns ON, when its target or speed changes while it stays ON, or when its port is zeroed.
         const double target = b.target_tag == no_tag ? b.target_position_deg : integers[b.target_tag];
-        if (!prior_[i] || target != moved_to_[i] || velocity != moved_at_[i]) {
+        if (!prior_[i] || target != moved_to_[i] || velocity != moved_at_[i] || zeroed[b.port]) {
           ok = driver_.move(i, target, velocity, b.stop_mode);
           moved_to_[i] = target; moved_at_[i] = velocity;
         }

@@ -5,6 +5,7 @@ export type Binding =
   | { device: 'led'; port: ThreeWirePort }
   | { device: AnalogSensor; port: ThreeWirePort }
   | { device: MotorReading; port: number }
+  | { device: 'motorZero'; port: number }
   | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: NumberSetting; direction: DirectionSetting }
   | { device: 'servo'; port: ThreeWirePort; onPositionPct: NumberSetting; offPositionPct: NumberSetting }
   | { device: 'motor'; port: number; velocityPct: NumberSetting } & (
@@ -25,6 +26,8 @@ export const isAnalogSensor = (device: string): device is AnalogSensor => (analo
 export type MotorReading = 'motorPosition' | 'motorSpeed';
 export const motorReadings: readonly MotorReading[] = ['motorPosition', 'motorSpeed'];
 export const isMotorReading = (device: string): device is MotorReading => (motorReadings as readonly string[]).includes(device);
+/** A device that names a Smart Motor tag or a Smart Port, alongside whatever else uses that port: a reading, or a zero. */
+export const isMotorLink = (device: string): device is MotorReading | 'motorZero' => isMotorReading(device) || device === 'motorZero';
 
 export type Direction = 'forward' | 'reverse';
 /** A fixed direction, or a tag: reverse while it is ON, forward while it is OFF. */
@@ -43,10 +46,10 @@ export interface HardwareTag {
 
 // Keep text drafts so blank/invalid values remain editable without coercion.
 export interface AssignmentDraft {
-  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo' | AnalogSensor | MotorReading;
-  /** A Smart Port, for a motor reading that names no motor tag. */
+  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo' | AnalogSensor | MotorReading | 'motorZero';
+  /** A Smart Port, for a motor reading or zero that names no motor tag. */
   port: string;
-  /** For a motor reading: the Smart Motor output tag whose port it reads, or '' to read `port`. */
+  /** For a motor reading or zero: the Smart Motor output tag whose port it names, or '' to use `port`. */
   motorTag: string;
   velocityPct: string;
   mode: 'run' | 'position';

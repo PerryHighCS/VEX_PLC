@@ -47,7 +47,7 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
     e.motor->resetPosition();
     e.motor->setStopping(brake(b.stop_mode));
     break;
-  case plc::Device::motor_position: case plc::Device::motor_speed:
+  case plc::Device::motor_position: case plc::Device::motor_speed: case plc::Device::motor_zero:
     // A reading only: the motor, driven by another tag or by hand, is never commanded here. Its position counts
     // from 0 at start, like a driven motor's.
     e.sensed.reset(new vex::motor(b.port - 1, vex::gearSetting::ratio18_1, false));
@@ -61,7 +61,7 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
 bool VEXDriver::connected(std::size_t tag) {
   const auto& e = entries_[tag];
   // Passive three-wire devices have no installed/disconnect detection.
-  if (plc::feedback(e.binding.device)) return e.sensed && e.sensed->installed();
+  if (plc::linked(e.binding.device)) return e.sensed && e.sensed->installed();
   return e.binding.device != plc::Device::motor || (e.motor && e.motor->installed());
 }
 bool VEXDriver::read(std::size_t tag, bool& value) {
@@ -84,6 +84,13 @@ bool VEXDriver::feedback(std::size_t tag, std::int32_t& value) {
   // Whole units, stopping at the 32-bit range rather than wrapping.
   const double limited = reading < -2147483648.0 ? -2147483648.0 : reading > 2147483647.0 ? 2147483647.0 : reading;
   value = static_cast<std::int32_t>(std::llround(limited));
+  return true;
+}
+bool VEXDriver::zero(std::size_t tag) {
+  auto& e = entries_[tag];
+  if (!e.sensed || e.binding.device != plc::Device::motor_zero) return false;
+  // The position belongs to the motor, so every handle on its port, and its own moves, count from here.
+  e.sensed->resetPosition();
   return true;
 }
 bool VEXDriver::digital(std::size_t tag, bool value) {

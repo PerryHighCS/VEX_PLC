@@ -108,7 +108,9 @@ describe('inserting', () => {
     expect(needs['Math test']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 2 }]);
     expect(needs['Analog sensor test']).toEqual([{ device: 'sensor', count: 3 }, { device: 'led', count: 3 }]);
     // Reading the driven motor needs nothing more; the motor turned by hand is one more.
-    expect(needs['Motor feedback test']).toEqual([{ device: 'button', count: 1 }, { device: 'motor', count: 2 }]);
+    expect(needs['Motor feedback test']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 2 }]);
+    // Zeroing the motor needs no device of its own.
+    expect(needs['Quarter turns']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
   });
   it('builds the math examples, and they compile', () => {
     expect(text(boxesExample())).toEqual(['P Part (ADD Parts)', 'Clear (MOVE Parts)', '[(DIV Boxes), (MOD Left)]', '= Left > Parts (Full)']);
@@ -285,6 +287,7 @@ describe('tags', () => {
     const feedback = motorFeedbackExample();
     expect(renameTag(feedback, 'Motor', 'Arm').hardware.Spin).toMatchObject({ device: 'motorSpeed', motorTag: 'Arm' });
     expect(deleteTag(feedback, 'Motor').hardware.Turned).toMatchObject({ device: 'motorPosition', motorTag: '' });
+    expect(renameTag(feedback, 'Motor', 'Arm').hardware.Zero).toMatchObject({ device: 'motorZero', motorTag: 'Arm' });
     const long = 'D'.repeat(100);
     expect(setHardware(source, 'Motor', { ...source.hardware.Motor, directionTag: long }).hardware.Motor.directionTag).toBe(long);
   });

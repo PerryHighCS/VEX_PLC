@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample, quarterTurnsExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -235,12 +235,22 @@ it('sets the motor speed from the knob, and checks each analog sensor', () => {
 
 it("reads a Smart Motor's position and speed, and a motor that nothing drives", () => {
   const scans = [{ Run: true, Turned: 0, Spin: 0, Dial: 0 }, { Run: true, Turned: 361, Spin: 151, Dial: -91 }, { Run: false, Turned: 361, Spin: -150, Dial: 91 }];
-  const result = runWith(motorFeedbackExample(), { Run: 'A', Motor: '1', Dial: '2' }, scans);
+  const result = runWith(motorFeedbackExample(), { Run: 'A', Reset: 'B', Motor: '1', Dial: '2' }, scans);
   expect([result.hardware.Turned, result.hardware.Spin, result.hardware.Dial]).toEqual([
     { device: 'motorPosition', port: 1 }, { device: 'motorSpeed', port: 1 }, { device: 'motorPosition', port: 2 }]);
   expect(result.scans.map(scan => [scan.Motor, scan.TurnedPast, scan.Fast, scan.DialPast])).toEqual([
     [true, false, false, false], [true, true, true, false], [false, true, false, true]]);
   expect(result.scans.map(scan => scan.Dial)).toEqual([0, -91, 91]);
+});
+
+it('zeroes the motor on each press of Step, and keeps it moving to 90° until Stop', () => {
+  // The first scan has Step released: a button held at start is not a press.
+  const scans: Record<string, boolean>[] = [{}, { Step: true }, { Step: true }, { Step: false }, { Step: true }, { Stop: true }];
+  const result = runWith(quarterTurnsExample(), { Step: 'A', Stop: 'B', Turn: '4' }, scans);
+  expect([result.hardware.Turn, result.hardware.Zero]).toEqual([
+    { device: 'motor', port: 4, velocityPct: 50, mode: 'position', targetPositionDeg: 90, stopMode: 'hold' }, { device: 'motorZero', port: 4 }]);
+  // Zero is ON for the one scan of each press; the Brain zeroes as it turns ON, and starts the move that is ON again.
+  expect(result.scans.map(scan => [scan.Zero, scan.Turn])).toEqual([[false, false], [true, true], [false, true], [false, true], [true, true], [false, false]]);
 });
 
 it('loads a forward and reverse motor pair on one port', () => {
