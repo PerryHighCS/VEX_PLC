@@ -64,6 +64,16 @@ describe('compileProject', () => {
     // Finished: a button, an output, and a reading go to the Brain, and still need no rung.
     const finished = set({ ...drawn, I9: { port: 'B' }, Q9: { device: 'led', port: 'H' }, Level: { device: 'potentiometer', port: 'C' } });
     expect(names(finished)).toEqual(['I0', 'I9', 'Q0', 'Q9', 'Level']);
+    // The core needs a writer for every output, so a last network, from no element, holds Q9 OFF.
+    expect(finished.ok && finished.program.networks.at(-1)).toEqual({ sourceNodeId: 0, evaluate: [['CONST', false], ['WRITE', 'Q9']],
+      instructionSourceNodeIds: [0, 0] });
+    // An unused input needs no writer, so no network is added for it.
+    const button = set({ ...drawn, I9: { port: 'B' } });
+    expect(names(button)).toEqual(['I0', 'I9', 'Q0']);
+    expect(button.ok && button.program.networks).toHaveLength(1);
+    // A setting may come from an unused tag included before it.
+    expect(names(set({ ...drawn, I9: { port: 'B' }, Q9: { device: 'motor', port: '2', direction: 'tag', directionTag: 'I9' } })))
+      .toEqual(['I0', 'I9', 'Q0', 'Q9']);
     expect(finished.ok && finished.hardwareTags).toEqual([{ name: 'I0', role: 'input' }, { name: 'I9', role: 'input' }, { name: 'Q0', role: 'output' },
       { name: 'Q9', role: 'output' }, { name: 'Level', role: 'input', analog: true }]);
     // One that would clash with the program, such as on a port in use, stays out.

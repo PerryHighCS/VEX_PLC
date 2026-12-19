@@ -21,11 +21,12 @@ export const integerTags = (tags: readonly ProjectTag[]) => new Set(tags.flatMap
 
 /**
  * Physical tags the ladder does not use, but whose setup is finished, so the Brain shows them on its tag monitor:
- * a reading to watch, a button, or an output, which stays OFF. A tag is included when its setup has no problem, it
- * makes no new problem for the tags already included (such as a shared port), and every tag its settings come from
- * is already in the program. Any other unused tag stays out, as before, and needs no port.
+ * a reading to watch, a button, or, unless `outputs` is false, an output, which the compiler holds OFF. In tag-list
+ * order, a tag is included when its setup has no problem, it makes no new problem for the tags already included
+ * (such as a shared port), and every tag its settings come from is in the program or included before it. Any other
+ * unused tag stays out, as before, and needs no port.
  */
-export function setUpTags(project: Project, used: ReadonlySet<string>): string[] {
+export function setUpTags(project: Project, used: ReadonlySet<string>, outputs = true): string[] {
   const names = project.tags.map(tag => tag.name);
   const others = notBits(project.tags), integers = integerTags(project.tags);
   const included = hardwareTags(project.tags.filter(tag => used.has(tag.name)));
@@ -33,7 +34,8 @@ export function setUpTags(project: Project, used: ReadonlySet<string>): string[]
   let assigned = ready();
   const added: string[] = [];
   for (const tag of hardwareTags(project.tags.filter(tag => !used.has(tag.name)))) {
-    if (settingSources([tag.name], project.hardware).some(source => !used.has(source.tag))) continue;
+    if (!outputs && tag.role === 'output') continue;
+    if (settingSources([tag.name], project.hardware).some(source => !used.has(source.tag) && !added.includes(source.tag))) continue;
     included.push(tag);
     const next = ready();
     if (next === assigned + 1) { assigned = next; added.push(tag.name); } else included.pop();
@@ -287,8 +289,17 @@ export function compileProject(project: Project): ProjectCompilation {
   }
   if (diagnostics.length) return { ok: false, diagnostics, warnings };
 
-  // Declared but undrawn tags stay in the project and need no port, unless their setup is finished.
-  for (const name of setUpTags(project, used)) used.add(name);
+  // Declared but undrawn tags stay in the project and need no port, unless their setup is finished. The core needs a
+  // writer for every output, so a last network holds each such output OFF; without room for it, they stay out.
+  let added = setUpTags(project, used);
+  const idle = added.filter(name => roles.get(name) === 'output');
+  if (idle.length && (networks.length >= limits.networks || total + 2 * idle.length > limits.instructions)) added = setUpTags(project, used, false);
+  else if (idle.length) {
+    // Source 0 stands for no element: these instructions belong to the setup, and cannot fail.
+    networks.push({ sourceNodeId: 0, evaluate: idle.flatMap((name): Instruction[] => [['CONST', false], ['WRITE', name]]),
+      instructionSourceNodeIds: idle.flatMap(() => [0, 0]) });
+  }
+  for (const name of added) used.add(name);
   const tags = project.tags.filter(tag => used.has(tag.name));
   const program: Omit<Program, 'hardware'> = {
     format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,

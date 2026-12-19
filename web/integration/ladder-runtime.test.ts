@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
-import { dropRung } from '../src/editor/edit';
+import { addTag, dropRung } from '../src/editor/edit';
 import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample, quarterTurnsExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
@@ -251,6 +251,17 @@ it('zeroes the motor on each press of Step, and keeps it moving to 90° until St
     { device: 'motor', port: 4, velocityPct: 50, mode: 'position', targetPositionDeg: 90, stopMode: 'hold' }, { device: 'motorZero', port: 4 }]);
   // Zero is ON for the one scan of each press; the Brain zeroes as it turns ON, and starts the move that is ON again.
   expect(result.scans.map(scan => [scan.Zero, scan.Turn])).toEqual([[false, false], [true, true], [false, true], [false, true], [true, true], [false, false]]);
+});
+
+it('loads a program with a set-up output that no rung uses, and holds it OFF', () => {
+  const lamp = addTag(latchProject(), 'Lamp', 'output');
+  // Ports are set before compiling, since only a finished setup brings an unused tag into the program.
+  const source = { ...lamp, hardware: { ...lamp.hardware, I0: { ...lamp.hardware.I0, device: 'digitalInput' as const, port: 'A' },
+    I1: { ...lamp.hardware.I1, device: 'digitalInput' as const, port: 'B' }, Q0: { ...lamp.hardware.Q0, device: 'motor' as const, port: '1' },
+    Lamp: { ...lamp.hardware.Lamp, device: 'led' as const, port: 'H' } } };
+  const result = runWith(source, { I0: 'A', I1: 'B', Q0: '1', Lamp: 'H' }, latchScans);
+  expect(result.hardware.Lamp).toEqual({ device: 'led', port: 'H' });
+  expect(result.scans.map(scan => [scan.Q0, scan.Lamp])).toEqual(latchOutputs.map(on => [on, false]));
 });
 
 it('loads a forward and reverse motor pair on one port', () => {
