@@ -43,7 +43,11 @@ export async function fakeBrain(page: Page, project: string, silent = false,
       const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, 24);
       return new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0) < 0 ? 24 : bytes.indexOf(0)));
     };
-    const released = new Promise<void>(release => { Object.assign(window, { releaseBrain: release }); });
+    // holdBrain holds the next program reads again, after a release.
+    let released!: Promise<void>;
+    const hold = () => { released = new Promise<void>(release => { Object.assign(window, { releaseBrain: release }); }); };
+    hold();
+    Object.assign(window, { holdBrain: hold });
     const u16 = (n: number) => [n & 255, n >> 8 & 255];
     const u32 = (n: number) => [...u16(n & 0xffff), ...u16(n >>> 16)];
     /** Header, command, length, extended command, ACK, data, and a big-endian CRC-16. */
