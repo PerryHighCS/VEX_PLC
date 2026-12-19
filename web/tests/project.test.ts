@@ -227,6 +227,28 @@ describe('math coils in project files', () => {
   });
 });
 
+describe('range contacts, Limit, and Scale in project files', () => {
+  const scale = { type: 'scale', id: 3, tag: 'Rest', value: 'Total', value2: 0, value3: 1023, value4: -100, value5: 'Total' } as const;
+  const ranged = () => project([[{ type: 'outrange', id: 1, tag: 'Total', value: -5, value2: 'Rest' },
+    branch([{ type: 'limit', id: 2, tag: 'Rest', value: 'Total', value2: 0, value3: 100 }], [scale])]], ['Rest', 'Total'], { Rest: 0, Total: 5 });
+  const broken = (edit: (data: any) => void) => {
+    const data = JSON.parse(saveProject(ranged()));
+    edit(data);
+    return rejected(data);
+  };
+  it('saves and opens every value', () => {
+    expect(JSON.parse(saveProject(ranged())).rungs[0].elements[1].paths[1]).toEqual([scale]);
+    expect(openProject(saveProject(ranged()))).toEqual({ ok: true, project: ranged() });
+  });
+  it('refuses missing and extra values', () => {
+    expect(broken(data => { delete data.rungs[0].elements[1].paths[1][0].value5; })).toContain('missing value5');
+    expect(broken(data => { data.rungs[0].elements[1].paths[0][0].value4 = 1; })).toContain('unknown field value4');
+    expect(broken(data => { data.rungs[0].elements[0].value3 = 1; })).toContain('unknown field value3');
+    expect(broken(data => { data.rungs[0].elements[1].paths[1][0].value4 = 0.5; })).toContain('the fourth value must be a whole number');
+    expect(broken(data => { data.rungs[0].elements[1].paths[0][0].value3 = 'Gone'; })).toContain('the third value must be a whole number');
+  });
+});
+
 describe('timer and counter tags in project files', () => {
   const timing = () => project([
     [leaf('no', 1, 'I0'), valued('ton', 2, 'Delay', 1500)],

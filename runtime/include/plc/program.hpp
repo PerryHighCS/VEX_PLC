@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -22,8 +23,11 @@ enum class Opcode {
   // a counter's count.
   equal, not_equal, greater, greater_equal, less, less_equal, move,
   // Math pops one and, if it is true, stores left op right, or ABS's |left|, where MOVE would. Results outside
-  // 32 bits are clamped to the nearest limit; DIV and MOD by zero fail the scan.
-  add, subtract, multiply, divide, modulo, absolute,
+  // 32 bits are clamped to the nearest limit; DIV and MOD by zero fail the scan. LIMIT stores left kept between
+  // right and more[0], as IEC 61131-3 LIMIT does: MIN(MAX(left, right), more[0]). SCALE maps left from the range
+  // right..more[0] onto more[1]..more[2], rounded to the nearest whole number (halves away from zero), without
+  // clamping to the output range; an input range of zero width fails the scan as a division by zero.
+  add, subtract, multiply, divide, modulo, absolute, limit, scale,
   // Timers and counters pop their input. RES pops one and, if it is true, returns a timer or counter to rest.
   on_delay, off_delay, pulse, count_up, count_down, reset_block
 };
@@ -40,6 +44,8 @@ struct Instruction {
   std::int64_t source_node_id = -1;
   // A compare's or math's two sides; MOVE's value, and a timer's or counter's preset, is left.
   Operand left{}, right{};
+  // LIMIT's high limit, and SCALE's input high end and output range; empty for every other instruction.
+  std::array<Operand, 3> more{};
 };
 struct Network {
   std::vector<Instruction> evaluate;

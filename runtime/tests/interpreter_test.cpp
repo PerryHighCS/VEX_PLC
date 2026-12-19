@@ -250,6 +250,69 @@ int main() {
         "math result");
     }
   }
+  // LIMIT keeps a value between a low and a high limit, as IEC MIN(MAX(value, low), high): a low above the high
+  // limit gives the high limit. SCALE maps a value from one range onto another, rounding halves away from zero and
+  // extending past the ends; the result stops at the 32-bit limits.
+  const struct { Opcode op; std::int32_t v[5]; std::int32_t expected; } ranged[] = {
+    {Opcode::limit, {5, 0, 10}, 5}, {Opcode::limit, {-3, 0, 10}, 0}, {Opcode::limit, {15, 0, 10}, 10}, {Opcode::limit, {0, 0, 10}, 0},
+    {Opcode::limit, {10, 0, 10}, 10}, {Opcode::limit, {5, 10, 0}, 0}, {Opcode::limit, {low, low, high}, low}, {Opcode::limit, {high, -1, 1}, 1},
+    {Opcode::scale, {50, 0, 100, -100, 100}, 0}, {Opcode::scale, {0, 0, 100, -100, 100}, -100}, {Opcode::scale, {100, 0, 100, -100, 100}, 100},
+    {Opcode::scale, {25, 0, 100, -100, 100}, -50}, {Opcode::scale, {1, 0, 3, 0, 10}, 3}, {Opcode::scale, {2, 0, 3, 0, 10}, 7},
+    {Opcode::scale, {1, 0, 2, 0, 1}, 1}, {Opcode::scale, {-1, 0, 2, 0, 1}, -1}, {Opcode::scale, {150, 0, 100, 0, 10}, 15},
+    {Opcode::scale, {25, 100, 0, 0, 10}, 8}, {Opcode::scale, {200, 200, 2000, 20, 100}, 20}, {Opcode::scale, {2000, 200, 2000, 20, 100}, 100},
+    {Opcode::scale, {1100, 200, 2000, 20, 100}, 60}, {Opcode::scale, {high, low, high, low, high}, high}, {Opcode::scale, {low, low, high, low, high}, low},
+    {Opcode::scale, {0, low, high, low, high}, 0}, {Opcode::scale, {high, 0, 1, 0, high}, high}, {Opcode::scale, {low, 0, 1, 0, high}, low},
+    {Opcode::scale, {high, low, high, high, low}, low}, {Opcode::scale, {7, 7, 9, 5, 5}, 5}};
+  for (const auto& m : ranged) {
+    for (int tagged = 0; tagged < 2; ++tagged) {
+      // Tags 0-4 hold the values, tag 5 the result; rung 2 lights tag 6 when it is as expected.
+      const auto at = [&](std::uint16_t i) { return tagged ? Operand{i} : number(m.v[i]); };
+      Instruction instruction{m.op, 5, 1, at(0), at(1)};
+      instruction.more[0] = at(2);
+      if (m.op == Opcode::scale) { instruction.more[1] = at(3); instruction.more[2] = at(4); }
+      auto math = ordered({Role::internal, Role::internal, Role::internal, Role::internal, Role::internal, Role::internal, Role::output}, {
+        {{{Opcode::constant, 1}, instruction}, 1},
+        {{{Opcode::equal, 0, 2, Operand{5}, number(m.expected)}, {Opcode::write, 6}}, 2}});
+      math.types = {I, I, I, I, I, I, B};
+      math.initial = {m.v[0], m.v[1], m.v[2], m.v[3], m.v[4], 0, 0};
+      check(static_cast<bool>(core.load(math)) && static_cast<bool>(core.scan(inputs, 7, 0)) && core.integers()[5] == m.expected && core.values()[6],
+        m.op == Opcode::limit ? "LIMIT result" : "SCALE result");
+    }
+  }
+  {
+    // SCALE is exact: compare it with 128-bit arithmetic, which the host has and the Brain does not.
+    std::uint64_t seed = 0x9E3779B97F4A7C15u;
+    const auto next = [&] { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return seed; };
+    // Mostly small numbers, sometimes the whole range, so both rounding and saturation come up.
+    const auto pick = [&]() -> std::int32_t {
+      const auto r = next();
+      return (r & 3) == 0 ? static_cast<std::int32_t>(r >> 32) : static_cast<std::int32_t>(static_cast<std::int64_t>(r >> 40 & 0x3FF) - 512);
+    };
+    std::size_t wrong = 0;
+    for (int i = 0; i < 200000; ++i) {
+      const std::int64_t value = pick(), in_low = pick(), in_high = pick(), out_low = pick(), out_high = pick();
+      if (in_low == in_high) continue;
+      const __int128 n = static_cast<__int128>(value - in_low) * (out_high - out_low), d = in_high - in_low;
+      const __int128 size_n = n < 0 ? -n : n, size_d = d < 0 ? -d : d;
+      __int128 q = size_n / size_d;
+      if (2 * (size_n % size_d) >= size_d) ++q;
+      __int128 exact = out_low + ((n < 0) != (d < 0) ? -q : q);
+      if (exact > high) exact = high;
+      if (exact < low) exact = low;
+      if (scaled(value - in_low, out_high - out_low, in_high - in_low, static_cast<std::int32_t>(out_low)) != static_cast<std::int32_t>(exact)) ++wrong;
+    }
+    check(wrong == 0, "SCALE matches exact arithmetic");
+  }
+  // SCALE over an input range of zero width fails the scan, as DIV by zero does.
+  {
+    Instruction flat{Opcode::scale, 1, 88, number(3), Operand{0}};
+    flat.more = {Operand{0}, number(0), number(10)};
+    auto scaling = ordered({Role::internal, Role::internal, Role::output}, {{{{Opcode::constant, 1}, {Opcode::write, 2}}, 1}, {{{Opcode::constant, 1}, flat}, 2}});
+    scaling.types = {I, I, B};
+    scaling.initial = {4, 0, 0};
+    const auto failed = core.load(scaling) ? core.scan(inputs, 3, 0) : Result{Error::invalid_program};
+    check(failed.error == Error::divide_by_zero && failed.source_node_id == 88, "SCALE over an empty range fails at its source");
+  }
   // Math into a counter sets its count, and the done bit follows it, as MOVE does.
   {
     const auto C = TagType::counter;
@@ -307,6 +370,26 @@ int main() {
   rejects(typed({Role::internal, Role::internal}, {I, B}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, Operand{1}}}), "ABS of a Boolean tag");
   rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, number(-5), Operand{256}}}), "ABS with a right side past the tags");
   rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, number(-5), number(3)}}), "ABS with a right-side number");
+  {
+    // LIMIT reads one more value, and SCALE three; nothing else reads any, so each unused slot must be empty.
+    const auto with = [&](Opcode op, std::array<Operand, 3> more, TagType last = TagType::integer) {
+      Instruction instruction{op, 0, 0, number(1), number(2)};
+      instruction.more = more;
+      return typed({Role::internal, Role::internal}, {I, last}, {{Opcode::constant, 1}, instruction});
+    };
+    check(static_cast<bool>(validate(with(Opcode::limit, {number(3)}))) && static_cast<bool>(validate(with(Opcode::scale, {Operand{1}, number(4), number(5)}))),
+      "LIMIT and SCALE with their values are valid");
+    rejects(with(Opcode::limit, {number(3), number(4)}), "LIMIT with a fourth value");
+    rejects(with(Opcode::limit, {Operand{}, Operand{}, Operand{1}}), "LIMIT with a fifth value");
+    rejects(with(Opcode::limit, {Operand{1}}, TagType::boolean), "LIMIT with a Boolean high limit");
+    rejects(with(Opcode::scale, {number(3), number(4), Operand{9}}), "SCALE from a missing tag");
+    rejects(with(Opcode::scale, {number(3), Operand{1}, number(5)}, TagType::boolean), "SCALE from a Boolean tag");
+    rejects(with(Opcode::add, {number(3)}), "ADD with a third value");
+    rejects(with(Opcode::move, {Operand{}, number(1)}), "MOVE with a fourth value");
+    Instruction compare{Opcode::equal, 0, 0, Operand{0}, number(1)};
+    compare.more[2] = number(1);
+    rejects(typed({Role::internal, Role::output}, {I, B}, {compare, {Opcode::write, 1}}), "a compare with more values");
+  }
   rejects(typed({Role::internal, Role::output}, {B, B}, {{Opcode::constant, 1}, {Opcode::add, 0, 0, number(1), number(1)}, {Opcode::constant, 1}, {Opcode::write, 1}}),
     "math into a Boolean tag");
   rejects(typed({Role::internal, Role::internal}, {I, B}, {{Opcode::constant, 1}, {Opcode::subtract, 0, 0, number(1), Operand{1}}}), "math from a Boolean tag");

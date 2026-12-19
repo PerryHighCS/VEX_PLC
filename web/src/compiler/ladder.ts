@@ -3,7 +3,7 @@ import { settingSources, validateAssignments } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
 import type { ProjectTag } from '../project/types';
-import { isAnalog, hasValue2, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, storesNumber, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
+import { isAnalog, isBinaryMathType, isCoilType, isCompareType, isCounterType, isMathType, isRangeType, isTimerType, storesNumber, valueFields, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
   type LeafType, type Project, type TagClass, type Value } from '../project/types';
 
 const compareOps: Record<CompareType, Compare> = { eq: 'EQ', ne: 'NE', gt: 'GT', ge: 'GE', lt: 'LT', le: 'LE' };
@@ -42,9 +42,17 @@ export function setUpTags(project: Project, used: ReadonlySet<string>, outputs =
   }
   return added;
 }
+/** What each of an element's values is called in diagnostics, in valueFields order. */
+function valueNames(type: LeafType): string[] {
+  if (isRangeType(type)) return ['low limit', 'high limit'];
+  if (type === 'limit') return ['value', 'low limit', 'high limit'];
+  if (type === 'scale') return ['value', 'input low', 'input high', 'output low', 'output high'];
+  if (isBinaryMathType(type)) return ['first value', 'second value'];
+  return [isTimerType(type) || isCounterType(type) ? 'preset' : 'value'];
+}
 /** The tags an element needs, as diagnostics say it, and what the element is called. */
 function needs(type: LeafType): { what: string; element: string } {
-  if (isCompareType(type)) return { what: 'an integer, timer, or counter tag', element: 'A compare' };
+  if (isCompareType(type) || isRangeType(type)) return { what: 'an integer, timer, or counter tag', element: 'A compare' };
   if (type === 'move') return { what: 'an integer or counter tag', element: 'A Move coil' };
   if (isMathType(type)) return { what: 'an integer or counter tag', element: 'A math coil' };
   if (isTimerType(type)) return { what: 'a timer tag', element: 'A timer coil' };
@@ -55,7 +63,7 @@ function needs(type: LeafType): { what: string; element: string } {
 /** Why a tag cannot be an element's own tag. */
 function wrongTag(tag: string, kind: TagClass, type: LeafType): string {
   // Bits' contacts and coils: say how the tag is used instead.
-  if (!isCompareType(type) && !storesNumber(type) && !isTimerType(type) && !isCounterType(type) && type !== 'res') {
+  if (!isCompareType(type) && !isRangeType(type) && !storesNumber(type) && !isTimerType(type) && !isCounterType(type) && type !== 'res') {
     if (kind === 'int') return `${tag} is an integer tag. Test it with a compare contact, or set it with a Move coil.`;
     if (kind === 'timer') return `${tag} is a timer. Run it with a timer coil, or reset it with a Reset coil.`;
     if (kind === 'counter') return `${tag} is a counter. Run it with a counter coil, reset it with a Reset coil, or set its count with a Move coil.`;
@@ -131,8 +139,8 @@ export function compileProject(project: Project): ProjectCompilation {
       else if (!kind) report(`Tag ${element.tag} does not exist.`, element.id);
       else if (!tagClassesFor(element.type).includes(kind)) report(wrongTag(element.tag, kind, element.type), element.id);
       else { used.add(element.tag); noteBlock(element.tag, element.id); ok = true; }
-      const values: [Value | undefined, string][] = hasValue2(element.type) ? [[element.value, 'first value'], [element.value2, 'second value']] :
-        [[element.value, isTimerType(element.type) || isCounterType(element.type) ? 'preset' : 'value']];
+      const names = valueNames(element.type);
+      const values = valueFields(element.type).map((key, index): [Value | undefined, string] => [element[key], names[index]]);
       for (const [value, label] of values) {
         if (typeof value !== 'string') continue;
         const valueKind = classes.get(value);
@@ -144,6 +152,16 @@ export function compileProject(project: Project): ProjectCompilation {
           noteBlock(value, element.id);
           reads.push({ tag: value, id: element.id, rung: rungIndex });
         }
+      }
+      // A range must be one: a low limit above the high one, or an input range with no width, is a mistake when the
+      // numbers are fixed. From tags, a range contact with reversed limits is never in range, LIMIT gives its high
+      // limit, and SCALE over an empty range stops the program, as dividing by 0 does.
+      const [low, high] = element.type === 'limit' || element.type === 'scale' ? [element.value2, element.value3] : [element.value, element.value2];
+      if ((isRangeType(element.type) || element.type === 'limit') && typeof low === 'number' && typeof high === 'number' && low > high) {
+        report(`The low limit, ${low}, is above the high limit, ${high}.`, element.id);
+      }
+      if (element.type === 'scale' && low !== '' && low === high) {
+        report(`The input range is empty: it runs from ${low} to ${high}. Give it two different ends.`, element.id);
       }
       return ok;
     }
@@ -183,6 +201,15 @@ export function compileProject(project: Project): ProjectCompilation {
         emit(['AND'], element.id);
         return;
       }
+      if (isRangeType(element.type)) {
+        // In range: low ≤ tag ≤ high. Out of range is its opposite.
+        emit(['GE', element.tag, element.value ?? 0], element.id);
+        emit(['LE', element.tag, element.value2 ?? 0], element.id);
+        emit(['AND'], element.id);
+        if (element.type === 'outrange') emit(['NOT'], element.id);
+        emit(['AND'], element.id);
+        return;
+      }
       emit(['READ', element.tag], element.id);
       if (element.type === 'nc') emit(['NOT'], element.id);
       else if (element.type === 'rising') emit(['RISE'], element.id);
@@ -215,8 +242,10 @@ export function compileProject(project: Project): ProjectCompilation {
           if (analog.has(last.tag)) report(`${last.tag} is an analog input, which its sensor sets. Store into an integer tag or a counter.`, last.id);
           else if (!firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
         }
-        emit(last.type === 'move' ? ['MOVE', last.value ?? 0, last.tag] : last.type === 'abs' ? ['ABS', last.value ?? 0, last.tag] :
-          isMathType(last.type) ? [mathOps[last.type], last.value ?? 0, last.value2 ?? 0, last.tag] : ['RES', last.tag], last.id);
+        const [a = 0, b = 0, c = 0, d = 0, e = 0] = valueFields(last.type).map(key => last[key]);
+        emit(last.type === 'move' ? ['MOVE', a, last.tag] : last.type === 'abs' ? ['ABS', a, last.tag] :
+          last.type === 'limit' ? ['LIMIT', a, b, c, last.tag] : last.type === 'scale' ? ['SCALE', a, b, c, d, e, last.tag] :
+          isBinaryMathType(last.type) ? [mathOps[last.type], a, b, last.tag] : ['RES', last.tag], last.id);
         return;
       }
       if (isTimerType(last.type) || isCounterType(last.type)) {

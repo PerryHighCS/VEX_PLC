@@ -1,7 +1,7 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
 import { isMotorLink, isSmartSensor } from '../hardware/types';
-import { isAnalog, type CoilType, type ContactType, type Project, type Value } from '../project/types';
+import { isAnalog, valueKeys, type CoilType, type ContactType, type Project, type Value } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
 export function latchExample(): Project {
@@ -313,24 +313,21 @@ export function timerTestExample(): Project {
 }
 
 /** A contact: its type, tag, and, for a compare, its value. */
-type ContactSpec = [ContactType, string, Value?];
+type ContactSpec = [ContactType, string, ...Value[]];
 /** A coil: its tag, type, and any values. */
-type CoilSpec = [string, CoilType, Value?, Value?];
+type CoilSpec = [string, CoilType, ...Value[]];
 /** Rungs built from their contacts in series and their coils, each coil after the first on its own branch path. */
 function buildRungs(project: Project, rungs: [ContactSpec[], CoilSpec[], string][]): Project {
   for (const [index, [contacts, coils, comment]] of rungs.entries()) {
     if (index || project.rungs[0].elements.length) project = insertRung(project, { rung: project.rungs.length - 1, trail: [] }).project;
     const rung = project.rungs.length - 1;
     let edit: Edit = { project, sel: { rung, trail: [] } };
-    for (const [type, tag, value] of contacts) {
-      edit = insertContact(edit.project, edit.sel, type, tag);
-      if (value !== undefined) edit = withValue(edit, value);
-    }
+    /** The selected element with its values, in valueKeys order. */
+    const valued = (edit: Edit, values: Value[]): Edit => values.length ? { ...edit, project: updateLeaf(edit.project,
+      selectedLeaf(edit.project, edit.sel)!.id, Object.fromEntries(values.map((value, index) => [valueKeys[index], value]))) } : edit;
+    for (const [type, tag, ...values] of contacts) edit = valued(insertContact(edit.project, edit.sel, type, tag), values);
     const last = edit.sel;
-    for (const [tag, type, value, value2] of coils) {
-      edit = insertCoil(edit.project, last, tag, type);
-      if (value !== undefined) edit = { ...edit, project: updateLeaf(edit.project, selectedLeaf(edit.project, edit.sel)!.id, { value, value2 }) };
-    }
+    for (const [tag, type, ...values] of coils) edit = valued(insertCoil(edit.project, last, tag, type), values);
     project = setRungComment(edit.project, rung, comment);
   }
   return project;
@@ -386,6 +383,45 @@ export function speedKnobExample(): Project {
   project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor', velocitySource: 'tag', velocityTag: 'Knob' });
   return buildRungs(project, [
     [[['no', 'Run']], [['Motor', 'coil']], 'Run turns Motor on. Its speed is whatever Knob reads, so turning the knob changes it while it runs.'],
+  ]);
+}
+
+/** One LED lights while a knob is in the middle of its turn, and another while it is outside. */
+export function middleExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Knob in the middle' };
+  for (const [name, kind, comment] of [
+    ['Knob', 'analog', 'A potentiometer'],
+    ['Middle', 'output', 'Lights from 40% to 60%'],
+    ['Outside', 'output', 'Lights below 40% or above 60%'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Knob', { ...project.hardware.Knob, device: 'potentiometer' });
+  for (const name of ['Middle', 'Outside']) project = setHardware(project, name, { ...project.hardware[name], device: 'led' });
+  return buildRungs(project, [
+    [[['inrange', 'Knob', 40, 60]], [['Middle', 'coil']], 'Middle lights while Knob reads from 40% to 60%, both included.'],
+    [[['outrange', 'Knob', 40, 60]], [['Outside', 'coil']], 'Outside lights while Knob reads below 40% or above 60%. Exactly one of the two is always lit.'],
+  ]);
+}
+
+/**
+ * A motor that slows as a Distance Sensor nears a wall: Scale maps 200–1000 mm onto 0–100% speed, and Limit keeps
+ * the speed there, since nothing in view reads 9999 mm and a wall closer than 200 mm would give a negative speed.
+ */
+export function slowWallExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Slow near a wall' };
+  for (const [name, kind, comment] of [
+    ['Start', 'input', 'Press to drive'],
+    ['Stop', 'input', 'Press to stop'],
+    ['Far', 'analog', 'Distance Sensor, in millimeters. 9999 with nothing in view.'],
+    ['Drive', 'output', "A Smart Motor. Its setup takes the speed from Speed."],
+    ['Speed', 'integer', 'The motor speed in percent, from Far'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Far', { ...project.hardware.Far, device: 'distance' });
+  project = setHardware(project, 'Drive', { ...project.hardware.Drive, device: 'motor', stopMode: 'brake', velocitySource: 'tag', velocityTag: 'Speed' });
+  return buildRungs(project, [
+    [[], [['Speed', 'scale', 'Far', 200, 1000, 0, 100]], 'Every scan, Scale maps Far from 200–1000 mm onto 0–100% speed: 600 mm is 50%.'],
+    [[], [['Speed', 'limit', 'Speed', 0, 100]], 'Limit keeps Speed from 0 to 100. Nothing in view (9999 mm) would scale past 100, and under 200 mm below 0.'],
+    [[['no', 'Start']], [['Drive', 'set']], 'Start turns Drive on. It slows as the wall nears, and stops within 200 mm.'],
+    [[['no', 'Stop']], [['Drive', 'reset']], 'Stop turns it off.'],
   ]);
 }
 
@@ -603,6 +639,8 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Sensors', examples: [
     { name: 'Fan above a setting', summary: 'A fan turns on above 60% on a knob, and off below 40%.', description: 'A knob above 60% runs a fan.', output: 'motor', build: fanExample },
     { name: 'Speed knob', summary: 'A knob sets the motor speed, set up as its speed tag.', description: 'A knob sets the motor speed.', output: 'motor', build: speedKnobExample },
+    { name: 'Knob in the middle', summary: 'In range and Out of range contacts light one LED inside 40–60% on a knob, and another outside.', description: 'Lights show a knob in or out of range.', output: 'led', build: middleExample },
+    { name: 'Slow near a wall', summary: 'Scale and Limit set a motor speed from a Distance Sensor, slowing it as a wall nears.', description: 'Slows as a wall nears.', output: 'motor', build: slowWallExample },
     { name: 'Stop short of a wall', summary: 'A motor runs until a Distance Sensor sees something closer than 200 mm.', description: 'Stops 200 mm from a wall.', output: 'motor', build: wallExample },
   ] },
   { title: 'Hardware checks', examples: [

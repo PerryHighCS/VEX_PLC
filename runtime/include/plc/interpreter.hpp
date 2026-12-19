@@ -12,6 +12,9 @@ struct Result {
   explicit operator bool() const { return error == Error::none; }
 };
 Result validate(const Program& program);
+// SCALE's result: base + offset × span ÷ width, exactly, rounded to the nearest whole number (halves away from zero)
+// and clamped to 32 bits. Each of offset, span, and width is a difference of two 32-bit numbers; width is not 0.
+std::int32_t scaled(std::int64_t offset, std::int64_t span, std::int64_t width, std::int32_t base);
 
 // The caller supplies one slot per declared tag; only input slots are sampled.
 using Values = std::array<bool, max_tags>;

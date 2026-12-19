@@ -2,6 +2,36 @@
 #include <limits>
 
 namespace plc {
+std::int32_t scaled(std::int64_t offset, std::int64_t span, std::int64_t width, std::int32_t base) {
+  constexpr std::int64_t low = std::numeric_limits<std::int32_t>::min(), high = std::numeric_limits<std::int32_t>::max();
+  const bool negative = (offset < 0) != (span < 0) != (width < 0);
+  // Each is a difference of two 32-bit numbers, so below 2^33 in size, and their product below 2^66: multiply the
+  // sizes as two 64-bit halves, since the Brain has no 128-bit integers.
+  const std::uint64_t a = offset < 0 ? 0 - static_cast<std::uint64_t>(offset) : static_cast<std::uint64_t>(offset);
+  const std::uint64_t b = span < 0 ? 0 - static_cast<std::uint64_t>(span) : static_cast<std::uint64_t>(span);
+  const std::uint64_t d = width < 0 ? 0 - static_cast<std::uint64_t>(width) : static_cast<std::uint64_t>(width);
+  if (a == 0 || b == 0) return base;
+  const std::uint64_t a0 = a & 0xFFFFFFFFu, a1 = a >> 32, b0 = b & 0xFFFFFFFFu, b1 = b >> 32;
+  const std::uint64_t low_part = a0 * b0, cross = a1 * b0 + a0 * b1;
+  const std::uint64_t lo = low_part + (cross << 32);
+  const std::uint64_t hi = a1 * b1 + (cross >> 32) + (lo < low_part ? 1 : 0);
+  // A quotient of 2^64 or more is far past any 32-bit result.
+  const std::int64_t far = negative ? low - high : high - low;
+  if (hi >= d) return static_cast<std::int32_t>(base + far < low ? low : base + far > high ? high : base + far);
+  // Long division, one bit at a time; the remainder stays below d, under 2^34, so shifting it never overflows.
+  std::uint64_t quotient = 0, remainder = hi;
+  for (int bit = 63; bit >= 0; --bit) {
+    remainder = (remainder << 1) | ((lo >> bit) & 1u);
+    quotient <<= 1;
+    if (remainder >= d) { remainder -= d; quotient |= 1u; }
+  }
+  // Halves round away from zero, as the size is rounded before the sign is applied.
+  if (remainder >= d - remainder) ++quotient;
+  if (quotient > static_cast<std::uint64_t>(high - low)) return static_cast<std::int32_t>(negative ? low : high);
+  const std::int64_t exact = base + (negative ? -static_cast<std::int64_t>(quotient) : static_cast<std::int64_t>(quotient));
+  return static_cast<std::int32_t>(exact < low ? low : exact > high ? high : exact);
+}
+
 Result validate(const Program& program) {
   if (program.tags.empty() || program.tags.size() > max_tags ||
       program.networks.empty() || program.networks.size() > max_networks) {
@@ -52,6 +82,12 @@ Result validate(const Program& program) {
     std::size_t depth = 0;
     for (const auto& instruction : network.evaluate) {
       const Result invalid{Error::invalid_program, instruction.source_node_id};
+      // Only LIMIT and SCALE have more values, and only as many as they read, so nothing unchecked is ever read.
+      const std::size_t extra = instruction.opcode == Opcode::scale ? 3 : instruction.opcode == Opcode::limit ? 1 : 0;
+      for (std::size_t i = 0; i < instruction.more.size(); ++i) {
+        const auto& operand = instruction.more[i];
+        if (i < extra ? !value(operand) : operand.tag != no_tag || operand.number != 0) return invalid;
+      }
       switch (instruction.opcode) {
       case Opcode::read:
         if (instruction.operand >= count || integer(instruction.operand)) return invalid;
@@ -71,6 +107,8 @@ Result validate(const Program& program) {
       case Opcode::multiply:
       case Opcode::divide:
       case Opcode::modulo:
+      case Opcode::limit:
+      case Opcode::scale:
         if (!value(instruction.right)) return invalid;
         [[fallthrough]];
       case Opcode::absolute:
@@ -267,11 +305,22 @@ Result Interpreter::scan(const Values& inputs, const Integers& readings, std::si
       case Opcode::subtract:
       case Opcode::multiply:
       case Opcode::divide:
-      case Opcode::modulo: {
+      case Opcode::modulo:
+      case Opcode::limit:
+      case Opcode::scale: {
         if (!stack[--depth]) break;
         const auto tag = instruction.operand;
         if (instruction.opcode == Opcode::move) numbers[tag] = value(instruction.left);
-        else {
+        else if (instruction.opcode == Opcode::limit) {
+          const auto low = value(instruction.right), high = value(instruction.more[0]);
+          const auto raised = value(instruction.left) > low ? value(instruction.left) : low;
+          numbers[tag] = raised < high ? raised : high;
+        } else if (instruction.opcode == Opcode::scale) {
+          const std::int64_t width = std::int64_t{value(instruction.more[0])} - value(instruction.right);
+          if (width == 0) return fail(Error::divide_by_zero, instruction.source_node_id);
+          numbers[tag] = scaled(std::int64_t{value(instruction.left)} - value(instruction.right),
+            std::int64_t{value(instruction.more[2])} - value(instruction.more[1]), width, value(instruction.more[1]));
+        } else {
           const std::int64_t a = value(instruction.left), b = instruction.opcode == Opcode::absolute ? 0 : value(instruction.right);
           if ((instruction.opcode == Opcode::divide || instruction.opcode == Opcode::modulo) && b == 0)
             return fail(Error::divide_by_zero, instruction.source_node_id);

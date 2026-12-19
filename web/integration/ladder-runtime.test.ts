@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { addTag, dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample, quarterTurnsExample, smartSensorExample, wallExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample, motorFeedbackExample, quarterTurnsExample, smartSensorExample, wallExample, middleExample, slowWallExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -259,6 +259,35 @@ it('stops the motor short of a wall, and runs it with nothing in view', () => {
   const result = runWith(wallExample(), { Start: 'A', Stop: 'B', Far: '2', Drive: '1' }, scans);
   expect(result.hardware.Far).toEqual({ device: 'distance', port: 2 });
   expect(result.scans.map(scan => scan.Drive)).toEqual([false, true, true, false, false, false, true, false]);
+});
+
+it('lights In range from the low limit to the high limit, both included, and Out of range elsewhere', () => {
+  const readings = [0, 39, 40, 41, 59, 60, 61, 100];
+  const result = runWith(middleExample(), { Knob: 'A', Middle: 'B', Outside: 'C' }, readings.map(Knob => ({ Knob })));
+  expect(result.scans.map(scan => scan.Middle)).toEqual([false, false, true, true, true, true, false, false]);
+  expect(result.scans.map(scan => scan.Outside)).toEqual([true, true, false, false, false, false, true, true]);
+});
+
+it('scales a distance onto a speed, rounding halves away from zero, and limits it', () => {
+  // (Far − 200) × 100 ÷ 800: 204 is 0.5 and rounds up; 196 is −0.5 and rounds down, then Limit raises it to 0.
+  const readings = [9999, 1001, 1000, 600, 204, 203, 200, 196, 0];
+  const result = runWith(slowWallExample(), { Start: 'A', Stop: 'B', Far: '1', Drive: '2' }, readings.map(Far => ({ Start: true, Far })));
+  expect(result.hardware.Drive).toMatchObject({ velocityPct: { tag: 'Speed' }, stopMode: 'brake' });
+  expect(result.scans.map(scan => scan.Speed)).toEqual([100, 100, 100, 50, 1, 0, 0, 0, 0]);
+  expect(result.scans.every(scan => scan.Drive)).toBe(true);
+});
+
+it('scales past the ends without Limit, and stops when an input range from tags is empty', () => {
+  const scale = { type: 'scale', id: 2, tag: 'Out', value: 'In', value2: 'Low', value3: 'High', value4: 1000, value5: 0 } as const;
+  const source = project([[leaf('no', 1, 'I0'), scale], [leaf('no', 3, 'I0'), leaf('coil', 4, 'Q0')]], ['I0', 'Q0', 'In', 'Low', 'High', 'Out'],
+    { In: -3, Low: 0, High: 4, Out: 0 });
+  const ports = { I0: 'A', Q0: 'B' };
+  const lit = { ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'led' as const } } };
+  const at = (values: Record<string, number>) => runWith({ ...lit, tags: lit.tags.map(tag => tag.name in values ? { ...tag, initial: values[tag.name] } : tag) },
+    ports, [{ I0: true }]).scans[0].Out;
+  // A reversed output range turns the scale around: −3 of 0–4 is 1750, 750 past 1000; 6 is −500, 500 below 0.
+  expect([at({}), at({ In: 6 }), at({ In: 1 })]).toEqual([1750, -500, 750]);
+  expect(() => at({ High: 0 })).toThrow('scan 0 failed: error 5 (source 2)');
 });
 
 it('zeroes the motor on each press of Step, and keeps it moving to 90° until Stop', () => {

@@ -433,7 +433,7 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await page.keyboard.press('Escape');
   await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
   await expect(page.getByRole('list', { name: 'Math types' }).getByRole('button')).toHaveText(
-    [/Add$/, /Subtract$/, /Multiply$/, /Divide$/, /Modulo$/, /Absolute value$/]);
+    [/Add$/, /Subtract$/, /Multiply$/, /Divide$/, /Modulo$/, /Absolute value$/, /Limit$/, /Scale$/]);
   // Pointing at a choice shows what it does beside the list; screen readers hear it as the choice's description.
   const divide = page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Divide', exact: true });
   await divide.hover();
@@ -492,7 +492,8 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   // Other math types keep both values; ABS has one, so its second field goes away.
   // The type list keeps to the math group, and a note says what the chosen type does.
   const type = page.getByLabel('Math type', { exact: true });
-  await expect(type.getByRole('option')).toHaveText(['Add (ADD)', 'Subtract (SUB)', 'Multiply (MUL)', 'Divide (DIV)', 'Modulo (MOD)', 'Absolute value (ABS)']);
+  await expect(type.getByRole('option')).toHaveText(['Add (ADD)', 'Subtract (SUB)', 'Multiply (MUL)', 'Divide (DIV)', 'Modulo (MOD)', 'Absolute value (ABS)',
+    'Limit (LIMIT)', 'Scale (SCALE)']);
   await expect(type).toHaveAccessibleDescription(/^Stores a \+ b while the rung is on\. Results stop/);
   await type.selectOption('div');
   await expect(rungs(page).getByRole('button', { name: /^Divide coil, Total ÷ 5 → Total/ })).toBeVisible();
@@ -543,6 +544,74 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   expect(scans.map(scan => [scan.Total, scan.Light])).toEqual([[5, false], [10, false], [15, true], [15, true]]);
 });
 
+test('builds range contacts and Limit and Scale coils by keyboard, and runs them in the C++ runtime', async ({ page }) => {
+  await page.goto('./');
+  await page.getByLabel('Program name').fill('Ranges');
+  /** Type a number into a value field and keep it with Enter. */
+  const number = async (label: string, value: string) => {
+    const field = page.getByRole('textbox', { name: `${label}, number`, exact: true });
+    await field.fill(value);
+    await field.press('Enter');
+  };
+  // Rung 1: Middle lights while Knob is in range, chosen from the compare list by keyboard.
+  await toolbar(page).getByRole('button', { name: 'Choose compare type' }).press('Enter');
+  const compares = page.getByRole('list', { name: 'Compare types' });
+  await expect(compares.getByRole('button')).toHaveText([/Equal$/, /Not equal$/, /Greater than$/, /Greater or equal$/, /Less than$/, /Less or equal$/,
+    /In range$/, /Out of range$/]);
+  await compares.getByRole('button', { name: 'In range', exact: true }).press('Enter');
+  await useTag(page, 'Knob', 'analog input');
+  await number('Low limit', '40');
+  await number('High limit', '60');
+  await expect(rungs(page).getByRole('button', { name: /^In range compare contact, Knob in range 40 to 60/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'About In range (IN_RANGE)' })).toBeVisible();
+  // Reversed limits are named on the contact, and putting them right clears it.
+  await number('Low limit', '70');
+  await expect(page.getByText('The low limit, 70, is above the high limit, 60.').filter({ visible: true })).toBeVisible();
+  await number('Low limit', '40');
+  await expect(page.getByText('The low limit, 70, is above the high limit, 60.')).toHaveCount(0);
+  await add(page, 'Coil'); await useTag(page, 'Middle', 'output');
+
+  // Rung 2: Scale maps Knob from 0–100 onto -100–100 in Speed.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose math type' }).press('Enter');
+  await page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Scale', exact: true }).press('Enter');
+  await useTag(page, 'Speed', 'integer');
+  // The value switches from a number to a tag with an arrow key.
+  await page.getByRole('group', { name: 'Value', exact: true }).getByRole('radio', { name: 'A number' }).focus();
+  await page.keyboard.press('ArrowRight');
+  const value = page.getByRole('combobox', { name: 'Value tag' });
+  await value.fill('Knob');
+  await value.press('Enter');
+  await number('Input low', '0');
+  await number('Input high', '0');
+  await expect(page.getByText('The input range is empty: it runs from 0 to 0. Give it two different ends.').filter({ visible: true })).toBeVisible();
+  await number('Input high', '100');
+  await number('Output low', '-100');
+  await number('Output high', '100');
+  const scale = /^Scale coil, Knob scaled from 0 to 100 onto -100 to 100 → Speed/;
+  await expect(rungs(page).getByRole('button', { name: scale })).toBeVisible();
+  // Limit keeps the value and its first two limits; undo brings the Scale back whole.
+  const type = page.getByLabel('Math type', { exact: true });
+  await type.selectOption('limit');
+  await expect(rungs(page).getByRole('button', { name: /^Limit coil, Knob limited to 0 to 100 → Speed/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /^Output/ })).toHaveCount(0);
+  await type.press('ControlOrMeta+z');
+  await expect(rungs(page).getByRole('button', { name: scale })).toBeVisible();
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('ranges.png') });
+
+  const saved = JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
+  expect(saved.rungs[1].elements[0]).toEqual({ type: 'scale', id: expect.any(Number), tag: 'Speed', value: 'Knob', value2: 0, value3: 100, value4: -100, value5: 100 });
+  await setUp(page, 'Knob', 'A', 'potentiometer');
+  await setUp(page, 'Middle', 'H', 'led');
+  const { program } = await downloadBinary(page);
+  const networks = JSON.parse(program).networks;
+  expect(networks[0].evaluate).toContainEqual(['GE', 'Knob', 40]);
+  expect(networks[1].evaluate).toContainEqual(['SCALE', 'Knob', 0, 100, -100, 100, 'Speed']);
+  const scans = runNative(program, [39, 40, 60, 61].map(Knob => ({ Knob })));
+  expect(scans.map(scan => [scan.Middle, scan.Speed])).toEqual([[false, -22], [true, -20], [true, 20], [false, 22]]);
+});
+
 test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Program menu' }).click();
@@ -551,7 +620,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Sensors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close', { exact: true }) })).toHaveCount(22);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close', { exact: true }) })).toHaveCount(24);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');

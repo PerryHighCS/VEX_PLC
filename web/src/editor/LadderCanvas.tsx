@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { hasValue, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, projectLimits, type CompareType, type MathType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
+import { hasValue, isCoilType, isCompareType, isCounterType, isMathType, isRangeType, isTimerType, projectLimits, type BinaryMathType, type CompareType, type MathType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
 import { dropSlotAt, rungSlotAt, stretchBy, stretchCells, type StretchCells } from './drag';
@@ -12,38 +12,49 @@ export const leafNames: Record<LeafType, string> = {
   no: 'Normally open contact', nc: 'Normally closed contact', rising: 'Rising edge contact', falling: 'Falling edge contact',
   eq: 'Equal compare contact', ne: 'Not equal compare contact', gt: 'Greater than compare contact',
   ge: 'Greater or equal compare contact', lt: 'Less than compare contact', le: 'Less or equal compare contact',
+  inrange: 'In range compare contact', outrange: 'Out of range compare contact',
   coil: 'Coil', set: 'Set coil', reset: 'Reset coil', move: 'Move coil',
   add: 'Add coil', sub: 'Subtract coil', mul: 'Multiply coil', div: 'Divide coil', mod: 'Modulo coil', abs: 'Absolute value coil',
+  limit: 'Limit coil', scale: 'Scale coil',
   ton: 'On-delay timer coil', tof: 'Off-delay timer coil', tp: 'Pulse timer coil',
   ctu: 'Count up coil', ctd: 'Count down coil', res: 'Reset timer or counter coil',
 };
 export const shortNames: Record<LeafType, string> = {
   no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge', falling: 'Falling edge',
   eq: 'Equal', ne: 'Not equal', gt: 'Greater than', ge: 'Greater or equal', lt: 'Less than', le: 'Less or equal',
-  coil: 'Coil', set: 'Set', reset: 'Reset', move: 'Move',
-  add: 'Add', sub: 'Subtract', mul: 'Multiply', div: 'Divide', mod: 'Modulo', abs: 'Absolute value',
+  inrange: 'In range', outrange: 'Out of range', coil: 'Coil', set: 'Set', reset: 'Reset', move: 'Move',
+  add: 'Add', sub: 'Subtract', mul: 'Multiply', div: 'Divide', mod: 'Modulo', abs: 'Absolute value', limit: 'Limit', scale: 'Scale',
   ton: 'On-delay timer', tof: 'Off-delay timer', tp: 'Pulse timer', ctu: 'Count up', ctd: 'Count down', res: 'Reset timer or counter',
 };
 /** The IEC 61131-3 name written inside a timer, counter, or Reset coil. */
 export const blockNames: Partial<Record<LeafType, string>> = {
-  add: 'ADD', sub: 'SUB', mul: 'MUL', div: 'DIV', mod: 'MOD', abs: 'ABS', ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD', res: 'RES',
+  add: 'ADD', sub: 'SUB', mul: 'MUL', div: 'DIV', mod: 'MOD', abs: 'ABS', limit: 'LIMIT', scale: 'SCALE', ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD', res: 'RES',
 };
 /** How each math coil reads between its two values. */
-export const mathSigns: Record<Exclude<MathType, 'abs'>, string> = { add: '+', sub: '−', mul: '×', div: '÷', mod: 'mod' };
+export const mathSigns: Record<BinaryMathType, string> = { add: '+', sub: '−', mul: '×', div: '÷', mod: 'mod' };
 /** How each compare reads between its two sides. */
 export const compareSigns: Record<CompareType, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' };
 const valueText = (value: Value | undefined) => typeof value === 'number' ? String(value) : value || '?';
-/** What a math coil works out: "A + B", or "|A|" for abs. */
-const mathText = (leaf: Leaf & { type: MathType }) => leaf.type === 'abs' ? `|${valueText(leaf.value)}|` :
-  `${valueText(leaf.value)} ${mathSigns[leaf.type]} ${valueText(leaf.value2)}`;
+/** What a math coil works out: "A + B", "|A|" for abs, "A, 0 to 100" for limit, or "A 0 to 100 → 0 to 10" for scale. */
+const mathText = (leaf: Leaf & { type: MathType }) => {
+  const [a, b, c, d, e] = [leaf.value, leaf.value2, leaf.value3, leaf.value4, leaf.value5].map(valueText);
+  return leaf.type === 'abs' ? `|${a}|` : leaf.type === 'limit' ? `${a}, ${b} to ${c}` : leaf.type === 'scale' ? `${a} ${b} to ${c} → ${d} to ${e}` :
+    `${a} ${mathSigns[leaf.type]} ${b}`;
+};
+/** A range contact's limits: "40 to 60". */
+const rangeText = (leaf: Leaf) => `${valueText(leaf.value)} to ${valueText(leaf.value2)}`;
 /** A timer's preset in milliseconds, or a counter's preset. */
 const presetText = (leaf: Leaf) => isTimerType(leaf.type) ? `${valueText(leaf.value)} ms` : `preset ${valueText(leaf.value)}`;
 /** The whole statement an element with a value makes, for screen readers and tooltips. */
 export function leafLabel(leaf: Leaf): string {
   const tag = leaf.tag || '?';
   if (leaf.type === 'move') return `${valueText(leaf.value)} → ${tag}`;
+  if (leaf.type === 'limit') return `${valueText(leaf.value)} limited to ${rangeText({ ...leaf, value: leaf.value2, value2: leaf.value3 })} → ${tag}`;
+  if (leaf.type === 'scale') return `${valueText(leaf.value)} scaled from ${rangeText({ ...leaf, value: leaf.value2, value2: leaf.value3 })} ` +
+    `onto ${rangeText({ ...leaf, value: leaf.value4, value2: leaf.value5 })} → ${tag}`;
   if (isMathType(leaf.type)) return `${mathText(leaf as Leaf & { type: MathType })} → ${tag}`;
   if (isCompareType(leaf.type)) return `${tag} ${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  if (isRangeType(leaf.type)) return `${tag} ${leaf.type === 'inrange' ? 'in range' : 'out of range'} ${rangeText(leaf)}`;
   if (isTimerType(leaf.type) || isCounterType(leaf.type)) return `${tag}, ${presetText(leaf)}`;
   return tag;
 }
@@ -55,6 +66,7 @@ export function leafDetail(leaf: Leaf): string | null {
   if (leaf.type === 'move') return `from ${valueText(leaf.value)}`;
   if (isMathType(leaf.type)) return mathText(leaf as Leaf & { type: MathType });
   if (isCompareType(leaf.type)) return `${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
+  if (isRangeType(leaf.type)) return `${leaf.type === 'inrange' ? 'in' : 'out'} ${rangeText(leaf)}`;
   if (isTimerType(leaf.type) || isCounterType(leaf.type)) return presetText(leaf);
   return null;
 }
@@ -72,6 +84,9 @@ const letters: Partial<Record<LeafType, string>> = {
   lt: 'M36 10L28 16L36 22',
   le: 'M36 9L28 13.5L36 18M28 23H36',
   move: 'M28 23V9L32 17L36 9V23',
+  // Brackets around a dot for in range, and turned outward for out of range.
+  inrange: 'M30 9H27V23H30M34 9H37V23H34M32 15.5V16.5',
+  outrange: 'M27 9H30V23H27M37 9H34V23H37',
 };
 export function LeafSymbol({ type }: { type: LeafType }) {
   return <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">
@@ -82,7 +97,9 @@ export function LeafSymbol({ type }: { type: LeafType }) {
       letters[type] ? <path d="M0 16H20M44 16H64M20 4V28M44 4V28" /> : <path d="M0 16H24M40 16H64M24 4V28M40 4V28" />}
     {type === 'nc' && <path d="M20 28L44 4" />}
     {letters[type] && <path className="leaf-letter" d={letters[type]} />}
-    {blockNames[type] && <text className="leaf-name" x="32" y="20" textAnchor="middle">{blockNames[type]}</text>}
+    {/* A five-letter name is squeezed to fit between the arcs. */}
+    {blockNames[type] && <text className="leaf-name" x="32" y="20" textAnchor="middle"
+      {...blockNames[type].length > 3 ? { textLength: 30, lengthAdjust: 'spacingAndGlyphs' } : {}}>{blockNames[type]}</text>}
   </svg>;
 }
 
