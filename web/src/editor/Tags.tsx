@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Assignment } from '../components/HardwareAssignments';
-import { validateAssignments } from '../hardware/assignments';
+import { portOf, validateAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, HardwareTag } from '../hardware/types';
 import { hardwareTags } from '../project/file';
 import type { Project, ProjectTag } from '../project/types';
@@ -64,6 +64,7 @@ export const deviceNames: Record<AssignmentDraft['device'], string> = {
   '': '', digitalInput: 'Digital input', digitalOutput: 'Digital output', led: 'VEX LED',
   motor: 'Smart motor', threeWireMotor: '3-wire motor', servo: '3-wire servo',
   potentiometer: 'Potentiometer', lightSensor: 'Light sensor', lineTracker: 'Line tracker',
+  motorPosition: 'Smart motor position', motorSpeed: 'Smart motor speed',
 };
 
 /** Tags on the ladder are checked together. A tag that is not on it yet is checked against them. */
@@ -165,6 +166,8 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
       {physical ? <Assignment tag={physical} draft={draft} errors={problemsFor(physical)}
         tagNames={project.tags.filter(item => !item.type).map(item => item.name)}
         integerNames={project.tags.filter(item => item.type === 'int').map(item => item.name)}
+        motors={project.tags.flatMap(item => item.role === 'output' && !item.type && project.hardware[item.name]?.device === 'motor' ?
+          [{ name: item.name, port: project.hardware[item.name].port }] : [])}
         onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} /> :
         tag.type === 'int' && <CommitField label="Start value" accessibleName={`Start value of ${tag.name}`} value={String(tag.initial ?? 0)}
           onCommit={text => {
@@ -189,13 +192,15 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
   function facts(tag: Tag) {
     const [physical] = hardwareTags([tag]);
     const draft = physical ? project.hardware[tag.name] : undefined;
-    return { physical, draft, used: uses.get(tag.name) ?? 0, ready: physical && !Object.keys(problemsFor(physical)).length };
+    // A motor's position or speed shows the port of the motor tag it reads.
+    const port = draft ? portOf(draft, project.hardware) : '';
+    return { physical, draft, port, used: uses.get(tag.name) ?? 0, ready: physical && !Object.keys(problemsFor(physical)).length };
   }
   /** The row's name for screen readers, as "Motor: VEX LED, port H, used 2 times on the ladder". */
   function rowName(tag: Tag) {
-    const { physical, draft, used, ready } = facts(tag);
+    const { physical, draft, port, used, ready } = facts(tag);
     // A conflict still names its port, so assignments can be compared without opening each tag.
-    const where = draft?.port ? `${draft.device ? `${deviceNames[draft.device]}, ` : ''}port ${draft.port}` : '';
+    const where = port ? `${draft?.device ? `${deviceNames[draft.device]}, ` : ''}port ${port}` : '';
     const said = physical && draft ? `: ${ready ? where : where ? `Needs attention, ${where}` : 'Set up'}` :
       tag.type === 'int' ? `: starts at ${tag.initial ?? 0}` : '';
     return `${tag.name}${said}, ${used ? `used ${used === 1 ? 'once' : `${used} times`} on the ladder` : 'not on the ladder yet'}`;
@@ -206,15 +211,15 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
    * Pointing at the row, focusing it, or opening it names them: Used (2) | Port [H].
    */
   function status(tag: Tag) {
-    const { physical, draft, used, ready } = facts(tag);
+    const { physical, port, used, ready } = facts(tag);
     return <>
       <span className={`tag-check${physical && !ready ? ' needs' : ''}`} aria-hidden="true">{physical ? ready ? '✓' : '✗' : ''}</span>
       <span className="tag-name" aria-hidden="true">{tag.name}</span>
       <span className={`tag-pill${physical && !ready ? ' needs' : ''}${used ? '' : ' unused'}`} aria-hidden="true"
-        title={[used ? `Used ${used === 1 ? 'once' : `${used} times`}` : 'Not used', physical ? draft?.port && `port ${draft.port}` : tag.type === 'int' && `starts at ${tag.initial ?? 0}`]
+        title={[used ? `Used ${used === 1 ? 'once' : `${used} times`}` : 'Not used', physical ? port && `port ${port}` : tag.type === 'int' && `starts at ${tag.initial ?? 0}`]
           .filter(Boolean).join(', ')}>
         <span><span className="pill-label">Used </span>({used})</span>
-        {physical ? draft?.port && <span><span className="pill-label">Port </span><span className="pill-port">{draft.port}</span></span> :
+        {physical ? port && <span><span className="pill-label">Port </span><span className="pill-port">{port}</span></span> :
           tag.type === 'int' && <span><span className="pill-label">Start </span><span className="pill-start">{tag.initial ?? 0}</span></span>}
       </span>
     </>;

@@ -16,16 +16,24 @@ constexpr std::uint32_t max_scan_interval_ms = 1000;
 constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE SET RESET RISE FALL EQ NE GT GE LT LE MOVE TON TOF TP CTU CTD RES ADD SUB MUL DIV MOD ABS;";
 // Other features, read the same way: a direction from a tag, forward/reverse pairs, a Smart Motor
 // stop mode from a tag, integer tags, timer and counter tags (which a program may declare without using), and a
-// speed, target, or servo position from an integer tag, and analog sensors as integer inputs.
-constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT;";
+// speed, target, or servo position from an integer tag, analog sensors as integer inputs, and a Smart Motor's
+// position or speed as an integer input.
+constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT MOTOR_FEEDBACK;";
 // The Brain application's version. Uploads stamp it into the slot's .ini file, so the editor can offer to
 // upgrade programs packaged with an older application. Raise it, and the editor's runtimeVersion in
 // web/src/packaging/v5.ts, whenever a change to runtime/ or vex/ changes the application.
-constexpr char runtime_marker[] = "VEXPLC_RUNTIME 8;";
+constexpr char runtime_marker[] = "VEXPLC_RUNTIME 9;";
 
-// Analog sensors (potentiometer, light_sensor, line_tracker) give integer inputs a reading of 0–100%.
-enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor, potentiometer, light_sensor, line_tracker };
+// Analog sensors (potentiometer, light_sensor, line_tracker) give integer inputs a reading of 0–100%. A Smart
+// Motor's motor_position (degrees since start) and motor_speed (rpm) read the motor on a Smart Port, driven or not.
+enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor, potentiometer, light_sensor, line_tracker,
+  motor_position, motor_speed };
 inline bool analog(Device d) { return d == Device::potentiometer || d == Device::light_sensor || d == Device::line_tracker; }
+inline bool feedback(Device d) { return d == Device::motor_position || d == Device::motor_speed; }
+// A device that gives an integer input its reading.
+inline bool reading(Device d) { return analog(d) || feedback(d); }
+// A device on a Smart Port, 1–21, rather than a three-wire port, A–H.
+inline bool smart(Device d) { return d == Device::motor || feedback(d); }
 enum class Direction { forward, reverse };
 enum class StopMode { coast, brake, hold };
 enum class MotorMode { run, position };

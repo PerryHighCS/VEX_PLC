@@ -71,6 +71,19 @@ describe('project files', () => {
     const output = changed(d => { d.tags.push({ name: 'Level', role: 'output', comment: '', type: 'int', initial: 0 }); });
     expect(openProject(JSON.stringify(output))).toMatchObject({ ok: false, message: 'Tag Level: integer tags must be internal.' });
   });
+  it("reads a Smart Motor's position or speed, from a motor tag or a Smart Port", () => {
+    const reading = changed(d => {
+      d.tags.push({ name: 'Turned', role: 'input', comment: '', type: 'int' }, { name: 'Dial', role: 'input', comment: '', type: 'int' });
+      d.hardware.Turned = { ...d.hardware.I0, device: 'motorPosition', port: '', motorTag: 'Q0' };
+      d.hardware.Dial = { ...d.hardware.I0, device: 'motorSpeed', port: '7' };
+    });
+    const read = openProject(JSON.stringify(reading));
+    expect(read.ok && read.project.hardware.Turned).toMatchObject({ device: 'motorPosition', motorTag: 'Q0' });
+    expect(read.ok && read.project.hardware.Dial).toMatchObject({ device: 'motorSpeed', port: '7', motorTag: '' });
+    // A reading of a port, like every other setup, saves without the field.
+    expect(read.ok && JSON.parse(saveProject(read.project))).toEqual(reading);
+    expect(openProject(JSON.stringify(changed(d => { d.hardware.I0 = { ...d.hardware.I0, motorTag: ' Q0' }; })))).toMatchObject({ ok: false });
+  });
   it('reads motor direction tags, and projects saved before them', () => {
     const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
     const read = openProject(JSON.stringify(tagged));

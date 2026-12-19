@@ -551,7 +551,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Sensors', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(18);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(19);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -2708,7 +2708,7 @@ test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
   const setup = tagList(page).locator('.tag-body');
   const device = setup.getByLabel('Knob device', { exact: true });
   await expect(device).toHaveValue('potentiometer');
-  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker']);
+  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker', 'Smart motor position', 'Smart motor speed']);
   await expect(setup.getByText('Reads 0–100% each scan.')).toBeVisible();
   // An analog input has no start value.
   await expect(setup.getByLabel('Start value of Knob')).toHaveCount(0);
@@ -2736,6 +2736,42 @@ test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
   await page.getByRole('button', { name: 'Add tag' }).click();
   await expect(tagList(page).getByRole('list', { name: 'Analog inputs' }).getByRole('button', { name: /^(Knob|Level)/ })).toHaveCount(2);
   await expect(setup.getByLabel('Level device', { exact: true })).toHaveValue('');
+});
+
+test("reads a Smart Motor's position and speed from its tag, and a motor that nothing drives", async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor feedback test');
+  await openTag(page, 'Spin');
+  const setup = tagList(page).locator('.tag-body');
+  await expect(setup.getByLabel('Spin device', { exact: true })).toHaveValue('motorSpeed');
+  const source = setup.getByLabel('Spin motor', { exact: true });
+  await expect(source).toHaveValue('tag:Motor');
+  await expect(setup.getByText('Reads the motor\'s speed in rpm each scan, below 0 in reverse.')).toBeVisible();
+  // The motor tag has no port yet, and the reading says so.
+  await expect(setup.getByText('Choose a Smart Port for Motor.')).toBeVisible();
+  await setUp(page, 'Run', 'A');
+  await setUp(page, 'Motor', '3');
+  await expect(tagRow(page, 'Spin')).toHaveAccessibleName(/^Spin: Smart motor speed, port 3, used once on the ladder$/);
+  await openTag(page, 'Spin');
+  await expect(source.locator('option[value="tag:Motor"]')).toHaveText('Motor (port 3)');
+  // The motor turned by hand has a Smart Port of its own, which may be any port, even the driven motor's.
+  await openTag(page, 'Dial');
+  const dial = setup.getByLabel('Dial motor', { exact: true });
+  await expect(setup.getByText('Choose a motor tag or a Smart Port.')).toBeVisible();
+  await dial.selectOption('port:3');
+  await expect(tagRow(page, 'Dial')).toHaveAccessibleName(/^Dial: Smart motor position, port 3, used once/);
+  await dial.selectOption('Port 8');
+  await page.screenshot({ path: test.info().outputPath('motor-reading.png') });
+  const { program } = await downloadBinary(page);
+  const parsed = JSON.parse(program);
+  expect([parsed.hardware.Turned, parsed.hardware.Spin, parsed.hardware.Dial]).toEqual([
+    { device: 'motorPosition', port: 3 }, { device: 'motorSpeed', port: 3 }, { device: 'motorPosition', port: 8 }]);
+  expect(runNative(program, [{ Run: true, Turned: 400, Spin: 50, Dial: 100 }]).map(scan => [scan.Motor, scan.TurnedPast, scan.Fast, scan.DialPast]))
+    .toEqual([[true, true, false, true]]);
+  // The printout names the motor tag the reading follows.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('row', { name: /^Spin\b/ })).toContainText('Smart motor speed of Motor, port 3');
+  await page.emulateMedia({ media: 'screen' });
 });
 
 test('asks before replacing changes that are not in a file', async ({ page }) => {

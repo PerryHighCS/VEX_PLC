@@ -80,7 +80,7 @@ const opcodeMarker = 'VEXPLC_OPCODES ';
  * the version of the application they used into the slot's .ini file; a slot with an older stamp, or none,
  * can be upgraded. Programs from before version 2 have no stamp.
  */
-export const runtimeVersion = 8;
+export const runtimeVersion = 9;
 /** The application version marked in a Brain binary, or null without a mark. */
 export function runtimeOf(binary: ArrayBuffer | Uint8Array): number | null {
   const bytes = binary instanceof Uint8Array ? binary : new Uint8Array(binary);
@@ -106,7 +106,7 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   }
   // Features: a direction or stop mode from a tag, two motor tags sharing one port, integer, timer, and counter tags, which a
   // program may declare without any instruction that uses them, a speed, target, or servo position from an integer tag,
-  // and analog sensors.
+  // analog sensors, and a Smart Motor's position or speed.
   const features = listed(text, 'VEXPLC_FEATURES ');
   const parsed = JSON.parse(json) as { tags?: { type?: unknown }[]; hardware?: Record<string, { device: string; port: unknown } & Record<string, unknown>> };
   const hardware = Object.values(parsed.hardware ?? {});
@@ -118,6 +118,11 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
     if (typeof binding.direction === 'object' && binding.direction !== null) needs.add('DIRECTION_TAG');
     if (typeof binding.stopMode === 'object' && binding.stopMode !== null) needs.add('STOP_TAG');
     if (['potentiometer', 'lightSensor', 'lineTracker'].includes(binding.device)) needs.add('ANALOG_INPUT');
+    if (['motorPosition', 'motorSpeed'].includes(binding.device)) {
+      // A reading shares its motor's port, so it makes no pair.
+      needs.add('MOTOR_FEEDBACK');
+      continue;
+    }
     if (['velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'].some(key => typeof binding[key] === 'object' && binding[key] !== null)) {
       needs.add('NUMBER_TAG');
     }
