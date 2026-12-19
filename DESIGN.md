@@ -92,7 +92,7 @@ The motor latch is the first acceptance test: OFF, Start ON, release stays ON, S
 - **Native C++:** every instruction, limits, reset, startup, loader refusals, faults, and controller behavior with injected devices.
 - **Unit (Vitest):** the ladder compiler, project files, editing operations, hardware validation, and slot packaging.
 - **Contract:** editor-generated programs and browser-downloaded files go unchanged through the production C++ loader and interpreter. Only scan inputs use a test transport.
-- **Browser (Playwright):** drawing, keyboard use, diagnostics, setup, disabled export, saving and opening, binary export and import, Brain transfer with a simulated Brain, printing, and a narrow screen. Tests run against the production build under the GitHub Pages project subpath, and keep traces and screenshots on failure.
+- **Browser (Playwright):** drawing, keyboard use, diagnostics, setup, disabled export, saving and opening, binary export and import, Brain transfer with a simulated Brain, printing, and a narrow screen. Tests run against the production build under the GitHub Pages project subpath in CI, and at the custom domain's root before deployment, and keep traces and screenshots on failure.
 - **Hardware:** repeat the acceptance sequences on a Brain with physical buttons, LEDs, and motors, and check that invalid programs and faults leave outputs safe. Record results separately; passing desktop tests does not establish hardware behavior.
 
 ## Future work
