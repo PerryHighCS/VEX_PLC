@@ -168,7 +168,7 @@ int main() {
       if (op == "READ" || op == "WRITE" || op == "SET" || op == "RESET" || op == "RES") tuple.push_back("Q0");
       else if (op == "TON" || op == "TOF" || op == "TP" || op == "CTU" || op == "CTD") { tuple.push_back("Q0"); tuple.push_back(1); }
       else if (op == "CONST") tuple.push_back(true);
-      else if (op == "MOVE") { tuple.push_back(1); tuple.push_back("Q0"); }
+      else if (op == "MOVE" || op == "ABS") { tuple.push_back(1); tuple.push_back("Q0"); }
       else if (op == "ADD" || op == "SUB" || op == "MUL" || op == "DIV" || op == "MOD") { tuple.push_back(1); tuple.push_back(2); tuple.push_back("Q0"); }
       else if (op == "EQ" || op == "NE" || op == "GT" || op == "GE" || op == "LT" || op == "LE") { tuple.push_back(1); tuple.push_back(2); }
       d["networks"][0]["evaluate"].back() = tuple;
@@ -176,7 +176,7 @@ int main() {
       const auto status = load_program(d.dump(), ignored);
       check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
     }
-    check(listed == 29, "marker lists every opcode");
+    check(listed == 30, "marker lists every opcode");
     auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"POW"});
     LoadedProgram ignored;
     check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
@@ -378,12 +378,18 @@ int main() {
       d = counting(); d["networks"][1]["evaluate"][1] = Json::array({name, 1, 2, "Count"});
       check(accept(d, name).program.networks[1].evaluate[1].opcode == op, std::string(name) + " resolves");
     }
+    d = counting(); d["networks"][1]["evaluate"][1] = Json::array({"ABS", "Count", "Count"});
+    const auto absolute = accept(d, "ABS");
+    const auto& abs = absolute.program.networks[1].evaluate[1];
+    check(abs.opcode == Opcode::absolute && abs.operand == 3 && abs.left.tag == 3, "ABS resolves");
   }
   reject_counting("math to a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, 2, "Q0"}); });
   reject_counting("math to an undeclared tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, 2, "Nope"}); });
   reject_counting("math with one value", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, "Count"}); });
   reject_counting("math from a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"SUB", 1, "I1", "Count"}); });
   reject_counting("math with a number out of range", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MUL", 2147483648LL, 1, "Count"}); });
+  reject_counting("ABS with two values", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ABS", 1, 2, "Count"}); });
+  reject_counting("ABS to a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ABS", -1, "Q0"}); });
   reject_counting("math with no stack value", [](Json& d) { d["networks"][1]["evaluate"] = Json::parse(R"([["MOD",1,2,"Count"]])"); d["networks"][1]["instructionSourceNodeIds"] = {8}; });
   reject_counting("READ of an integer tag", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"READ", "Count"}); });
   reject_counting("WRITE to an integer tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"WRITE", "Count"}); });

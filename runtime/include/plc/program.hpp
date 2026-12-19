@@ -21,9 +21,9 @@ enum class Opcode {
   // Integer compares push a Boolean; MOVE pops one and, if it is true, stores a number in an integer tag or
   // a counter's count.
   equal, not_equal, greater, greater_equal, less, less_equal, move,
-  // Math pops one and, if it is true, stores left op right where MOVE would. Results outside 32 bits are
-  // clamped to the nearest limit; DIV and MOD by zero fail the scan.
-  add, subtract, multiply, divide, modulo,
+  // Math pops one and, if it is true, stores left op right, or ABS's |left|, where MOVE would. Results outside
+  // 32 bits are clamped to the nearest limit; DIV and MOD by zero fail the scan.
+  add, subtract, multiply, divide, modulo, absolute,
   // Timers and counters pop their input. RES pops one and, if it is true, returns a timer or counter to rest.
   on_delay, off_delay, pulse, count_up, count_down, reset_block
 };

@@ -72,6 +72,7 @@ Result validate(const Program& program) {
       case Opcode::modulo:
         if (!value(instruction.right)) return invalid;
         [[fallthrough]];
+      case Opcode::absolute:
       case Opcode::move:
         // MOVE and math store into an integer tag, or set a counter's count; a counter's own instruction still runs it.
         if (depth < 1 || !value(instruction.left)) return invalid;
@@ -250,6 +251,7 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       case Opcode::less: stack[depth++] = value(instruction.left) < value(instruction.right); break;
       case Opcode::less_equal: stack[depth++] = value(instruction.left) <= value(instruction.right); break;
       case Opcode::move:
+      case Opcode::absolute:
       case Opcode::add:
       case Opcode::subtract:
       case Opcode::multiply:
@@ -264,7 +266,8 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
             return fail(Error::divide_by_zero, instruction.source_node_id);
           // In 64 bits none of these overflow; C++ division rounds toward zero, and % keeps a's sign.
           const std::int64_t exact = instruction.opcode == Opcode::add ? a + b : instruction.opcode == Opcode::subtract ? a - b :
-            instruction.opcode == Opcode::multiply ? a * b : instruction.opcode == Opcode::divide ? a / b : a % b;
+            instruction.opcode == Opcode::multiply ? a * b : instruction.opcode == Opcode::divide ? a / b :
+            instruction.opcode == Opcode::modulo ? a % b : a < 0 ? -a : a;
           constexpr std::int64_t low = std::numeric_limits<std::int32_t>::min(), high = std::numeric_limits<std::int32_t>::max();
           numbers[tag] = static_cast<std::int32_t>(exact < low ? low : exact > high ? high : exact);
         }
