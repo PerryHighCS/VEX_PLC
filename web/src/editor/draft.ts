@@ -108,7 +108,8 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
     try { session.setItem(idKey(base), key.slice(tabPrefix(base).length)); } catch { /* A reload starts as a new tab. */ }
     return { key, others: await others(key) };
   };
-  const id = session.getItem(idKey(base));
+  let id: string | null = null;
+  try { id = session.getItem(idKey(base)); } catch { /* Without session storage, each start is a new tab. */ }
   if (id !== null && !id.includes(':')) {
     const own = tabKey(base, id);
     // On a reload the page before may still be letting go of the lock.

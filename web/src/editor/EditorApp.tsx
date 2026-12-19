@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { browserLocks, discardDraft, discardKept, rereadKept, withCopy, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, tabKey, type Draft, type Kept } from './draft';
+import { browserLocks, discardDraft, discardKept, rereadKept, withCopy, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, type Draft, type Kept } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -36,19 +36,24 @@ const base = draftBase(import.meta.env.BASE_URL);
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 const locks = browserLocks();
-/** This tab's draft, the drafts of tabs since closed, and whether tabs may share a draft, without locks. */
-interface Start { key: string; draft: Draft; others: Kept[]; shared: boolean }
+/**
+ * This tab's draft key, or null when the browser would not let it choose one, so it keeps no draft; its draft; the
+ * drafts of tabs since closed; and whether tabs may share a draft, without locks.
+ */
+interface Start { key: string | null; draft: Draft; others: Kept[]; shared: boolean }
+// Session storage read only when used, so a browser that refuses it starts each tab as a new one.
+const session = { getItem: (name: string) => sessionStorage.getItem(name), setItem: (name: string, value: string) => sessionStorage.setItem(name, value) };
 let starting: Promise<Start> | null = null;
 /** Choose this tab's draft once, however often the editor mounts. */
 function start(): Promise<Start> {
   starting ??= (async () => {
     try {
-      const { key, others, copied } = await openTab(localStorage, sessionStorage, locks, base, { untouched });
+      const { key, others, copied } = await openTab(localStorage, session, locks, base, { untouched });
       // A copied tab opens what it copied, whatever the browser had room to keep.
       const draft = withCopy(loadDraft(localStorage, base, key), copied);
       return { key, draft, others, shared: !!locks.shared };
     } catch {
-      return { key: tabKey(base, 'unavailable'), draft: { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }, others: [], shared: !!locks.shared };
+      return { key: null, draft: { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }, others: [], shared: !!locks.shared };
     }
   })();
   return starting;
@@ -174,6 +179,7 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
       if (text === unreadKept.current) return;
       unreadKept.current = null;
     }
+    if (key === null) { setAutosave('failed'); return; }
     try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); return; }
     // A set-aside draft, or a closed tab's, of the ladder now kept here adds nothing, so it goes.
     const prune = async (list: Kept[], set: (change: (list: Kept[]) => Kept[]) => void) => {
@@ -188,9 +194,9 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
    * when another tab has put a different draft there: autosave stays held, so it cannot replace that one unkept.
    */
   function dropUnreadable() {
-    const stored = localStorage.getItem(key);
+    const stored = key === null ? null : localStorage.getItem(key);
     if (stored !== null && stored !== unreadable) return false;
-    if (stored !== null) discardDraft(localStorage, key);
+    if (stored !== null && key !== null) discardDraft(localStorage, key);
     unreadKept.current = null;
     setUnreadable(null);
     setFreed(count => count + 1);
@@ -563,7 +569,7 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
           // The copy of the draft this editor could not open. An edit here may not have replaced that draft, if
           // autosave failed: what the store holds decides. Once it is replaced, its notice has nothing left to point to.
           if (kept.text === unreadable) {
-            if (localStorage.getItem(key) === unreadable) dropUnreadable();
+            if (key !== null && localStorage.getItem(key) === unreadable) dropUnreadable();
             else if (!held) setUnreadable(null);
           }
         } catch { setError('The draft could not be discarded. Try again.'); return; }

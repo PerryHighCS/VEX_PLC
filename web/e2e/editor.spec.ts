@@ -941,6 +941,21 @@ test('keeps a listed draft another tab took up and changed, showing it as it is'
   await expect(lister.getByRole('region', { name: 'Other drafts in this browser' })).toHaveCount(0);
 });
 
+test('keeps each tab apart when the browser refuses session storage', async ({ context, page }) => {
+  await context.addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get: () => { throw new DOMException('denied', 'SecurityError'); } }));
+  const nameOf = (tab: Page) => tab.getByLabel('Program name');
+  const second = await context.newPage();
+  for (const [tab, name] of [[page, 'One'], [second, 'Two']] as const) {
+    await tab.goto('./');
+    await menu(tab, 'Load example', 'Motor latch');
+    await nameOf(tab).fill(name);
+    await nameOf(tab).press('Enter');
+  }
+  await expect.poll(() => page.evaluate(() => Object.entries(localStorage).filter(([name]) => /:tab:[^:]+$/.test(name))
+    .map(([, text]) => JSON.parse(text).name as string).sort())).toEqual(['One', 'Two']);
+  await expect(page.getByText('could not keep a draft')).toHaveCount(0);
+});
+
 test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) => {
   await page.goto('./');
   const notice = page.getByText("This browser cannot keep each tab's draft apart.");

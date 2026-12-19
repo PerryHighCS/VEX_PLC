@@ -373,6 +373,15 @@ describe('browser draft', () => {
     drafts.data.delete(`${tabKey('base', 'older')}:unsaved`);
     expect(loadDraft(drafts, 'base', tabKey('base', 'older')).unsaved).toBe(true);
   });
+  it('starts each tab as a new one when session storage is refused', async () => {
+    const drafts = store();
+    const refused = { getItem: () => { throw new DOMException('denied', 'SecurityError'); }, setItem: () => { throw new DOMException('denied', 'SecurityError'); } };
+    const browser = locks();
+    const first = await openTab(drafts, refused, browser.tab(), 'base', { makeId: ids('a') });
+    storeDraft(drafts, first.key, mine, true, now);
+    const second = await openTab(drafts, refused, browser.tab(), 'base', { makeId: ids('b') });
+    expect([first.key, second.key]).toEqual([tabKey('base', 'a'), tabKey('base', 'b')]);
+  });
   it('passes over drafts that keep nothing', async () => {
     const drafts = store();
     storeDraft(drafts, tabKey('base', 'mine'), mine, true, now);
