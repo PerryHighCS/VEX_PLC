@@ -1,7 +1,16 @@
 import { useId } from 'react';
 import { digitalPorts, motorPorts, numberSettings, type AssignmentErrors, type AssignmentValidation, type NumberField } from '../hardware/assignments';
-import { isMotorLink, isOptical, isSmartSensor, type AssignmentDraft, type Assignments, type HardwareTag } from '../hardware/types';
+import { isMotorLink, isOptical, isSmartSensor, type AssignmentDraft, type Assignments, type HardwareTag, type SmartSensor } from '../hardware/types';
 import ValueKind from './ValueKind';
+
+/** What each Smart Port sensor reading gives, shown under its port. */
+const sensorNotes: Record<SmartSensor, string> = {
+  distance: 'Reads the distance in millimeters each scan, about 20 to 2000. Nothing in view reads 9999.',
+  opticalBrightness: 'Reads the brightness each scan, 0–100%.',
+  opticalHue: 'Reads the color each scan, 0–359° around the color wheel: red 0, green 120, blue 240.',
+  rotationAngle: 'Reads the angle each scan, 0–359°. It wraps every turn.',
+  rotationPosition: 'Reads the position in degrees each scan, from 0 at start. Forward counts up.',
+};
 
 export function Assignment({ tag, draft, errors, tagNames = [], integerNames, motors, onChange }: {
   tag: HardwareTag;
@@ -117,13 +126,7 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
     </>}
     {errors.port && <p id={`${id}-port-error`} className="field-error">{errors.port}</p>}
     {tag.analog && !reading && !sensor && <p className="note">Reads 0–100% each scan.</p>}
-    {sensor && <p className="note">{{
-      distance: 'Reads the distance in millimeters each scan, about 20 to 2000. Nothing in view reads 9999.',
-      opticalBrightness: 'Reads the brightness each scan, 0–100%.',
-      opticalHue: 'Reads the color each scan, 0–359° around the color wheel: red 0, green 120, blue 240.',
-      rotationAngle: 'Reads the angle each scan, 0–359°. It wraps every turn.',
-      rotationPosition: 'Reads the position in degrees each scan, from 0 at start. Forward counts up.',
-    }[draft.device as string]}</p>}
+    {isSmartSensor(draft.device) && <p className="note">{sensorNotes[draft.device]}</p>}
     {isOptical(draft.device) && <>
       <label htmlFor={`${id}-light`}>Light</label>
       <select id={`${id}-light`} aria-label={`${tag.name} light`} value={draft.light}
