@@ -710,21 +710,25 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await expect(elements(page)).toHaveCount(4);
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) localStorage.setItem(key, 'broken'); });
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('could not be opened');
-  expect(readFileSync(await downloaded(page, 'Download it'), 'utf8')).toBe('broken');
+  // It is set aside, in a list that says why and offers it, with no second notice above.
+  const keptList = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
+  await expect(keptList).toHaveCount(1);
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toContainText('An editor could not open this draft');
+  const first = page.waitForEvent('download');
+  await keptList.getByRole('button', { name: /^Download Draft, kept / }).click();
+  expect(readFileSync((await (await first).path())!, 'utf8')).toBe('broken');
   // A draft this editor cannot read, such as one from a newer editor, survives another reload untouched.
   const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/.test(key))?.[1]);
   expect(await stored()).toBe('broken');
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('could not be opened');
+  await expect(keptList).toHaveCount(1);
   expect(await stored()).toBe('broken');
   // Only a real change replaces it.
   await add(page, 'Normally open');
   await expect.poll(stored).toContain('"vex-plc-project"');
   await page.reload();
-  await expect(page.getByText('could not be opened')).toBeHidden();
   // The unreadable draft stays set aside, with nothing to open, until it is discarded.
-  const keptList = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
   await expect(keptList).toHaveCount(1);
   await expect(keptList.getByRole('button', { name: /^Open / })).toHaveCount(0);
   const download = page.waitForEvent('download');
@@ -745,7 +749,6 @@ test('discards a draft it could not open, and waits when there is no room to set
   const breakDraft = () => page.evaluate(source => localStorage.setItem(Object.keys(localStorage).find(name => new RegExp(source).test(name))!, 'broken'), draftName.source);
   await breakDraft();
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('could not be opened');
   // Discarding its set-aside copy discards the draft too, so it does not come back.
   const keptList = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
   await keptList.getByRole('button', { name: /^Discard / }).click();
@@ -797,7 +800,7 @@ test('decides a discard by what the browser holds, not by what this tab did', as
   // and autosave tries again.
   await setDraft('broken');
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('It is kept below');
+  await expect(page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem')).toHaveCount(1);
   await fill();
   await add(page, 'Normally open');
   await expect(page.getByRole('status').filter({ hasText: 'could not keep a draft' })).toBeVisible();
@@ -814,7 +817,7 @@ test('decides a discard by what the browser holds, not by what this tab did', as
   // An edit autosaved over the unreadable draft: discarding its copy leaves no notice behind.
   await setDraft('broken');
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('It is kept below');
+  await expect(page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem')).toHaveCount(1);
   await add(page, 'Normally open');
   await expect.poll(stored).toContain('"vex-plc-project"');
   await page.getByRole('region', { name: 'Drafts set aside' }).getByRole('button', { name: /^Discard / }).click();
