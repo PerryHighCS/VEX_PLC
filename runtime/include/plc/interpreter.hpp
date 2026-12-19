@@ -15,7 +15,8 @@ Result validate(const Program& program);
 
 // The caller supplies one slot per declared tag; only input slots are sampled.
 using Values = std::array<bool, max_tags>;
-// Integer tags' values, by tag index; Boolean tags' slots stay 0.
+// Integer tags' values, and timers' and counters' values, by tag index; Boolean tags' slots stay 0.
+// A timer's or counter's done bit is in Values.
 using Integers = std::array<std::int32_t, max_tags>;
 class Interpreter {
 public:
@@ -35,6 +36,12 @@ private:
   Integers integers_{};
   // One bit per RISE/FALL: the value it saw on the previous scan.
   std::bitset<max_instructions> edges_{};
+  // Per timer or counter tag: the instruction that runs it and its preset, found at load.
+  std::array<Opcode, max_tags> blocks_{};
+  std::array<Operand, max_tags> presets_{};
+  // Per timer: whether it is timing, and since when. Per TP, CTU, or CTD: its input the last time it ran.
+  std::bitset<max_tags> timing_{}, before_{};
+  std::array<std::uint64_t, max_tags> started_{};
   bool loaded_ = false;
   bool has_timestamp_ = false;
   std::uint64_t timestamp_ = 0;

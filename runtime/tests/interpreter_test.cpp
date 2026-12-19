@@ -228,5 +228,221 @@ int main() {
   rejects(typed({Role::output}, {B}, {{Opcode::constant, 1}, {Opcode::write, 0}}, {0, 0}), "start values for more tags");
   rejects(typed({Role::internal, Role::output}, {I, B}, {{Opcode::constant, 1}, {Opcode::move, 0, 0, number(1)}, {Opcode::equal, 0, 1, Operand{0}, number(1)}}),
     "a compare left on the stack");
+
+  // Timers and counters. Tags: 0 the input, 1 the reset, 2 the timer or counter, 3 an output copying its
+  // done bit, 4 an integer preset. Rung 1 runs it, rung 2 resets it, rung 3 reads its done bit.
+  const auto T = TagType::timer, C = TagType::counter;
+  const auto block = [&](Opcode opcode, TagType kind, Operand preset, std::int32_t preset_tag = 0) {
+    auto program = ordered({Role::input, Role::input, Role::internal, Role::output, Role::internal}, {
+      {{{Opcode::read, 0}, {opcode, 2, 2, preset}}, 1},
+      {{{Opcode::read, 1}, {Opcode::reset_block, 2, 3}}, 3},
+      {{{Opcode::read, 2}, {Opcode::write, 3}}, 4},
+    });
+    program.types = {B, B, kind, B, I};
+    program.initial = {0, 0, 0, 0, preset_tag};
+    return program;
+  };
+  struct Step { bool in, reset; std::uint64_t at; bool done; std::int32_t value; const char* label; };
+  const auto run = [&](const Program& program, std::initializer_list<Step> steps) {
+    Interpreter machine;
+    check(static_cast<bool>(machine.load(program)), "load a timer or counter");
+    Values given{};
+    for (const auto& step : steps) {
+      given[0] = step.in; given[1] = step.reset;
+      check(static_cast<bool>(machine.scan(given, 5, step.at)), step.label);
+      // The output copies the done bit on a later rung, so it sees this scan's change.
+      if (machine.values()[2] != step.done || machine.values()[3] != step.done || machine.integers()[2] != step.value) {
+        std::cerr << "at " << step.at << ": done " << machine.values()[2] << ", value " << machine.integers()[2] << '\n';
+        check(false, step.label);
+      }
+    }
+    return machine;
+  };
+  run(block(Opcode::on_delay, T, number(100)), {
+    {false, false, 0, false, 0, "TON: off at rest"},
+    {true, false, 20, false, 0, "TON: starts timing when its input turns on"},
+    {true, false, 80, false, 60, "TON: counts the time since"},
+    {true, false, 120, true, 100, "TON: done at the preset"},
+    {true, false, 500, true, 100, "TON: never counts past the preset"},
+    {false, false, 520, false, 0, "TON: input off returns it to rest"},
+    {true, false, 540, false, 0, "TON: starts again"},
+    {true, true, 600, false, 0, "TON: RES on a later rung beats it in the same scan"},
+    {true, false, 640, false, 0, "TON: input still on starts timing again after RES"},
+    {true, false, 740, true, 100, "TON: done again"},
+  });
+  run(block(Opcode::on_delay, T, number(-5)), {{true, false, 0, true, 0, "TON: a negative preset counts as 0"}});
+  {
+    // A preset from an integer tag, read each time the timer runs.
+    auto program = block(Opcode::on_delay, T, Operand{4}, 50);
+    run(program, {{true, false, 0, false, 0, "TON preset from a tag: starts"}, {true, false, 50, true, 50, "TON preset from a tag: done"}});
+  }
+  run(block(Opcode::off_delay, T, number(100)), {
+    {false, false, 0, false, 0, "TOF: does not start while already off"},
+    {true, false, 20, true, 0, "TOF: on with its input"},
+    {false, false, 40, true, 0, "TOF: starts timing when its input turns off"},
+    {false, false, 100, true, 60, "TOF: stays on while timing"},
+    {false, false, 140, false, 100, "TOF: off at the preset"},
+    {false, false, 300, false, 100, "TOF: keeps its value at the preset"},
+    {true, false, 320, true, 0, "TOF: on again with its input"},
+    {false, false, 340, true, 0, "TOF: times again"},
+    {false, true, 360, false, 0, "TOF: RES ends it"},
+    {false, false, 500, false, 0, "TOF: does not restart after RES"},
+  });
+  run(block(Opcode::pulse, T, number(100)), {
+    {true, false, 0, false, 0, "TP: an input already on at start does not pulse"},
+    {false, false, 20, false, 0, "TP: off"},
+    {true, false, 40, true, 0, "TP: pulses when its input turns on"},
+    {false, false, 60, true, 20, "TP: the pulse continues after the input turns off"},
+    {false, false, 140, false, 0, "TP: ends at the preset; input off returns the value to 0"},
+    {true, false, 160, true, 0, "TP: pulses again"},
+    {true, false, 260, false, 100, "TP: ends at the preset; the value stays while the input is on"},
+    {true, false, 280, false, 100, "TP: a held input does not pulse again"},
+    {false, false, 300, false, 0, "TP: input off returns the value to 0"},
+    {true, false, 320, true, 0, "TP: pulses"},
+    {false, false, 340, true, 20, "TP: input off during the pulse"},
+    {true, false, 360, true, 40, "TP: turning on during a pulse does not restart it"},
+    {true, false, 420, false, 100, "TP: ends 100 ms after it started"},
+    {false, false, 440, false, 0, "TP: off"},
+    {true, false, 460, true, 0, "TP: pulses"},
+    {true, true, 480, false, 0, "TP: RES ends the pulse"},
+    {true, false, 500, false, 0, "TP: a held input does not pulse again after RES"},
+  });
+  run(block(Opcode::count_up, C, number(3)), {
+    {true, false, 0, false, 0, "CTU: an input already on at start does not count"},
+    {false, false, 20, false, 0, "CTU: off"},
+    {true, false, 40, false, 1, "CTU: counts when its input turns on"},
+    {true, false, 60, false, 1, "CTU: a held input counts once"},
+    {false, false, 80, false, 1, "CTU: off"},
+    {true, false, 100, false, 2, "CTU: 2"},
+    {false, false, 120, false, 2, "CTU: off"},
+    {true, false, 140, true, 3, "CTU: done at the preset"},
+    {false, false, 160, true, 3, "CTU: off"},
+    {true, false, 180, true, 4, "CTU: counts past the preset, still done"},
+    {false, true, 200, false, 0, "CTU: RES returns it to 0"},
+    {true, true, 220, false, 0, "CTU: RES on a later rung beats a count in the same scan"},
+    {false, false, 240, false, 0, "CTU: off"},
+    {true, false, 260, false, 1, "CTU: counts again"},
+  });
+  run(block(Opcode::count_up, C, number(0)), {{false, false, 0, true, 0, "CTU: a preset of 0 is done at once"}});
+  {
+    // MOVE sets a counter's count, and its done bit follows: here the second input moves in a number just
+    // below the largest 32-bit one, so a press reaches the limit and counting stops there.
+    auto loading = block(Opcode::count_up, C, number(5));
+    loading.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(2147483646)};
+    run(loading, {
+      {false, false, 0, false, 0, "CTU with MOVE: off"},
+      {false, true, 20, true, 2147483646, "MOVE sets a counter's count, and its done bit follows"},
+      {true, false, 40, true, 2147483647, "CTU: counts up to the largest number"},
+      {false, false, 60, true, 2147483647, "CTU: off"},
+      {true, false, 80, true, 2147483647, "CTU: counting stops there"},
+    });
+    auto down = block(Opcode::count_down, C, number(5));
+    down.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(1)};
+    run(down, {
+      {false, false, 0, true, 0, "CTD with MOVE: done at 0"},
+      {false, true, 20, false, 1, "MOVE sets a down counter's count, and its done bit follows"},
+    });
+  }
+  run(block(Opcode::count_down, C, Operand{4}, 2), {
+    {false, false, 0, true, 0, "CTD: starts at 0, which is done"},
+    {false, true, 20, false, 2, "CTD: RES loads the preset from its tag"},
+    {true, false, 40, false, 1, "CTD: counts down when its input turns on"},
+    {false, false, 60, false, 1, "CTD: off"},
+    {true, false, 80, true, 0, "CTD: done at 0"},
+    {false, false, 100, true, 0, "CTD: off"},
+    {true, false, 120, true, -1, "CTD: counts below 0"},
+  });
+  {
+    // MOVE preloads a down counter next to the smallest 32-bit number: counting stops there.
+    auto lowest = block(Opcode::count_down, C, number(5));
+    lowest.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(-2147483647)};
+    run(lowest, {
+      {false, true, 0, true, -2147483647, "CTD at the limit: MOVE preloads the count"},
+      {true, false, 20, true, -2147483647 - 1, "CTD at the limit: counts down to the smallest number"},
+      {false, false, 40, true, -2147483647 - 1, "CTD at the limit: off"},
+      {true, false, 60, true, -2147483647 - 1, "CTD at the limit: counting stops there"},
+    });
+  }
+  // A negative preset counts as 0 for counters too: RES loads a down counter with 0, and an up counter
+  // is done at 0 or more.
+  run(block(Opcode::count_down, C, number(-5)), {{false, true, 0, true, 0, "CTD: RES loads a negative preset as 0"}});
+  {
+    auto negative = block(Opcode::count_up, C, number(-5));
+    negative.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(-1)};
+    run(negative, {
+      {false, false, 0, true, 0, "CTU: a negative preset counts as 0"},
+      {false, true, 20, false, -1, "CTU: a count below 0 is not done against a negative preset"},
+    });
+  }
+  {
+    // A finished timer's value never stays above a preset lowered since: here the second input moves 10
+    // into the preset tag, on a later rung, so the timer sees it the next scan. Its done bit is unchanged.
+    const auto lowered = [&](Opcode opcode) {
+      auto program = block(opcode, T, Operand{4}, 100);
+      program.networks[1].evaluate[1] = {Opcode::move, 4, 3, number(10)};
+      return program;
+    };
+    run(lowered(Opcode::off_delay), {
+      {false, false, 0, false, 0, "TOF lowered: off"},
+      {true, false, 20, true, 0, "TOF lowered: on"},
+      {false, false, 40, true, 0, "TOF lowered: times"},
+      {false, false, 140, false, 100, "TOF lowered: finished at 100"},
+      {false, true, 160, false, 100, "TOF lowered: the preset drops to 10 after it runs"},
+      {false, false, 180, false, 10, "TOF lowered: its value follows the lower preset"},
+    });
+    run(lowered(Opcode::pulse), {
+      {false, false, 0, false, 0, "TP lowered: off"},
+      {true, false, 20, true, 0, "TP lowered: pulses"},
+      {true, false, 120, false, 100, "TP lowered: finished at 100 with its input on"},
+      {true, true, 140, false, 100, "TP lowered: the preset drops to 10 after it runs"},
+      {true, false, 160, false, 10, "TP lowered: its value follows the lower preset, with no new pulse"},
+    });
+  }
+  {
+    // Reset, and a fault, return timers and counters to rest; the first scan after them records the input again.
+    auto machine = run(block(Opcode::count_up, C, number(1)), {
+      {false, false, 0, false, 0, "count: off"}, {true, false, 20, true, 1, "count: 1"}});
+    check(static_cast<bool>(machine.reset()) && machine.integers()[2] == 0 && !machine.values()[2], "reset returns a counter to rest");
+    Values held{}; held[0] = true;
+    check(static_cast<bool>(machine.scan(held, 5, 0)) && machine.integers()[2] == 0, "after reset, a held input does not count");
+    check(!static_cast<bool>(machine.scan(held, 4, 20)) && machine.integers()[2] == 0 && !machine.values()[2], "a fault returns a counter to rest");
+  }
+
+  // Timer and counter rules.
+  const auto Tm = [&](std::vector<Instruction> code, TagType kind = TagType::timer, Role role = Role::internal) {
+    return typed({Role::input, role, Role::output, Role::internal}, {B, kind, B, I}, std::move(code));
+  };
+  const Instruction in{Opcode::read, 0};
+  check(static_cast<bool>(validate(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::reset_block, 1}, {Opcode::read, 1},
+    {Opcode::greater, 0, 1, Operand{1}, Operand{1}}, {Opcode::logical_and}, {Opcode::write, 2}}))),
+    "a timer with RES, its done bit read, and its value compared");
+  check(static_cast<bool>(validate(Tm({in, {Opcode::on_delay, 1, 1, Operand{3}}, {Opcode::constant, 1}, {Opcode::write, 2}}))),
+    "a preset from an integer tag");
+  check(static_cast<bool>(validate(Tm({in, {Opcode::count_down, 1, 1, Operand{1}}, {Opcode::constant, 1}, {Opcode::write, 2}}, C))),
+    "a preset from a counter's own value");
+  check(static_cast<bool>(validate(Tm({in, {Opcode::count_up, 1, 1, number(1)}, in, {Opcode::move, 3, 1, Operand{1}}, {Opcode::constant, 1}, {Opcode::write, 2}}, C))),
+    "MOVE copies a counter's value into an integer tag");
+  rejects(Tm({in, {Opcode::reset_block, 1}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a timer with only RES");
+  check(static_cast<bool>(validate(Tm({in, {Opcode::count_up, 1, 1, number(5)}, in, {Opcode::move, 1, 1, number(3)}, in, {Opcode::move, 1, 1, Operand{3}},
+    {Opcode::constant, 1}, {Opcode::write, 2}}, C))), "any number of MOVEs into a counter");
+  rejects(Tm({in, {Opcode::move, 1, 1, number(3)}, {Opcode::constant, 1}, {Opcode::write, 2}}, C), "a counter with only MOVE");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::pulse, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "two instructions running one timer");
+  rejects(Tm({in, {Opcode::count_up, 1, 1, number(5)}, in, {Opcode::count_up, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}, C), "two instructions running one counter");
+  rejects(Tm({in, {Opcode::count_up, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a counter instruction on a timer");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}, C), "a timer instruction on a counter");
+  rejects(Tm({in, {Opcode::on_delay, 2, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a timer instruction on a Boolean tag");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::reset_block, 2}, {Opcode::constant, 1}, {Opcode::write, 2}}), "RES on a Boolean tag");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::reset_block, 3}, {Opcode::constant, 1}, {Opcode::write, 2}}), "RES on an integer tag");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, Operand{0}}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a preset from a Boolean tag");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::write, 1}, {Opcode::constant, 1}, {Opcode::write, 2}}), "WRITE to a timer");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::set, 1}, {Opcode::constant, 1}, {Opcode::write, 2}}), "SET on a timer");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::move, 1, 1, number(1)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "MOVE into a timer");
+  rejects(Tm({{Opcode::on_delay, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a timer with no input");
+  rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}, T, Role::output), "a timer output tag");
+  {
+    auto program = Tm({in, {Opcode::on_delay, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}});
+    program.initial = {0, 1, 0, 0};
+    rejects(program, "a timer with a start value");
+  }
   std::cout << "PLC core acceptance and validation checks passed\n";
 }

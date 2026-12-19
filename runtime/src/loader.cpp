@@ -173,7 +173,7 @@ class Validator {
     }
     return fail(path + ": expected a whole number from -2147483648 to 2147483647.");
   }
-  // An integer value: a whole number, or the name of an integer tag. The core checks the tag's type.
+  // An integer value: a whole number, or the name of an integer, timer, or counter tag. The core checks the tag's type.
   bool operand(const Json& value, Operand& target, const std::string& path) {
     if (!value.is_string()) return number32(value, target.number, path);
     const auto tag = indices_.find(value.get_ref<const std::string&>());
@@ -184,7 +184,9 @@ class Validator {
   // A tag that sets a motor's direction or stop mode is ON or OFF.
   bool boolean_tag(std::uint16_t tag, const std::string& path) {
     if (output_.program.types[tag] == TagType::boolean) return true;
-    return fail(path + ": " + output_.tag_names[tag] + " is an integer tag; a motor setting needs a Boolean tag.");
+    const auto type = output_.program.types[tag];
+    const char* kind = type == TagType::integer ? "an integer" : type == TagType::timer ? "a timer" : "a counter";
+    return fail(path + ": " + output_.tag_names[tag] + " is " + kind + " tag; a motor setting needs a Boolean tag.");
   }
   bool numeric(const Json& value, const char* key, double& target, double minimum, double maximum, const std::string& path) {
     const auto* item = field(value, key, path);
@@ -215,10 +217,14 @@ class Validator {
         // Integer inputs come with sensors; until then integer tags are internal.
         if (resolved != Role::internal) return fail("tag " + name + ": integer tags must be internal.");
         if (value.contains("initial") && !number32(value["initial"], start, "tag " + name + ".initial")) return false;
-      } else return fail("tag " + name + ": type must be bool or int.");
+      } else if (type == "timer" || type == "counter") {
+        if (resolved != Role::internal) return fail("tag " + name + ": " + type + " tags must be internal.");
+        if (value.contains("initial")) return fail("tag " + name + ": a " + type + " has no initial value.");
+      } else return fail("tag " + name + ": type must be bool, int, timer, or counter.");
       if (!indices_.emplace(name, static_cast<std::uint16_t>(output_.tag_names.size())).second) return fail("tag " + name + ": duplicate declaration.");
       output_.tag_names.push_back(name); output_.program.tags.push_back(resolved);
-      output_.program.types.push_back(type == "int" ? TagType::integer : TagType::boolean);
+      output_.program.types.push_back(type == "int" ? TagType::integer : type == "timer" ? TagType::timer :
+        type == "counter" ? TagType::counter : TagType::boolean);
       output_.program.initial.push_back(start);
     }
     output_.hardware.resize(output_.tag_names.size()); return true;
@@ -248,13 +254,14 @@ class Validator {
         if (!instruction.is_array() || instruction.empty() || !instruction[0].is_string()) return fail("instruction: expected an opcode tuple.");
         const auto& opcode = instruction[0].get_ref<const std::string&>();
         Instruction resolved{Opcode::read, 0, source_};
-        if (opcode == "READ" || opcode == "WRITE" || opcode == "SET" || opcode == "RESET") {
+        if (opcode == "READ" || opcode == "WRITE" || opcode == "SET" || opcode == "RESET" || opcode == "RES") {
           if (instruction.size() != 2 || !instruction[1].is_string()) return fail(opcode + ": expected exactly one tag name.");
           auto tag = indices_.find(instruction[1].get_ref<const std::string&>());
           if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
           if (opcode == "WRITE") resolved.opcode = Opcode::write;
           else if (opcode == "SET") resolved.opcode = Opcode::set;
           else if (opcode == "RESET") resolved.opcode = Opcode::reset;
+          else if (opcode == "RES") resolved.opcode = Opcode::reset_block;
           resolved.operand = tag->second;
         } else if (opcode == "EQ" || opcode == "NE" || opcode == "GT" || opcode == "GE" || opcode == "LT" || opcode == "LE") {
           if (instruction.size() != 3) return fail(opcode + ": expected two values.");
@@ -262,12 +269,20 @@ class Validator {
             opcode == "GE" ? Opcode::greater_equal : opcode == "LT" ? Opcode::less : Opcode::less_equal;
           if (!operand(instruction[1], resolved.left, opcode) || !operand(instruction[2], resolved.right, opcode)) return false;
         } else if (opcode == "MOVE") {
-          if (instruction.size() != 3 || !instruction[2].is_string()) return fail("MOVE: expected a value and an integer tag.");
+          if (instruction.size() != 3 || !instruction[2].is_string()) return fail("MOVE: expected a value and an integer or counter tag.");
           const auto tag = indices_.find(instruction[2].get_ref<const std::string&>());
           if (tag == indices_.end()) return fail("MOVE: undeclared tag.");
           resolved.opcode = Opcode::move;
           resolved.operand = tag->second;
           if (!operand(instruction[1], resolved.left, opcode)) return false;
+        } else if (opcode == "TON" || opcode == "TOF" || opcode == "TP" || opcode == "CTU" || opcode == "CTD") {
+          if (instruction.size() != 3 || !instruction[1].is_string()) return fail(opcode + ": expected a tag and a preset.");
+          const auto tag = indices_.find(instruction[1].get_ref<const std::string&>());
+          if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
+          resolved.opcode = opcode == "TON" ? Opcode::on_delay : opcode == "TOF" ? Opcode::off_delay : opcode == "TP" ? Opcode::pulse :
+            opcode == "CTU" ? Opcode::count_up : Opcode::count_down;
+          resolved.operand = tag->second;
+          if (!operand(instruction[2], resolved.left, opcode + " preset")) return false;
         } else if (opcode == "CONST") {
           if (instruction.size() != 2 || !instruction[1].is_boolean()) return fail("CONST: expected exactly one Boolean.");
           resolved.opcode = Opcode::constant; resolved.operand = instruction[1].get<bool>() ? 1 : 0;

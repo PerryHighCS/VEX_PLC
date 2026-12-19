@@ -80,7 +80,7 @@ const opcodeMarker = 'VEXPLC_OPCODES ';
  * the version of the application they used into the slot's .ini file; a slot with an older stamp, or none,
  * can be upgraded. Programs from before version 2 have no stamp.
  */
-export const runtimeVersion = 3;
+export const runtimeVersion = 4;
 /** The application version marked in a Brain binary, or null without a mark. */
 export function runtimeOf(binary: ArrayBuffer | Uint8Array): number | null {
   const bytes = binary instanceof Uint8Array ? binary : new Uint8Array(binary);
@@ -104,13 +104,14 @@ export function checkTemplateSupports(template: ArrayBuffer, json: string) {
   for (const network of (JSON.parse(json) as { networks: { evaluate: [string, ...unknown[]][] }[] }).networks) {
     for (const [op] of network.evaluate) used.add(op);
   }
-  // Features: a direction or stop mode from a tag, two motor tags sharing one port, and integer tags, which a
+  // Features: a direction or stop mode from a tag, two motor tags sharing one port, and integer, timer, and counter tags, which a
   // program may declare without any instruction that uses them.
   const features = listed(text, 'VEXPLC_FEATURES ');
   const parsed = JSON.parse(json) as { tags?: { type?: unknown }[]; hardware?: Record<string, { device: string; port: unknown; direction?: unknown; stopMode?: unknown }> };
   const hardware = Object.values(parsed.hardware ?? {});
   const needs = new Set<string>();
   if (parsed.tags?.some(tag => tag.type === 'int')) needs.add('INT_TAG');
+  if (parsed.tags?.some(tag => tag.type === 'timer' || tag.type === 'counter')) needs.add('TIMER_COUNTER');
   const ports = new Set<string>();
   for (const binding of hardware) {
     if (typeof binding.direction === 'object' && binding.direction !== null) needs.add('DIRECTION_TAG');

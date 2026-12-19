@@ -25,12 +25,18 @@ export type Instruction =
   | ['SET', string]
   | ['RESET', string]
   | [Compare, Value, Value]
-  | ['MOVE', Value, string];
+  | ['MOVE', Value, string]
+  /** Run a timer or counter: its tag and preset. The value on the stack is its input. */
+  | ['TON' | 'TOF' | 'TP' | 'CTU' | 'CTD', string, Value]
+  /** Return a timer or counter to rest while the value on the stack is true. */
+  | ['RES', string];
 
 export type Tag =
   | { name: string; type: 'bool'; role: 'input' | 'output' | 'internal'; initial?: false }
   /** Integer tags are internal until sensors bring integer inputs. */
-  | { name: string; type: 'int'; role: 'internal'; initial?: number };
+  | { name: string; type: 'int'; role: 'internal'; initial?: number }
+  /** A done bit, read with READ, and a value (elapsed milliseconds, or a count), read where a Value goes. */
+  | { name: string; type: 'timer' | 'counter'; role: 'internal' };
 
 /** Networks run in order, and WRITE is visible to every later READ. */
 export interface Network {

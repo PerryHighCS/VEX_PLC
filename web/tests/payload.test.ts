@@ -76,6 +76,10 @@ test('refuses motor settings the Brain application file cannot run', () => {
   expect(() => checkTemplateSupports(template, declares('int'))).not.toThrow();
   expect(() => checkTemplateSupports(older, declares('bool'))).not.toThrow();
   expect(() => checkTemplateSupports(older, declares('int'))).toThrow('cannot run INT_TAG');
+  for (const type of ['timer', 'counter']) {
+    expect(() => checkTemplateSupports(template, declares(type))).not.toThrow();
+    expect(() => checkTemplateSupports(older, declares(type))).toThrow('cannot run TIMER_COUNTER');
+  }
   // A Smart Port and a 3-wire port with the same name are different ports.
   expect(() => checkTemplateSupports(older, motors({ device: 'led', port: 'A' }, { device: 'button', port: 'A' }))).toThrow('MOTOR_PAIR');
 });

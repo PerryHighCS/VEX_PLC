@@ -35,10 +35,12 @@ int main() {
       inputs[tag] = value != 0;
     }
     if (!interpreter.scan(inputs, tag_count, now)) return 1;
-    // Boolean tags print 0 or 1; integer tags print their value.
+    // Boolean tags print 0 or 1; integer tags print their value; timers and counters print value:done.
     for (std::size_t tag = 0; tag < tag_count; ++tag) {
-      if (loaded.program.types[tag] == plc::TagType::integer) std::cout << interpreter.integers()[tag] << ' ';
-      else std::cout << (interpreter.values()[tag] ? 1 : 0) << ' ';
+      const auto type = loaded.program.types[tag];
+      if (type == plc::TagType::integer) std::cout << interpreter.integers()[tag] << ' ';
+      else if (type == plc::TagType::boolean) std::cout << (interpreter.values()[tag] ? 1 : 0) << ' ';
+      else std::cout << interpreter.integers()[tag] << ':' << (interpreter.values()[tag] ? 1 : 0) << ' ';
     }
     std::cout << '\n';
   }

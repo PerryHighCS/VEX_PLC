@@ -106,8 +106,21 @@ void TagMonitor::draw_page() {
   behind_ = false; next_cell_ = 0;
 }
 
-void TagMonitor::draw_cell(const Cell& cell, std::int64_t value) {
-  const bool integer = types_[cell.tag] == plc::TagType::integer, on = !integer && value != 0;
+std::int64_t TagMonitor::state(std::size_t tag, const plc::Values& values, const plc::Integers& integers) const {
+  switch (types_[tag]) {
+  case plc::TagType::boolean: return values[tag] ? 1 : 0;
+  case plc::TagType::integer: return integers[tag];
+  default: return std::int64_t{integers[tag]} * 2 + (values[tag] ? 1 : 0);
+  }
+}
+
+void TagMonitor::draw_cell(const Cell& cell, std::int64_t state) {
+  const auto type = types_[cell.tag];
+  const bool integer = type != plc::TagType::boolean;
+  // A timer's or counter's state holds its value and, in the lowest bit, its done bit.
+  const bool block = integer && type != plc::TagType::integer;
+  const std::int64_t value = block ? (state - (state & 1)) / 2 : state;
+  const bool on = block ? (state & 1) != 0 : !integer && state != 0;
   const Rect box{cell.area.x + 2, cell.area.y + 2, cell.area.width - 4, cell.area.height - 4};
   const Ink back = on ? Ink::white : Ink::black, ink = on ? Ink::black : Ink::white;
   screen_.fill(box, back);
@@ -155,7 +168,7 @@ std::size_t TagMonitor::update(const plc::Values& values, const plc::Integers& i
   for (; next_cell_ < cells_.size(); ++next_cell_) {
     const Cell& cell = cells_[next_cell_];
     if (cell.page != page_) continue;
-    const std::int64_t value = types_[cell.tag] == plc::TagType::integer ? integers[cell.tag] : values[cell.tag] ? 1 : 0;
+    const std::int64_t value = state(cell.tag, values, integers);
     if (drawn_[cell.tag] == value) continue;
     if (drawn == cells_per_update) { behind_ = true; break; }
     draw_cell(cell, value);

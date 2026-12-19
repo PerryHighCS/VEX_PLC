@@ -231,3 +231,42 @@ it('runs the Integer display test example from the editor', () => {
   expect(scans.map(scan => scan.Count)).toEqual([7, 1234, 1234, -2147483648, 0, 0, 0]);
   expect(scans.map(scan => scan.NotZero)).toEqual([true, true, true, true, false, false, false]);
 });
+
+// Hand-written IR until the editor emits timers and counters: every timer and counter instruction, through the
+// production loader and core, with timestamps from the test.
+it('runs timers, counters, and RES in the production runtime', () => {
+  const read = (tag: string) => ['READ', tag];
+  const program = {
+    format: 'vex-plc', version: 2, name: 'Timers and counters', scanIntervalMs: 20,
+    tags: [
+      { name: 'Go', type: 'bool', role: 'input' }, { name: 'Clear', type: 'bool', role: 'input' },
+      { name: 'On', type: 'timer', role: 'internal' }, { name: 'Off', type: 'timer', role: 'internal' },
+      { name: 'Pulse', type: 'timer', role: 'internal' }, { name: 'Up', type: 'counter', role: 'internal' },
+      { name: 'Down', type: 'counter', role: 'internal' }, { name: 'Limit', type: 'int', role: 'internal', initial: 2 },
+      { name: 'Done', type: 'bool', role: 'internal' },
+    ],
+    networks: [
+      ...(['TON', 'TOF', 'TP'] as const).map((op, i) =>
+        ({ sourceNodeId: 1 + i, evaluate: [read('Go'), [op, ['On', 'Off', 'Pulse'][i], 100]], instructionSourceNodeIds: [10 + i, 20 + i] })),
+      { sourceNodeId: 4, evaluate: [read('Go'), ['CTU', 'Up', 2]], instructionSourceNodeIds: [14, 24] },
+      { sourceNodeId: 5, evaluate: [read('Go'), ['CTD', 'Down', 'Limit']], instructionSourceNodeIds: [15, 25] },
+      // Clear resets both counters: an up counter to 0, a down counter to its preset.
+      { sourceNodeId: 6, evaluate: [read('Clear'), ['DUP'], ['RES', 'Up'], ['RES', 'Down']], instructionSourceNodeIds: [16, 6, 26, 36] },
+      { sourceNodeId: 7, evaluate: [read('Up'), ['WRITE', 'Done']], instructionSourceNodeIds: [17, 27] },
+    ],
+    hardware: { Go: { device: 'digitalInput', port: 'A' }, Clear: { device: 'digitalInput', port: 'B' } },
+  };
+  const scans = runNative(`${JSON.stringify(program, null, 2)}\n`,
+    [{}, { Go: true }, { Go: true }, {}, { Go: true }, { Clear: true }], [0, 20, 40, 140, 160, 200]);
+  const at = (value: number, done: boolean) => ({ value, done });
+  expect(scans.map(({ On, Off, Pulse, Up, Down, Done }) => ({ On, Off, Pulse, Up, Down, Done }))).toEqual([
+    { On: at(0, false), Off: at(0, false), Pulse: at(0, false), Up: at(0, false), Down: at(0, true), Done: false },
+    { On: at(0, false), Off: at(0, true), Pulse: at(0, true), Up: at(1, false), Down: at(-1, true), Done: false },
+    { On: at(20, false), Off: at(0, true), Pulse: at(20, true), Up: at(1, false), Down: at(-1, true), Done: false },
+    // Go off: the on-delay rests, the off-delay starts, and the pulse, 120 ms on, has ended.
+    { On: at(0, false), Off: at(0, true), Pulse: at(0, false), Up: at(1, false), Down: at(-1, true), Done: false },
+    { On: at(0, false), Off: at(0, true), Pulse: at(0, true), Up: at(2, true), Down: at(-2, true), Done: true },
+    // Clear: RES runs after the counters, so they end this scan reset, and Done, read later, sees it.
+    { On: at(0, false), Off: at(0, true), Pulse: at(40, true), Up: at(0, false), Down: at(2, false), Done: false },
+  ]);
+});

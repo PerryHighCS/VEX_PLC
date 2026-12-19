@@ -6,10 +6,11 @@ Status: emitted by the TypeScript ladder compiler (`web/src/compiler/ladder.ts`)
 
 - `format`: exactly `vex-plc`; `version`: exactly `2`.
 - `name`: nonblank display name. `scanIntervalMs`: an integer from 20–1000 ms. The compiler emits 20 ms. These are initial configuration bounds, not a verified hardware timing guarantee.
-- `tags`: unique named tags with roles `input`, `output`, or `internal`, each of `type` `bool` or `int`.
+- `tags`: unique named tags with roles `input`, `output`, or `internal`, each of `type` `bool`, `int`, `timer`, or `counter`.
   - A Boolean tag (`bool`) is ON or OFF. It starts OFF; its optional `initial` field can only be false.
   - An integer tag (`int`) holds a whole number from -2,147,483,648 to 2,147,483,647 (32 bits). It starts at its optional `initial`, a whole number in that range, or 0. Integer tags are `internal` until sensors bring integer inputs (phase 4 of the [plan](ladder-editor-plan.md)).
-  - Older Brain applications accept only Boolean tags. A program that declares an integer tag, whether or not an instruction uses it, needs the `INT_TAG` feature described below.
+  - A timer (`timer`) or counter (`counter`) tag is `internal`, has no `initial`, and starts at rest: done bit OFF, value 0. It has a done bit, read as a Boolean, and a value, read as an integer: a timer's elapsed milliseconds, or a counter's count. See [Timers and counters](#timers-and-counters).
+  - Older Brain applications accept only Boolean tags. A program that declares an integer tag, whether or not an instruction uses it, needs the `INT_TAG` feature described below; one that declares a timer or counter tag needs `TIMER_COUNTER`.
 - `networks`: run in file order. Each has `sourceNodeId`, `evaluate`, and `instructionSourceNodeIds`, with one source ID per instruction.
 - `hardware`: bindings for physical input and output tags, kept separate from the instructions. `digitalInput`, `digitalOutput`, `led`, `threeWireMotor`, and `servo` use three-wire ports A–H and share one pool of ports. `motor` means a Smart Motor on Smart Ports 1–21. Each port may be assigned to only one tag. Smart Ports and three-wire ports are independent. The adapter revalidates the bindings and checks that Smart Motors are connected. The SDK cannot detect passive three-wire devices, so their wiring needs a physical check.
 
@@ -59,17 +60,36 @@ Example digital output binding: `"Q0": { "device": "digitalOutput", "port": "H" 
 | `["EQ", a, b]`, `["NE", a, b]` | Push one | True if `a` equals, or does not equal, `b` |
 | `["GT", a, b]`, `["GE", a, b]` | Push one | True if `a` is greater than, or greater than or equal to, `b` |
 | `["LT", a, b]`, `["LE", a, b]` | Push one | True if `a` is less than, or less than or equal to, `b` |
-| `["MOVE", a, tag]` | Pop one | If the value is true, store `a` in the integer tag `tag`; otherwise leave it unchanged. Later reads in this scan see it |
+| `["MOVE", a, tag]` | Pop one | If the value is true, store `a` in the integer tag `tag`, or make it the counter `tag`'s count; otherwise leave it unchanged. Later reads in this scan see it |
+| `["TON", tag, preset]`, `["TOF", tag, preset]`, `["TP", tag, preset]` | Pop one | Run the timer `tag` (on-delay, off-delay, or pulse) with the value as its input and `preset` milliseconds |
+| `["CTU", tag, preset]`, `["CTD", tag, preset]` | Pop one | Run the counter `tag` (up or down) with the value as its count input |
+| `["RES", tag]` | Pop one | If the value is true, reset the timer or counter `tag`; otherwise leave it unchanged |
 
-The Boolean instructions `READ`, `WRITE`, `SET`, and `RESET` take only Boolean tags. In compares and `MOVE`, each of `a` and `b` is an integer value: the name of an integer tag, or a whole number from -2,147,483,648 to 2,147,483,647. A compare reads its values at that point in the scan, so it sees a `MOVE` made by an earlier rung. Compares push a Boolean onto the stack like `READ`, and the stack holds only Booleans: integers never go on it. `MOVE` cannot overflow; arithmetic, which can, arrives with timers and counters.
+`WRITE`, `SET`, and `RESET` take only Boolean tags. `READ` takes a Boolean tag, or a timer or counter tag, whose done bit it reads. In compares and `MOVE`, each of `a` and `b` is an integer value: the name of an integer, timer, or counter tag, or a whole number from -2,147,483,648 to 2,147,483,647; a timer or counter gives its value. A preset is an integer value too. `MOVE` stores into an integer tag, or sets a counter's count; a timer cannot be moved into. A compare reads its values at that point in the scan, so it sees a `MOVE` made by an earlier rung. Compares push a Boolean onto the stack like `READ`, and the stack holds only Booleans: integers never go on it. `MOVE` cannot overflow; arithmetic, which can, arrives with timers and counters.
 
-Each Boolean output or internal tag is written either by exactly one `WRITE`, or by any number of `SET` and `RESET` instructions, never both. A tag that is only ever set is valid: it stays on until the program restarts. When several `SET` and `RESET` instructions fire in one scan, the last one to run wins, so a reset on a later rung beats a set on an earlier one. An integer tag is written by any number of `MOVE` instructions, the last to run winning, or by none: then it keeps its start value, as a named constant. Input tags cannot be written. A network ends with an empty stack, after at least one `WRITE`, `SET`, `RESET`, or `MOVE`.
+Each Boolean output or internal tag is written either by exactly one `WRITE`, or by any number of `SET` and `RESET` instructions, never both. A tag that is only ever set is valid: it stays on until the program restarts. When several `SET` and `RESET` instructions fire in one scan, the last one to run wins, so a reset on a later rung beats a set on an earlier one. An integer tag is written by any number of `MOVE` instructions, the last to run winning, or by none: then it keeps its start value, as a named constant. Each timer tag is run by exactly one `TON`, `TOF`, or `TP`, and each counter tag by exactly one `CTU` or `CTD`; either may also have any number of `RES`, and a counter any number of `MOVE`s. Input tags cannot be written. A network ends with an empty stack, after at least one `WRITE`, `SET`, `RESET`, `MOVE`, timer, counter, or `RES` instruction.
 
 ### Edge memory
 
 Every `RISE` and `FALL` instruction has its own one-bit memory of the value it saw on the previous scan, so two edge contacts on the same tag each pulse once. The ladder compiler emits `["READ", tag]` then `["RISE"]` or `["FALL"]` for an edge contact, which senses the tag's transition as IEC 61131-3 P and N contacts do. A pulse lasts one scan. The value is the one at that point in the scan, so an edge on a tag written by an earlier rung pulses in the same scan.
 
 On the first scan after load, reset, or a fault, each edge records its value without pulsing: a button already held when the program starts does not fire a rising edge. The loader numbers edge memories 0, 1, 2, … in program order; the core rejects any other numbering. The number of edge memories is bounded by the instruction limit.
+
+### Timers and counters
+
+Timers and counters follow IEC 61131-3, drawn in the Allen-Bradley style: each input is its own instruction on its own rung, naming the same tag. A timer's input is the rung that runs it; a counter's count input is the rung that runs it, and its reset (or, for a down counter, load) is a separate rung ending in `RES`. Decided 2026-12-18, and to revisit once live display shows how students read it.
+
+A timer or counter changes only when one of its instructions runs, in rung order like everything else: later rungs see the change in the same scan, and a `RES` on a later rung beats the timer or counter on an earlier one. Its preset is read each time its instruction runs, so it may come from an integer tag that changes. Times are whole milliseconds, measured with the timestamp passed to the scan, so every timer in one scan sees the same time. A timer's value never exceeds its preset as read when the timer last ran: a finished timer whose preset is lowered keeps its done bit, and its value drops to the new preset. A negative preset counts as 0, for timers and counters alike. A timer is checked only when its instruction runs, once a scan, so it finishes up to one scan interval (20 ms from the editor) after its preset.
+
+- **`TON`, on-delay:** while the input is on, the value counts up from 0 and the done bit turns on once it reaches the preset. When the input is off, the value is 0 and the done bit off.
+- **`TOF`, off-delay:** while the input is on, the done bit is on and the value 0. When the input turns off, the value counts up, and the done bit turns off once it reaches the preset; the value then stays at the preset until the input turns on again. A timer whose done bit is already off does not start.
+- **`TP`, pulse:** when the input turns on and no pulse is running, the done bit turns on for exactly the preset, whatever the input does meanwhile; the value counts up to the preset. Once the pulse ends, the value stays at the preset while the input is on, and returns to 0 when it is off.
+- **`CTU`, count up:** each time the count input turns on, the value goes up by 1, stopping at 2,147,483,647. The done bit is on while the value is at least the preset.
+- **`CTD`, count down:** each time the count input turns on, the value goes down by 1, stopping at -2,147,483,648. The done bit is on while the value is 0 or less. A down counter starts at 0; a `RES` loads its preset.
+- **`MOVE` into a counter:** sets its count, as in Allen-Bradley PLCs, to preload or restore it. The done bit follows the new count at once, against its preset, read then. Counting goes on from there.
+- **`RES`:** while its input is on, a timer goes back to rest: value 0, done bit off, not timing. A `TON` whose input is still on starts timing again the next time it runs. An up counter goes to 0, and a down counter to its preset, read then; the done bit follows the new value.
+
+`TP`, `CTU`, and `CTD` act when their input turns on, so they keep the input's value from the last time they ran. Like edge contacts, on the first scan after load, reset, or a fault they record it without acting: a button already held when the program starts does not count or start a pulse. `TON` and `TOF` follow their input's level, so a `TON` whose input is on at start starts timing on the first scan.
 
 `DUP` lets a rung evaluate its condition once and then drive several coils. Without it, a rung such as `[/M0]` driving both `(M0)` and `(Q0)` would read the changed `M0` for its second coil.
 
@@ -86,12 +106,12 @@ Source IDs are nonnegative integers no greater than 9,007,199,254,740,991, the J
 ## Scan
 
 1. Copy the physical inputs. They stay fixed for the whole scan.
-2. Run each network in order. Outputs and internal tags start at their values from the previous scan, and each `WRITE`, `SET`, `RESET`, or `MOVE` is visible to later reads.
+2. Run each network in order. Outputs and internal tags start at their values from the previous scan, and each `WRITE`, `SET`, `RESET`, `MOVE`, timer, counter, or `RES` is visible to later reads.
 3. Commit every value together after the last network. The controller then updates the physical outputs.
 
-Physical outputs never show a value from the middle of a scan. Reset sets every Boolean value false, including set coils' tags, returns every integer tag to its start value, and clears edge memory, the scan count, and the timestamp history. Timestamps may stay equal but may not go backwards.
+Physical outputs never show a value from the middle of a scan. Reset sets every Boolean value false, including set coils' tags, returns every integer tag to its start value, returns every timer and counter to rest, and clears edge memory, the scan count, and the timestamp history. Timestamps may stay equal but may not go backwards.
 
-Invalid programs are rejected before they run. A failed scan commits nothing, clears all values (Booleans OFF, integers 0), and stays stopped until reset or reload; reset or reload then restores the start values. The controller owns stopping the devices and must never leave a motor running after a fault. Faults keep their source IDs for diagnostics.
+Invalid programs are rejected before they run. A failed scan commits nothing, clears all values (Booleans OFF, integers 0, timers and counters at rest), and stays stopped until reset or reload; reset or reload then restores the start values. The controller owns stopping the devices and must never leave a motor running after a fault. Faults keep their source IDs for diagnostics.
 
 ## Output settings and adapter behavior
 
@@ -128,7 +148,7 @@ The loader requires every envelope field listed above. It rejects tag types othe
 
 Parser bounds are nesting depth 16, 65,536 tokens (including object keys), 256 members per object, 8,192 elements per array, and 128 UTF-8 bytes per decoded string or key, with 1 MiB of decoded strings in all. They bound document construction in addition to the file and program limits; they are not a measured peak-memory guarantee. The parser is vendored nlohmann/json v3.12.0, documented in [third-party provenance](../runtime/third_party/README.md).
 
-The Brain binary carries the list of opcodes its loader accepts (`plc::opcode_marker`, text starting `VEXPLC_OPCODES`). Before exporting or uploading, the editor checks that the Brain application file it fetched lists every opcode the program uses, and otherwise asks for a page reload, so a cached or older file cannot replace a slot with a program that fails at start. Hardware settings added later are listed the same way (`plc::feature_marker`, text starting `VEXPLC_FEATURES`): `DIRECTION_TAG` for a direction from a tag, `MOTOR_PAIR` for two tags sharing a port, and `STOP_TAG` for a stop mode from a tag. `INT_TAG` is listed the same way for programs that declare an integer tag.
+The Brain binary carries the list of opcodes its loader accepts (`plc::opcode_marker`, text starting `VEXPLC_OPCODES`). Before exporting or uploading, the editor checks that the Brain application file it fetched lists every opcode the program uses, and otherwise asks for a page reload, so a cached or older file cannot replace a slot with a program that fails at start. Hardware settings added later are listed the same way (`plc::feature_marker`, text starting `VEXPLC_FEATURES`): `DIRECTION_TAG` for a direction from a tag, `MOTOR_PAIR` for two tags sharing a port, and `STOP_TAG` for a stop mode from a tag. `INT_TAG` is listed the same way for programs that declare an integer tag, and `TIMER_COUNTER` for programs that declare a timer or counter tag.
 
 The native core separately validates resolved roles, types, start values, indices, opcodes, constants, operands, writers, edge numbering, stack shape, and limits. `load_program` clears its output on failure. `load_program_into` unloads first, so a failed replacement leaves no program to run, every value false, and the scan history cleared. The controller remains responsible for stopping devices.
 
@@ -142,4 +162,4 @@ Contract tests and browser download tests send unchanged JSON bytes to `plc_cont
 - Coils end their path. Parallel coil paths run top to bottom, so a contact on a lower path sees coils written on the paths above it.
 - Only tags used on a rung are declared. Unused tags stay in the project file and need no port.
 
-See the [project format](project-format.md) for what students save and for the diagnostics. Timers, counters, and arithmetic are not yet part of this contract; the [plan](ladder-editor-plan.md) lists them. Future WebAssembly execution must load this same contract and use the shared C++ core.
+See the [project format](project-format.md) for what students save and for the diagnostics. Arithmetic is not yet part of this contract; the [plan](ladder-editor-plan.md) lists it. Future WebAssembly execution must load this same contract and use the shared C++ core.

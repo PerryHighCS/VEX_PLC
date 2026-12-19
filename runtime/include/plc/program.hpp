@@ -13,12 +13,16 @@ constexpr std::size_t max_stack_depth = 128;
 constexpr std::uint16_t no_tag = 0xFFFF;
 
 enum class Role { input, output, internal };
-// Boolean tags hold ON or OFF; integer tags hold a whole number in 32 bits.
-enum class TagType : std::uint8_t { boolean, integer };
+// Boolean tags hold ON or OFF; integer tags hold a whole number in 32 bits. Timer and counter tags have
+// both: a done bit, read as a Boolean, and a value (elapsed milliseconds, or a count), read as an integer.
+enum class TagType : std::uint8_t { boolean, integer, timer, counter };
 enum class Opcode {
   read, constant, logical_not, logical_and, logical_or, duplicate, write, set, reset, rise, fall,
-  // Integer compares push a Boolean; MOVE pops one and, if it is true, stores a number in an integer tag.
-  equal, not_equal, greater, greater_equal, less, less_equal, move
+  // Integer compares push a Boolean; MOVE pops one and, if it is true, stores a number in an integer tag or
+  // a counter's count.
+  equal, not_equal, greater, greater_equal, less, less_equal, move,
+  // Timers and counters pop their input. RES pops one and, if it is true, returns a timer or counter to rest.
+  on_delay, off_delay, pulse, count_up, count_down, reset_block
 };
 // An integer value: an integer tag's, or a fixed number when tag is no_tag.
 struct Operand {
@@ -27,11 +31,11 @@ struct Operand {
 };
 struct Instruction {
   Opcode opcode;
-  // Tag index for READ/WRITE/SET/RESET and MOVE's destination; 0/1 for CONST; for RISE/FALL, the edge
-  // memory slot, numbered 0, 1, 2... in program order.
+  // Tag index for READ/WRITE/SET/RESET, MOVE's destination, and a timer's, counter's, or RES's tag; 0/1 for
+  // CONST; for RISE/FALL, the edge memory slot, numbered 0, 1, 2... in program order.
   std::uint16_t operand = 0;
   std::int64_t source_node_id = -1;
-  // A compare's two sides; MOVE's value is left.
+  // A compare's two sides; MOVE's value, and a timer's or counter's preset, is left.
   Operand left{}, right{};
 };
 struct Network {

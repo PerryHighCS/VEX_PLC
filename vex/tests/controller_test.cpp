@@ -176,6 +176,24 @@ int main(int argc, char** argv) {
     check(!hardware.configure(typed) && driver.attaches == before, "direction from an integer tag rejected before attach");
     motor.direction_tag = no_tag; motor.stop_tag = integer;
     check(!hardware.configure(typed) && driver.attaches == before, "stop mode from an integer tag rejected before attach");
+    // A timer's or counter's done bit is not a Boolean tag either. Each runs from its own instruction, so the
+    // program is valid, and only the motor setting is refused.
+    for (const auto kind : {TagType::timer, TagType::counter}) {
+      typed.program.types.back() = kind;
+      Instruction run{kind == TagType::timer ? Opcode::on_delay : Opcode::count_up, integer};
+      run.left.number = 5;
+      typed.program.networks.push_back({{{Opcode::read, 0}, run}, 99});
+      check(bool(validate(typed.program)), "a program with a running timer or counter is valid");
+      motor.stop_tag = no_tag; motor.direction_tag = no_tag;
+      check(bool(hardware.configure(typed)), "a timer or counter beside a motor configures");
+      before = driver.attaches;
+      motor.direction_tag = integer;
+      check(!hardware.configure(typed) && driver.attaches == before, "direction from a timer or counter rejected before attach");
+      motor.direction_tag = no_tag; motor.stop_tag = integer;
+      check(!hardware.configure(typed) && driver.attaches == before, "stop mode from a timer or counter rejected before attach");
+      typed.program.networks.pop_back();
+    }
+    typed.program.types.back() = TagType::integer;
     motor.stop_tag = 0;
     check(bool(hardware.configure(typed)), "a Boolean stop tag beside an integer tag configures");
     auto untyped = program;

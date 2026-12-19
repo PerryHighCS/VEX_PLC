@@ -26,7 +26,8 @@ public:
 
 // The running program's tags on the Brain screen, grouped by role in declaration order: a tag that is
 // OFF is white on black, and one that is ON is black on white. An integer tag is white on black, with its
-// value at the right of the cell and its name cut to fit beside it. It reads values only from the caller,
+// value at the right of the cell and its name cut to fit beside it. A timer or counter shows its value the
+// same way, black on white while its done bit is ON. It reads values only from the caller,
 // after a scan, and redraws only tags that changed, at most every redraw_ms. Each update draws at most
 // cells_per_update tags, and a page change draws its frame in one update and its tags in later ones, so
 // the screen work after a scan stays short and bounded; the rest waits for the next scan.
@@ -77,7 +78,10 @@ public:
 private:
   void draw_page();
   void draw_header(std::uint64_t rate, bool has_rate);
-  void draw_cell(const Cell& cell, std::int64_t value);
+  // A cell's state as one number, to tell when it changed: a Boolean's 0 or 1, an integer's value, or a
+  // timer's or counter's value and done bit.
+  std::int64_t state(std::size_t tag, const plc::Values& values, const plc::Integers& integers) const;
+  void draw_cell(const Cell& cell, std::int64_t state);
   enum class TestLabel { ready, holding, hint };
   void draw_test_button(TestLabel label);
   Screen& screen_;
