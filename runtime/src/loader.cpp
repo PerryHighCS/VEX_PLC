@@ -269,7 +269,7 @@ class Validator {
             opcode == "GE" ? Opcode::greater_equal : opcode == "LT" ? Opcode::less : Opcode::less_equal;
           if (!operand(instruction[1], resolved.left, opcode) || !operand(instruction[2], resolved.right, opcode)) return false;
         } else if (opcode == "MOVE") {
-          if (instruction.size() != 3 || !instruction[2].is_string()) return fail("MOVE: expected a value and an integer tag.");
+          if (instruction.size() != 3 || !instruction[2].is_string()) return fail("MOVE: expected a value and an integer or counter tag.");
           const auto tag = indices_.find(instruction[2].get_ref<const std::string&>());
           if (tag == indices_.end()) return fail("MOVE: undeclared tag.");
           resolved.opcode = Opcode::move;

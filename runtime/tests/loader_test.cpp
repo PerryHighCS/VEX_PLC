@@ -396,6 +396,10 @@ int main() {
     json = timing(); json["networks"][1]["evaluate"][1][0] = opcode; accept(json, opcode);
   }
   json = timing(); json["networks"][3]["evaluate"][1][0] = "CTD"; accept(json, "CTD");
+  json = timing(); json["networks"].push_back({{"sourceNodeId", 13}, {"evaluate", Json::parse(R"([["READ","I1"],["MOVE","Limit","Parts"]])")},
+    {"instructionSourceNodeIds", {13, 14}}});
+  loaded = accept(json, "MOVE into a counter");
+  check(loaded.program.networks[4].evaluate[1].opcode == Opcode::move && loaded.program.networks[4].evaluate[1].operand == 4, "MOVE into a counter resolves");
   const auto reject_timing = [&](const std::string& label, const std::function<void(Json&)>& change) {
     auto d = timing(); change(d);
     LoadedProgram ignored;
@@ -410,6 +414,7 @@ int main() {
   reject_timing("TON with a Boolean preset", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay", true}); });
   reject_timing("TON with a preset out of range", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay", 2147483648LL}); });
   reject_timing("TON with a Boolean tag preset", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Delay", "I0"}); });
+  reject_timing("MOVE into a timer", [](Json& d) { d["networks"][2]["evaluate"][1] = Json::array({"MOVE", 1, "Delay"}); });
   reject_timing("TON on a counter", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"TON", "Parts", 1}); });
   reject_timing("a second timer instruction", [](Json& d) { d["networks"][2]["evaluate"][1] = Json::array({"TP", "Delay", 1}); });
   reject_timing("RES with a preset", [](Json& d) { d["networks"][2]["evaluate"][1] = Json::array({"RES", "Delay", 1}); });

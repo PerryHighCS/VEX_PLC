@@ -18,7 +18,8 @@ enum class Role { input, output, internal };
 enum class TagType : std::uint8_t { boolean, integer, timer, counter };
 enum class Opcode {
   read, constant, logical_not, logical_and, logical_or, duplicate, write, set, reset, rise, fall,
-  // Integer compares push a Boolean; MOVE pops one and, if it is true, stores a number in an integer tag.
+  // Integer compares push a Boolean; MOVE pops one and, if it is true, stores a number in an integer tag or
+  // a counter's count.
   equal, not_equal, greater, greater_equal, less, less_equal, move,
   // Timers and counters pop their input. RES pops one and, if it is true, returns a timer or counter to rest.
   on_delay, off_delay, pulse, count_up, count_down, reset_block

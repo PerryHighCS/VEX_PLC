@@ -66,7 +66,10 @@ Result validate(const Program& program) {
         ++depth;
         break;
       case Opcode::move:
-        if (depth < 1 || !value(instruction.left) || !claim(instruction.operand, Writer::move)) return invalid;
+        // MOVE stores into an integer tag, or sets a counter's count; a counter's own instruction still runs it.
+        if (depth < 1 || !value(instruction.left)) return invalid;
+        if (instruction.operand < count && type(instruction.operand) == TagType::counter) { --depth; writes = true; break; }
+        if (!claim(instruction.operand, Writer::move)) return invalid;
         --depth;
         writes = true;
         break;
@@ -158,7 +161,8 @@ Result Interpreter::load(const Program& program) {
   status_ = validate(program);
   if (!status_) { program_ = {}; return status_; }
   program_ = program;
-  // Each timer's or counter's own instruction, so RES knows its kind and preset.
+  // Each timer's or counter's own instruction, so RES and MOVE know its kind and preset.
+  blocks_.fill(Opcode::read);
   for (const auto& network : program_.networks) {
     for (const auto& instruction : network.evaluate) {
       switch (instruction.opcode) {
@@ -238,7 +242,15 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       case Opcode::greater_equal: stack[depth++] = value(instruction.left) >= value(instruction.right); break;
       case Opcode::less: stack[depth++] = value(instruction.left) < value(instruction.right); break;
       case Opcode::less_equal: stack[depth++] = value(instruction.left) <= value(instruction.right); break;
-      case Opcode::move: if (stack[--depth]) numbers[instruction.operand] = value(instruction.left); break;
+      case Opcode::move: {
+        if (!stack[--depth]) break;
+        const auto tag = instruction.operand;
+        numbers[tag] = value(instruction.left);
+        // A counter's done bit follows its new count.
+        if (blocks_[tag] == Opcode::count_up) next[tag] = numbers[tag] >= value(presets_[tag]);
+        else if (blocks_[tag] == Opcode::count_down) next[tag] = numbers[tag] <= 0;
+        break;
+      }
       case Opcode::on_delay: {
         const auto tag = instruction.operand;
         if (!stack[--depth]) { timing_[tag] = false; numbers[tag] = 0; next[tag] = false; break; }

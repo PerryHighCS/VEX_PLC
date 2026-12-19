@@ -324,6 +324,25 @@ int main() {
     {true, false, 260, false, 1, "CTU: counts again"},
   });
   run(block(Opcode::count_up, C, number(0)), {{false, false, 0, true, 0, "CTU: a preset of 0 is done at once"}});
+  {
+    // MOVE sets a counter's count, and its done bit follows: here the second input moves in a number just
+    // below the largest 32-bit one, so a press reaches the limit and counting stops there.
+    auto loading = block(Opcode::count_up, C, number(5));
+    loading.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(2147483646)};
+    run(loading, {
+      {false, false, 0, false, 0, "CTU with MOVE: off"},
+      {false, true, 20, true, 2147483646, "MOVE sets a counter's count, and its done bit follows"},
+      {true, false, 40, true, 2147483647, "CTU: counts up to the largest number"},
+      {false, false, 60, true, 2147483647, "CTU: off"},
+      {true, false, 80, true, 2147483647, "CTU: counting stops there"},
+    });
+    auto down = block(Opcode::count_down, C, number(5));
+    down.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(1)};
+    run(down, {
+      {false, false, 0, true, 0, "CTD with MOVE: done at 0"},
+      {false, true, 20, false, 1, "MOVE sets a down counter's count, and its done bit follows"},
+    });
+  }
   run(block(Opcode::count_down, C, Operand{4}, 2), {
     {false, false, 0, true, 0, "CTD: starts at 0, which is done"},
     {false, true, 20, false, 2, "CTD: RES loads the preset from its tag"},
@@ -366,6 +385,9 @@ int main() {
   check(static_cast<bool>(validate(Tm({in, {Opcode::count_up, 1, 1, number(1)}, in, {Opcode::move, 3, 1, Operand{1}}, {Opcode::constant, 1}, {Opcode::write, 2}}, C))),
     "MOVE copies a counter's value into an integer tag");
   rejects(Tm({in, {Opcode::reset_block, 1}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a timer with only RES");
+  check(static_cast<bool>(validate(Tm({in, {Opcode::count_up, 1, 1, number(5)}, in, {Opcode::move, 1, 1, number(3)}, in, {Opcode::move, 1, 1, Operand{3}},
+    {Opcode::constant, 1}, {Opcode::write, 2}}, C))), "any number of MOVEs into a counter");
+  rejects(Tm({in, {Opcode::move, 1, 1, number(3)}, {Opcode::constant, 1}, {Opcode::write, 2}}, C), "a counter with only MOVE");
   rejects(Tm({in, {Opcode::on_delay, 1, 1, number(5)}, in, {Opcode::pulse, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "two instructions running one timer");
   rejects(Tm({in, {Opcode::count_up, 1, 1, number(5)}, in, {Opcode::count_up, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}, C), "two instructions running one counter");
   rejects(Tm({in, {Opcode::count_up, 1, 1, number(5)}, {Opcode::constant, 1}, {Opcode::write, 2}}), "a counter instruction on a timer");
