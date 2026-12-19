@@ -15,7 +15,7 @@ import { integerRange, type ProjectTag as Tag } from '../project/types';
 export const kindNames: Record<TagKind, string> = {
   input: 'Input', analog: 'Analog input', output: 'Output', internal: 'Internal bit', integer: 'Integer', timer: 'Timer', counter: 'Counter',
 };
-import { integerTags, notBits } from '../compiler/ladder';
+import { integerTags, notBits, setUpTags } from '../compiler/ladder';
 export { integerTags, notBits };
 
 /** A whole number an integer tag can hold, typed with an optional minus sign; null for anything else. */
@@ -63,15 +63,21 @@ export const deviceNames: Record<AssignmentDraft['device'], string> = {
   motorPosition: 'Smart motor position', motorSpeed: 'Smart motor speed', motorZero: 'Zero motor position',
 };
 
-/** Tags on the ladder are checked together. A tag that is not on it yet is checked against them. */
+/**
+ * Tags on the ladder are checked together. A tag that is not on it yet is checked against them and against the other
+ * unused tags the program takes to the Brain, so a tag left out for a conflict, such as a port another one has, says why.
+ * Its problems never block export.
+ */
 export function hardwareErrors(project: Project) {
   const uses = tagUses(project);
   const used = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
   const names = project.tags.map(tag => tag.name);
   const others = notBits(project.tags), integers = integerTags(project.tags);
   const onLadder = validateAssignments(used, project.hardware, names, others, integers);
-  return (tag: HardwareTag) =>
-    (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, others, integers)).errors[tag.name];
+  const added = new Set(setUpTags(project, new Set(uses.keys())));
+  const taken = hardwareTags(project.tags.filter(tag => added.has(tag.name)));
+  return (tag: HardwareTag) => uses.has(tag.name) ? onLadder.errors[tag.name] :
+    validateAssignments([...used, ...taken.filter(other => other.name !== tag.name), tag], project.hardware, names, others, integers).errors[tag.name];
 }
 
 /** The sidebar's groups, in order. Empty groups are left out. */

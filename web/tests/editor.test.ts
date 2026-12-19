@@ -6,6 +6,7 @@ import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeR
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
 import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample, motorFeedbackExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
+import { hardwareErrors } from '../src/editor/Tags';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
@@ -666,5 +667,22 @@ describe('math coils', () => {
     const deleted = deleteTag(math(), 'Limit');
     expect(selectedLeaf(deleted, at(1))).toMatchObject({ value: '', value2: '' });
     expect(openProject(saveProject(deleted)).ok).toBe(true);
+  });
+});
+
+describe('setup problems in the tag list', () => {
+  it('says why an unused tag is left out of the program, without blocking it', () => {
+    let source = latchExample();
+    for (const name of ['I9', 'I8']) {
+      source = addTag(source, name, 'input');
+      source = setHardware(source, name, { ...source.hardware[name], port: 'C' });
+    }
+    const compiled = compileProject(source);
+    expect(compiled.ok && compiled.hardwareTags.map(tag => tag.name)).toContain('I9');
+    expect(compiled.ok && compiled.hardwareTags.map(tag => tag.name)).not.toContain('I8');
+    const problems = hardwareErrors(source);
+    // I9 goes to the Brain; I8, sharing its port, says so.
+    expect(problems({ name: 'I9', role: 'input' })).toEqual({});
+    expect(problems({ name: 'I8', role: 'input' }).port).toMatch(/^Port is also assigned to I9\./);
   });
 });
