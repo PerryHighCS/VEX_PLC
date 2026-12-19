@@ -108,12 +108,15 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
       const item = sidebar.current?.querySelector<HTMLElement>('li.is-open');
       if (!item) return;
       // The sidebar scrolls by itself beside the ladder; on a narrow or short screen the page scrolls instead,
-      // below its sticky header.
+      // between its sticky header and, on a narrow one, the side panel along the bottom.
       const own = sidebar.current!.scrollHeight > sidebar.current!.clientHeight;
+      const page = getComputedStyle(document.documentElement);
       const room = own ? sidebar.current!.clientHeight :
-        window.innerHeight - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop || '0');
+        window.innerHeight - (parseFloat(page.scrollPaddingTop) || 0) - (parseFloat(page.scrollPaddingBottom) || 0);
+      const margins = getComputedStyle(item);
+      const height = item.offsetHeight + (parseFloat(margins.scrollMarginTop) || 0) + (parseFloat(margins.scrollMarginBottom) || 0);
       const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      item.scrollIntoView({ block: item.offsetHeight > room ? 'start' : 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+      item.scrollIntoView({ block: height > room ? 'start' : 'nearest', behavior: smooth ? 'smooth' : 'auto' });
     });
     return () => cancelAnimationFrame(frame);
   }, [open, expanded]);

@@ -1366,8 +1366,9 @@ test('sets up a tag in place in the tag list, one at a time', async ({ page }) =
   const motor = tagRow(page, 'Motor');
   await start.click();
   await expect(start).toHaveAttribute('aria-expanded', 'true');
-  // The form opens right under its row.
-  const [row, field] = [(await start.boundingBox())!, (await page.getByLabel('Name of Start', { exact: true }).boundingBox())!];
+  // The form opens right under its row. Both are measured at once, since the list may still be scrolling to show them.
+  const [row, field] = await page.evaluate(() => [document.querySelector('li.is-open .tag-head')!.getBoundingClientRect(),
+    document.querySelector('[aria-label="Name of Start"]')!.getBoundingClientRect()].map(({ y, height }) => ({ y, height })));
   expect(field.y).toBeGreaterThan(row.y + row.height - 1);
   expect(field.y - row.y - row.height).toBeLessThan(48);
   await page.screenshot({ path: test.info().outputPath('tag-open.png') });
@@ -1430,6 +1431,36 @@ test('scrolls an opened tag entirely into view in the tag list', async ({ page }
     return item.height > box.height && Math.abs(item.y - 6 - box.y) <= 2;
   }).toBe(true);
   await expect(tagRow(page, 'Press')).toBeInViewport({ ratio: 1 });
+});
+
+test('scrolls an opened tag below the header on a narrow screen, with the side panel along the bottom', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // The page scrolls here, between the sticky header and the room kept for the side panel.
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto('./');
+  await menu(page, 'Load example', 'Math test');
+  await page.getByRole('button', { name: 'Dismiss message' }).click();
+  const padding = () => page.evaluate(() => { const style = getComputedStyle(document.documentElement);
+    return { top: parseFloat(style.scrollPaddingTop), bottom: parseFloat(style.scrollPaddingBottom) }; });
+  const { top, bottom } = await padding();
+  expect(bottom).toBeGreaterThan(0);
+  if (await tagsToggle(page).getAttribute('aria-expanded') === 'false') await tagsToggle(page).click();
+  // Press, the first tag, is open, and the row of the next tag sits just below the header: opening that tag closes
+  // Press, which pulls it up behind the header.
+  const names = await tagList(page).locator('.tag-head').evaluateAll(heads => heads.map(head => head.getAttribute('aria-label')!.split(/[:,]/)[0]));
+  const [above, next] = names;
+  await tagRow(page, above).click();
+  await expect(tagRow(page, above)).toHaveAttribute('aria-expanded', 'true');
+  await page.evaluate(([y]) => window.scrollBy(0, y), [(await tagRow(page, next).boundingBox())!.y - top - 10]);
+  await tagRow(page, next).click({ position: { x: 20, y: 10 } });
+  await expect(tagRow(page, next)).toHaveAttribute('aria-expanded', 'true');
+  // It is taller than the room left between the header and the side panel, though not than the window below the header.
+  const item = page.locator('.tag-sidebar li.is-open');
+  const height = (await item.boundingBox())!.height;
+  expect(height).toBeGreaterThan(900 - top - bottom);
+  expect(height).toBeLessThan(900 - top);
+  // Its top shows, from its name, just below the header.
+  await expect.poll(async () => Math.abs((await item.boundingBox())!.y - 6 - top) <= 2).toBe(true);
 });
 
 test('moves either end of a branch from the side panel', async ({ page }) => {
