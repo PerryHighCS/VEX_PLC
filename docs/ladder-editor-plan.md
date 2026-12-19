@@ -209,7 +209,7 @@ Tasks:
 Add and bench-test one group at a time:
 
 - [x] 3-wire analog: potentiometer, light sensor, and line tracker, 0–100% (2026-12-19). Decided 2026-12-19: an analog sensor is an integer input tag, the Analog input type in the tag list, with no start value; the controller samples it with the buttons at the start of each scan and limits it to 0–100. `=` and `≠` on a reading are compile errors, and nothing may store into it. It can set a motor speed, target, or servo position. The Brain application is version 7 and lists `ANALOG_INPUT`. Examples: **Fan above a setting** and **Speed knob** (Sensors), and **Analog sensor test** (Hardware checks).
-- [ ] Check the analog sensors on hardware, as listed in the [hardware checklist](hardware-acceptance.md).
+- [ ] Check the analog sensors on hardware, as listed in the [hardware checklist](hardware-acceptance.md). **Fan above a setting** and **Speed knob** work with a potentiometer (reported by the user, 2026-12-19); the light sensor, line tracker, and the rest of **Analog sensor test** are still to check.
 - [ ] Smart Motor position (degrees) and speed (rpm).
 - [ ] Distance Sensor, in millimeters.
 - [ ] Optical Sensor (brightness and hue) and Rotation Sensor (angle).

@@ -55,7 +55,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [ ] Repeat **Motor direction** and **Forward and reverse pair** with an MC29 motor.
 - [ ] Settings from integer tags, with **Speed steps** on a Smart Motor and then an MC29 motor: each press of Faster or Slower changes the speed by 25 while Run is held; at 125 the motor runs at full speed, and below 0 it runs the other way. Then set a Smart Motor's target from an integer tag, in position mode: changing the target while the tag is ON starts a new move, and an unchanged target does not restart a finished one. Set a servo's ON position from an integer tag and check that it follows the value, limited to 0–100.
 - [ ] Analog sensors, with **Analog sensor test**: the tag monitor shows each reading from 0 to 100. Turn the potentiometer end to end; cover and light the light sensor, and record which way brightness moves its reading; pass the line tracker over white and black, and record which reads higher. Each LED lights above 50%. Record how much a still reading wavers, and what an unplugged sensor reads.
-- [ ] **Fan above a setting** and **Speed knob** with a potentiometer: the fan turns on above 60% and off below 40%, and the motor speed follows the knob while Run is held.
+- [x] **Fan above a setting** and **Speed knob** with a potentiometer: the fan turns on above 60% and off below 40%, and the motor speed follows the knob while Run is held. Both work on a Brain (reported by the user, 2026-12-19).
 - [ ] Servo: rounding to whole percent, the brief centering at the first command, the ON and OFF positions, and no movement at startup. Decide whether the mechanism is acceptable without holding torque.
 
 ## Startup, stopping, and faults
