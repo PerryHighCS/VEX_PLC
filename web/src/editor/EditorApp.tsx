@@ -168,9 +168,10 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
     }
     return found;
   }, [compiled]);
-  // Only tags on the ladder need a port, including while the ladder is unfinished.
+  // Only tags on the ladder need a port, including while the ladder is unfinished. A compiled program also carries
+  // unused tags whose setup is finished, and its bindings must match its tags exactly.
   const uses = useMemo(() => tagUses(project), [project]);
-  const mapped = hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
+  const mapped = compiled.ok ? compiled.hardwareTags : hardwareTags(project.tags.filter(tag => uses.has(tag.name)));
   const validation = validateAssignments(mapped, project.hardware, project.tags.map(tag => tag.name), notBits(project.tags),
     integerTags(project.tags));
   const unready = mapped.filter(({ name }) => Object.keys(validation.errors[name]).length).map(({ name }) => name);

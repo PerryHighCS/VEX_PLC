@@ -9,18 +9,14 @@ import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
 import { icons } from './LadderCanvas';
 import { addTag, deleteTag, kindOf, renameTag, setHardware, setInitial, setTagKind, tagNameProblem, tagUses, updateTag, type TagKind } from './edit';
-import { integerRange, tagClass, type ProjectTag as Tag } from '../project/types';
-import { classNames } from '../compiler/ladder';
+import { integerRange, type ProjectTag as Tag } from '../project/types';
 
 /** Bits are inputs, outputs, or internal; integers, timers, and counters are internal. */
 export const kindNames: Record<TagKind, string> = {
   input: 'Input', analog: 'Analog input', output: 'Output', internal: 'Internal bit', integer: 'Integer', timer: 'Timer', counter: 'Counter',
 };
-/** What each tag that is not a bit is, for motor settings, which need a bit. */
-export const notBits = (tags: readonly Tag[]) =>
-  new Map(tags.flatMap(tag => tagClass(tag) === 'bit' ? [] : [[tag.name, classNames[tagClass(tag)]] as const]));
-/** Integer tags, which can set a speed, target, or servo position. */
-export const integerTags = (tags: readonly Tag[]) => new Set(tags.flatMap(tag => tag.type === 'int' ? [tag.name] : []));
+import { integerTags, notBits } from '../compiler/ladder';
+export { integerTags, notBits };
 
 /** A whole number an integer tag can hold, typed with an optional minus sign; null for anything else. */
 export function readWhole(text: string): number | null {

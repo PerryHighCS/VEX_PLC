@@ -2842,6 +2842,14 @@ test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
   await page.getByRole('button', { name: 'Add tag' }).click();
   await expect(tagList(page).getByRole('list', { name: 'Analog inputs' }).getByRole('button', { name: /^(Knob|Level)/ })).toHaveCount(2);
   await expect(setup.getByLabel('Level device', { exact: true })).toHaveValue('');
+  // Unfinished and unused, it does not hold up the download, and stays out of the program.
+  expect(JSON.parse((await downloadBinary(page)).program).tags.map((tag: { name: string }) => tag.name)).toEqual(['Knob', 'Fan']);
+  // Set up but on no rung, it goes to the Brain anyway, to watch on its tag monitor.
+  await setUp(page, 'Level', 'B', 'lineTracker');
+  const watched = JSON.parse((await downloadBinary(page)).program);
+  expect(watched.tags).toContainEqual({ name: 'Level', type: 'int', role: 'input' });
+  expect(watched.hardware.Level).toEqual({ device: 'lineTracker', port: 'B' });
+  expect(runNative(JSON.stringify(watched), [{ Knob: 70, Level: 33 }])).toEqual([{ Knob: 70, Fan: true, Level: 33 }]);
 });
 
 test("reads a Smart Motor's position and speed from its tag, and a motor that nothing drives", async ({ page }) => {
