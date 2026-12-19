@@ -269,7 +269,7 @@ function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string
     return [name, keep ? project.hardware[previous] : defaults[name]];
   })) };
 }
-/** A tag's kind as the Tags tab offers it: a bit's role, or an integer, timer, or counter (all internal). */
+/** A tag's kind as the tag list offers it: a bit's role, or an integer, timer, or counter (all internal). */
 export type TagKind = ProjectTag['role'] | 'integer' | 'timer' | 'counter';
 export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? 'integer' : tag.type ?? tag.role;
 const ofKind = (kind: TagKind): Pick<ProjectTag, 'role' | 'type' | 'initial'> =>

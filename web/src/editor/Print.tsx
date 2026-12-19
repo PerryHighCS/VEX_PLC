@@ -12,15 +12,11 @@ const rungWidth = 650;
 export function useFitToPage() {
   useEffect(() => {
     function fit() {
-      const panel = document.getElementById('ladder-panel')!;
-      const ladder = panel.querySelector('.ladder')!;
-      const { hidden } = panel;
-      panel.hidden = false; // Nothing has a size while the Tags tab is showing.
+      const ladder = document.querySelector('#ladder-panel .ladder')!;
       ladder.classList.add('is-measuring');
       const lines = [...ladder.querySelectorAll<HTMLElement>('.rung-line')];
       const sizes = lines.map(line => line.firstElementChild!.getBoundingClientRect());
       ladder.classList.remove('is-measuring');
-      panel.hidden = hidden;
       lines.forEach((line, index) => {
         line.style.setProperty('--fit', String(Math.min(1, rungWidth / sizes[index].width)));
         line.style.setProperty('--tall', `${sizes[index].height}px`);
