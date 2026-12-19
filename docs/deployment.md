@@ -1,12 +1,12 @@
 # GitHub Pages deployment
 
-The site is a single static page: the ladder editor at the base path. Vite builds `web/dist`; no server, credentials, or runtime storage are needed. The default base path is `/VEX_PLC/` for `PerryHighCS/VEX_PLC`. For a custom domain or another repository name, set `VITE_BASE_PATH` consistently for the build and Playwright run.
+The site is a single static page: the ladder editor at the base path. Vite builds `web/dist`; no server, credentials, or runtime storage are needed. The default base path is `/VEX_PLC/`, the GitHub Pages project subpath for `PerryHighCS/VEX_PLC`. The published site is served at the root of the custom domain `plc.mycode.run`, so the Pages workflow sets `VITE_BASE_PATH` to `/` for both the build and the Playwright run; built with the default, its scripts and styles would load from `/VEX_PLC/` and fail. For another domain or repository name, set `VITE_BASE_PATH` the same way. The domain is set in **Settings → Pages → Custom domain**; with the GitHub Actions source, no `CNAME` file is needed.
 
 The repository is currently private, but the published site is public. GitHub Pages availability for a private organization repository depends on the organization's plan. Check that Pages is available before deployment; do not change repository visibility automatically. See [GitHub Pages availability](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages).
 
 1. Once, before the first deployment: in repository **Settings → Pages**, select **GitHub Actions** as the publishing source. Until then the deploy job fails.
 2. Merge reviewed source changes into `main`. This starts the **GitHub Pages** workflow. It can also be run by hand on `main` from the **Actions** tab.
-3. The workflow installs locked dependencies, runs native/web checks, builds the website, and runs Chromium end-to-end tests under the project subpath before uploading and deploying the artifact.
+3. The workflow installs locked dependencies, runs native/web checks, builds the website, and runs Chromium end-to-end tests at the site's base path before uploading and deploying the artifact. CI on branches and pull requests runs them under the project subpath.
 4. Confirm the workflow succeeds and inspect its deployment URL.
 
 See [GitHub's custom workflow guidance](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). The deployment job uses the `github-pages` environment and Pages/OIDC permissions; validation jobs have read-only repository access.
