@@ -257,7 +257,7 @@ These were not discussed individually and can be changed during review.
 
 ## Future work
 
-- **Slot management:** extend the editor's Brain panel beyond uploading to and opening from a slot.
+- **Slot management:** the Brain panel lists, uploads to, opens, deletes, and upgrades slots (phase 2a). Renaming, moving or copying a program between slots, and backing a slot up to a file are not planned; decided 2026-12-19 that they are unlikely to be needed.
 
 1. **Live view:** highlight powered rungs and show timer, counter, and sensor values while the program runs on the Brain. This needs a serial protocol in the Brain application and testing over direct USB and a linked Controller. Stable element IDs and the interpreter's read-only state inspection are the groundwork.
 2. **Browser simulation:** compile the same C++ interpreter to WebAssembly so students can toggle inputs without a Brain.
