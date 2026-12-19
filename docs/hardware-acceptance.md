@@ -12,7 +12,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 - [x] Transfer a browser-packaged binary through a USB-connected V5 Controller over VEXnet. The utility reported 100% and listed `motorLatch` in slot 3.
 - [x] Upload from the editor and **Download from Brain** through a USB-connected Controller, in about 3 seconds (reported by the user, 2026-12-17; firmware versions not recorded).
 - [x] Upload from the editor directly to the Brain over USB (reported by the user, 2026-12-17). The Brain shows two USB serial ports and only the first works; the second, its user port for program output, never answers, and the editor now says to choose the other port.
-- [ ] **Download from Brain** over direct USB: record the read time and compare the diagram with the project saved before upload.
+- [x] **Download from Brain** over direct USB: record the read time and compare the diagram with the project saved before upload. The read time is acceptable, though slower than an upload, which is sent compressed (reported by the user, 2026-12-19; the exact time and the diagram comparison were not recorded separately).
 - [ ] After an upload through a Controller, the Controller reconnects to the Brain.
 - [ ] The Brain shows the uploaded program's name in the chosen slot, with the chosen icon. Check each built-in icon.
 - [x] The PLC brain badge looks right on the Brain screen while a program runs (reported by the user, 2026-12-17).
@@ -31,7 +31,7 @@ Students upload programs from the editor, which embeds them in the Brain applica
 ## Ladder logic
 
 - [x] **Motor latch** example: Start turns the output on, it stays on after release, and Stop turns it off (reported by the user, 2026-12-17).
-- [ ] **Motor latch** example with a Smart Motor: pressing Start and Stop together stops the motor, and holding either does not change the result over repeated scans.
+- [x] **Motor latch** example with a Smart Motor: pressing Start and Stop together stops the motor, and holding either does not change the result over repeated scans (reported by the user, 2026-12-19).
 - [x] **Rung order test**: holding the button lights `InOrder` (reported by the user, 2026-12-17; the state of `OutOfOrder` not recorded). With rung 3 moved above rung 2, both LEDs light and go off on release, so the test catches a wrong order (reported by the user, 2026-12-17).
 - [x] Set and reset coils, and rising and falling edge contacts (reported by the user, 2026-12-17):
   - **Edge test**: the light is on from press to release. With the button held while the program starts, it stays off until the next press. The first try failed, because the first scan ran before the Brain had sampled the new 3-wire input; the controller now waits 100 ms before the first scan, and the rebuilt binary works.

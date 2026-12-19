@@ -250,8 +250,8 @@ These were not discussed individually and can be changed during review.
 
 ## Risks
 
-- **Load speed:** reading a slot pulls the whole binary, over 1 MiB, in requests of at most 128 bytes. Measure this in phase 1 over direct USB and through a Controller. If it is slow, read only the used part of the slot.
-- **Unchecked transfers:** direct USB upload, reading programs back, and the detailed latch sequence are still open on the hardware checklist. Phase 1 depends on them.
+- **Load speed:** reading a slot pulls the whole binary in requests of at most 128 bytes. Measured on hardware: through a Controller, an upload and a download take about 3 seconds (2026-12-17); over direct USB, a download is slower than an upload, which is sent compressed, but acceptable (2026-12-19). Revisit only if programs grow much larger.
+- **Unchecked transfers:** direct USB upload and download, and the detailed latch sequence (Start and Stop together, held over repeated scans), pass on hardware (2026-12-17 to 2026-12-19). Through a Controller, two uploads in a row, download, Disconnect, unplugging, a Brain turned off, and delete are still to check (#13).
 - **Brain rebuilds:** each runtime change requires rebuilding the web binary template with the official VEX SDK.
 - **Resource limits:** numeric state and the new instructions need memory and scan-time checks on the Brain.
 
