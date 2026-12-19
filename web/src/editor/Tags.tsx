@@ -111,7 +111,10 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
   useEffect(() => {
     const rename = renaming.current;
     renaming.current = null;
-    if (rename && expanded === rename.from && project.tags.some(tag => tag.name === rename.to)) onExpand(rename.to);
+    // Only a rename that happened: the new name there and the old one gone. A refused one stays behind until
+    // the next change, which may add a tag with that name for other reasons.
+    if (rename && expanded === rename.from && project.tags.some(tag => tag.name === rename.to) &&
+      !project.tags.some(tag => tag.name === rename.from)) onExpand(rename.to);
   }, [project]);
   const isOpen = (name: string) => expanded === name ||
     (renaming.current?.from === expanded && renaming.current.to === name && !project.tags.some(tag => tag.name === expanded));
