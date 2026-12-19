@@ -441,6 +441,15 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await expect(divide).toHaveAccessibleDescription(/^Stores a ÷ b, rounded toward zero/);
   const [hint, list] = [(await page.locator('.split-hint').boundingBox())!, (await page.locator('.split-list:popover-open').boundingBox())!];
   expect(hint.x).toBeGreaterThanOrEqual(list.x + list.width);
+  // The pointer can cross onto the hint to read it.
+  await page.mouse.move(hint.x + hint.width / 2, hint.y + hint.height / 2, { steps: 4 });
+  await page.waitForTimeout(400);
+  await expect(page.locator('.split-hint')).toHaveText(/^Stores a ÷ b/);
+  // Leaving it, the hint falls back to the focused choice.
+  const multiply = page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Multiply', exact: true });
+  await multiply.focus();
+  await page.mouse.move(5, 5);
+  await expect(page.locator('.split-hint')).toHaveText(/^Stores a × b/);
   // On a phone neither side has room, so it goes below or above the list, still on screen.
   const size = page.viewportSize()!;
   await page.keyboard.press('Escape');
@@ -450,6 +459,15 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   const [small, narrowList] = [(await page.locator('.split-hint').boundingBox())!, (await page.locator('.split-list:popover-open').boundingBox())!];
   expect(small.y >= narrowList.y + narrowList.height || small.y + small.height <= narrowList.y).toBe(true);
   expect(small.x >= 0 && small.x + small.width <= 375 && small.y >= 0 && small.y + small.height <= 700).toBe(true);
+  await page.keyboard.press('Escape');
+  // On a short phone it fits nowhere beside the list, so it takes the bottom and the choices scroll above it.
+  await page.setViewportSize({ width: 375, height: 330 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
+  await page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Add', exact: true }).hover();
+  const [low, shortList] = [(await page.locator('.split-hint').boundingBox())!, (await page.locator('.split-list:popover-open').boundingBox())!];
+  expect(low.y >= shortList.y + shortList.height || low.y + low.height <= shortList.y).toBe(true);
+  expect(low.y >= 0 && low.y + low.height <= 330).toBe(true);
   await page.keyboard.press('Escape');
   await page.setViewportSize(size);
   await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
@@ -602,6 +620,9 @@ test('undoes, restores the draft after a reload, and explains problems', async (
   await name.fill('Motor'); await name.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('Motor already exists.');
   await name.fill('Go'); await name.press('Enter');
+  // The renamed tag stays open, with the keyboard still in its name.
+  await expect(tagRow(page, 'Go')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByLabel('Name of Go', { exact: true })).toBeFocused();
   await expect(rungs(page).getByRole('button', { name: 'Normally open contact, Go' })).toBeVisible();
 });
 
@@ -955,8 +976,9 @@ test('shows setup conflicts on the tags and needs no port for unused ones', asyn
   const stop = tagRow(page, 'Stop');
   await stop.click();
   await page.getByLabel('Stop port', { exact: true }).selectOption('A');
-  await expect(start).toHaveAccessibleName(/^Start: Needs attention,/);
-  await expect(stop).toHaveAccessibleName(/^Stop: Needs attention,/);
+  // A conflict still names the port, so the two can be compared without opening them.
+  await expect(start).toHaveAccessibleName(/^Start: Needs attention, Digital input, port A,/);
+  await expect(stop).toHaveAccessibleName(/^Stop: Needs attention, Digital input, port A,/);
   await expect(page.getByText('Port is also assigned to Start.')).toBeVisible();
   await page.getByLabel('Stop port', { exact: true }).selectOption('C');
   await expect(start).toContainText('✓');
@@ -2055,6 +2077,18 @@ test('prints the name, ladder, and tags, whatever the tag list shows', async ({ 
   await expect(rows.nth(1)).toContainText('Not set up');
   await expect(rows.nth(2)).toContainText('Smart motor, port 3: run forward at 50%, brake when OFF');
   await expect(rows.nth(3)).toContainText('None needed');
+});
+
+test('keeps a long invalid port from a file inside the tag list', async ({ page }) => {
+  const draft = { device: 'digitalInput', port: 'Z'.repeat(64), velocityPct: '50', mode: 'run', direction: 'forward', stopMode: 'brake',
+    targetPositionDeg: '', onPositionPct: '', offPositionPct: '' };
+  const project = { format: 'vex-plc-project', version: 1, name: 'Odd port', hardware: { Start: draft },
+    tags: [{ name: 'Start', role: 'input', comment: '' }], rungs: [] };
+  await page.goto('./');
+  await page.getByLabel('Open a ladder project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await expect(tagRow(page, 'Start')).toHaveAccessibleName(/^Start: Needs attention, Digital input, port Z{64},/);
+  expect(await tagList(page).evaluate(list => list.scrollWidth <= list.clientWidth)).toBe(true);
+  await expect(tagRow(page, 'Start').locator('.tag-pill')).toHaveAttribute('title', `Not used, port ${'Z'.repeat(64)}`);
 });
 
 test('sets a motor direction from a tag, and pairs two motor tags on one port', async ({ page }) => {

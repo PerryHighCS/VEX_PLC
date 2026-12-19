@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Assignment } from '../components/HardwareAssignments';
 import { validateAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, HardwareTag } from '../hardware/types';
@@ -103,6 +103,18 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
   const removeTag = (name: string) => { if (expanded === name) onExpand(null); onChange(current => deleteTag(current, name)); };
   const problemsFor = hardwareErrors(project);
   const toSetUp = unready.length ? `${unready.length} to set up` : '';
+  /**
+   * A rename the project may still refuse, as when it would make the file too large. The open tag follows it
+   * only once the project has the new name; until then the row matches either name, so its editor stays open.
+   */
+  const renaming = useRef<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    const rename = renaming.current;
+    renaming.current = null;
+    if (rename && expanded === rename.from && project.tags.some(tag => tag.name === rename.to)) onExpand(rename.to);
+  }, [project]);
+  const isOpen = (name: string) => expanded === name ||
+    (renaming.current?.from === expanded && renaming.current.to === name && !project.tags.some(tag => tag.name === expanded));
 
   function body(tag: Tag, bodyId: string) {
     const [physical] = hardwareTags([tag]);
@@ -111,7 +123,7 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
     return <div id={bodyId} className="tag-body">
       <CommitField label="Name" accessibleName={`Name of ${tag.name}`} value={tag.name} onCommit={name => {
         const problem = tagNameProblem(project, name, tag.name);
-        if (!problem) { onChange(current => renameTag(current, tag.name, name)); onExpand(name); }
+        if (!problem) { renaming.current = { from: tag.name, to: name }; onChange(current => renameTag(current, tag.name, name)); }
         return problem;
       }} />
       <label htmlFor={`${bodyId}-type`}>Type</label>
@@ -154,7 +166,9 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
   /** The row's name for screen readers, as "Motor: VEX LED, port H, used 2 times on the ladder". */
   function rowName(tag: Tag) {
     const { physical, draft, used, ready } = facts(tag);
-    const said = physical && draft ? `: ${ready ? `${deviceNames[draft.device]}, port ${draft.port}` : draft.port ? 'Needs attention' : 'Set up'}` :
+    // A conflict still names its port, so assignments can be compared without opening each tag.
+    const where = draft?.port ? `${draft.device ? `${deviceNames[draft.device]}, ` : ''}port ${draft.port}` : '';
+    const said = physical && draft ? `: ${ready ? where : where ? `Needs attention, ${where}` : 'Set up'}` :
       tag.type === 'int' ? `: starts at ${tag.initial ?? 0}` : '';
     return `${tag.name}${said}, ${used ? `used ${used === 1 ? 'once' : `${used} times`} on the ladder` : 'not on the ladder yet'}`;
   }
@@ -169,7 +183,7 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
       <span className={`tag-check${physical && !ready ? ' needs' : ''}`} aria-hidden="true">{physical ? ready ? '✓' : '✗' : ''}</span>
       <span className="tag-name" aria-hidden="true">{tag.name}</span>
       <span className={`tag-pill${physical && !ready ? ' needs' : ''}${used ? '' : ' unused'}`} aria-hidden="true"
-        title={[`Used ${used === 1 ? 'once' : `${used} times`}`, physical ? draft?.port && `port ${draft.port}` : tag.type === 'int' && `starts at ${tag.initial ?? 0}`]
+        title={[used ? `Used ${used === 1 ? 'once' : `${used} times`}` : 'Not used', physical ? draft?.port && `port ${draft.port}` : tag.type === 'int' && `starts at ${tag.initial ?? 0}`]
           .filter(Boolean).join(', ')}>
         <span><span className="pill-label">Used </span>({used})</span>
         {physical ? draft?.port && <span><span className="pill-label">Port </span><span className="pill-port">{draft.port}</span></span> :
@@ -197,7 +211,7 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
           <h3 id={`${id}-${kind}`}>{label}</h3>
           <ul aria-labelledby={`${id}-${kind}`}>
             {tags.map(tag => {
-              const shown = expanded === tag.name;
+              const shown = isOpen(tag.name);
               // Keyed by place, so renaming a tag keeps the field being typed in.
               const index = project.tags.indexOf(tag);
               const bodyId = `${id}-${index}`;
