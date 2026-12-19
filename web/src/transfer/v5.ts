@@ -1,7 +1,7 @@
 import { iniDescription, iniProgramName, iniRuntime, iniText, listSlots, listUserFiles, programType, readSlotBinary, readUserFile, type SlotContents, type SlotListing, type SlotRuntime, type SlotRuntimes } from './read-slot';
 import { compressV5Binary } from '../packaging/compression';
 import { ProgramIniConfig, RadioChannelType, V5SerialConnection, FileControlH2DPacket, FileControlReplyD2HPacket, type ZerobaseSlotNumber } from '@v5x/serial';
-import { checkTemplateSupports, extractV5Payload, packageV5, runtimeOf, type SlotPayload } from '../packaging/v5';
+import { checkTemplateSupports, extractV5Payload, packageV5, runtimeOf, runtimeVersion, type SlotPayload } from '../packaging/v5';
 
 const brainFilter = { usbVendorId: 10376, usbProductId: 1281 };
 const controllerFilter = { usbVendorId: 10376, usbProductId: 1283 };
@@ -286,11 +286,17 @@ async function checkUnchanged(connection: V5SerialConnection, slot: number, done
  */
 async function writeSlot(
   connection: V5SerialConnection, route: string, slot: ZerobaseSlotNumber, name: string, json: string,
-  progress: (message: string, percent?: number) => void, project?: string, description = '',
+  progress: (message: string, percent?: number) => void, project?: string, description = '', upgrading = false,
 ) {
   progress(`Preparing program ${route}…`);
   const packaged = await buildV5Binary(json, project);
   const runtime = runtimeOf(packaged);
+  // An upgrade promises this editor's Brain application. A cached or older file would write the slot back at its
+  // old version and still offer the upgrade, so it changes nothing.
+  if (upgrading && (runtime === null || runtime < runtimeVersion)) {
+    throw new Error(`The VEX application file this page loaded is older than the editor, so slot ${slot + 1} was not changed. ` +
+      'Reload the page and try again.');
+  }
   const binary = await compressV5Binary(packaged);
   const config = new ProgramIniConfig();
   config.baseName = `slot_${slot + 1}`;
@@ -417,7 +423,7 @@ export async function upgradeSlotV5(
       if (error instanceof Error && /no VEX PLC program slot|does not contain a supported VEX PLC program/.test(error.message)) throw notOurs(true);
       throw error;
     }
-    await writeSlot(connection, route, slot, name, payload.program, progress, payload.project ?? undefined, iniDescription(text));
+    await writeSlot(connection, route, slot, name, payload.program, progress, payload.project ?? undefined, iniDescription(text), true);
     return true;
   }, true);
   return upgraded === true;

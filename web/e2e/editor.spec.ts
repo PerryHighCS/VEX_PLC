@@ -724,6 +724,38 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await expect.poll(stored).toContain('"vex-plc-project"');
   await page.reload();
   await expect(page.getByText('could not be opened')).toBeHidden();
+  // The unreadable draft stays set aside, with nothing to open, until it is discarded.
+  const keptList = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
+  await expect(keptList).toHaveCount(1);
+  await expect(keptList.getByRole('button', { name: /^Open / })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await keptList.getByRole('button', { name: /^Download Draft, kept / }).click();
+  expect(readFileSync((await (await download).path())!, 'utf8')).toBe('broken');
+  await keptList.getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+});
+
+test('keeps a draft an older editor set aside, and opens it', async ({ page }) => {
+  // An older editor on this site could not open a newer draft: it copied it to the :unreadable key, then saved over it.
+  await page.goto('./');
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(name => /^vex-plc:ladder-draft:[^:]*$/.test(name)))).toBe(true);
+  await page.evaluate(text => {
+    const key = Object.keys(localStorage).find(name => /^vex-plc:ladder-draft:[^:]*$/.test(name))!;
+    localStorage.setItem(`${key}:unreadable`, text);
+  }, JSON.stringify({ ...JSON.parse(stored), name: 'Newer work' }, null, 2) + '\n');
+  await page.reload();
+  const kept = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
+  await expect(kept).toHaveCount(1);
+  await expect(kept).toContainText('Newer work, kept ');
+  // It moved where no editor overwrites it.
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(':unreadable')))).toEqual([]);
+  await kept.getByRole('button', { name: /^Open Newer work/ }).click();
+  await expect(page.getByLabel('Program name')).toHaveValue('Newer work');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem')).toHaveCount(1);
 });
 
 test('edits from the keyboard', async ({ page }) => {
@@ -1975,6 +2007,28 @@ test('upgrades a program packaged with an older Brain application, keeping its d
   await expect(page.getByRole('list', { name: 'Ladder rungs' }).getByText('Stored rung')).toBeVisible();
 });
 
+test('refuses an upgrade when the page has an older Brain application file', async ({ page }) => {
+  const latch = readFileSync(fileURLToPath(new URL('../../vex/tests/fixtures/latch.vex-plc.json', import.meta.url)), 'utf8');
+  // A cached template from before this editor: the same file, marked as the version before.
+  const template = readFileSync(fileURLToPath(new URL('../public/vex/plc-template.bin', import.meta.url)));
+  const marker = template.indexOf('VEXPLC_RUNTIME ');
+  const older = Buffer.from(template);
+  const version = Number(template.subarray(marker + 15, template.indexOf(';', marker)).toString('latin1'));
+  older.write(String(version - 1), marker + 15, 'latin1');
+  await page.route('**/vex/plc-template.bin', route => route.fulfill({ body: older, contentType: 'application/octet-stream' }));
+  const release = await fakeBrain(page, stored, false, { acceptUploads: true, program: latch, ini: stampedIni });
+  await page.goto('./');
+  await release();
+  await menu(page, 'Download from Brain');
+  const panel = page.getByRole('dialog', { name: 'Download from Brain' });
+  await connect(panel);
+  const brainFile = (name: string) => page.evaluate(file => (window as unknown as { brainFile: (name: string) => string }).brainFile(file), name);
+  const before = await brainFile('slot_3.ini');
+  await panel.getByRole('button', { name: 'Upgrade From the Brain in slot 3' }).click();
+  await expect(panel.getByRole('alert')).toContainText('older than the editor, so slot 3 was not changed. Reload the page');
+  expect(await brainFile('slot_3.ini')).toBe(before);
+});
+
 test('offers no upgrade for a program its settings do not mark as a VEX PLC program', async ({ page }) => {
   // A VEXcode program's settings have another program type, and no VEX PLC stamp.
   const release = await fakeBrain(page, stored, false, { acceptUploads: true,
@@ -2283,6 +2337,11 @@ test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
   expect(parsed.tags).toContainEqual({ name: 'Knob', type: 'int', role: 'input' });
   expect(parsed.hardware.Knob).toEqual({ device: 'lightSensor', port: 'A' });
   expect(runNative(program, [{ Knob: 70 }, { Knob: 50 }, { Knob: 30 }]).map(scan => scan.Fan)).toEqual([true, true, false]);
+  // The printout names the sensor and port, not a start value.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('row', { name: /^Knob\b/ })).toContainText('Light sensor, port A');
+  await expect(page.getByRole('row', { name: /^Knob\b/ })).not.toContainText('Starts at');
+  await page.emulateMedia({ media: 'screen' });
 
   // A new tag can be an analog input too; it lists with the others and needs its sensor chosen.
   await page.getByLabel('New tag name').fill('Level');

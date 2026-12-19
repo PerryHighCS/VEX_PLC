@@ -50,7 +50,8 @@ export function PrintedTags({ project }: { project: Project }) {
   const errorsFor = hardwareErrors(project);
   function device(name: string) {
     const own = project.tags.find(item => item.name === name);
-    if (own?.type === 'int') return `Starts at ${own.initial ?? 0}`;
+    // An analog input has a sensor and port, like the other physical tags, below.
+    if (own?.type === 'int' && own.role === 'internal') return `Starts at ${own.initial ?? 0}`;
     const [tag] = hardwareTags(project.tags.filter(item => item.name === name));
     if (!tag) return 'None needed';
     const draft = project.hardware[name];

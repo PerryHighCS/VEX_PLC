@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { loadDraft, storeDraft } from '../src/editor/draft';
+import { discardSetAside, loadDraft, setAsideLimit, storeDraft } from '../src/editor/draft';
+import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
 import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample } from '../src/editor/example';
@@ -313,20 +314,48 @@ describe('history', () => {
 describe('browser draft', () => {
   const store = (text?: string) => {
     const data = new Map(text === undefined ? [] : [['key', text]]);
-    return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+    return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); } };
   };
+  const now = new Date('2026-12-19T12:00:00Z');
   it('restores a draft and sets an unreadable one aside', () => {
-    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, unsaved: false });
+    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, unsaved: false, setAside: [] });
     expect(loadDraft(store(saveProject(latchProject())), 'key').project).toEqual(latchProject());
     const broken = store('{');
-    expect(loadDraft(broken, 'key')).toEqual({ project: null, unreadable: '{', unsaved: false });
-    expect(broken.data.get('key:unreadable')).toBe('{');
+    expect(loadDraft(broken, 'key', now)).toEqual({ project: null, unreadable: '{', unsaved: false,
+      setAside: [{ key: 'key:set-aside:1', text: '{', keptAt: now.toISOString(), project: null }] });
+    expect(broken.data.has('key:unreadable')).toBe(false);
+    // Loading again keeps one copy.
+    expect(loadDraft(broken, 'key', now).setAside).toHaveLength(1);
+  });
+  it('keeps what an older editor set aside, where it cannot overwrite it, until it is discarded', () => {
+    // An older editor could not open a newer draft: it copied it to key:unreadable, then autosaved over the draft.
+    const newer = saveProject({ ...latchProject(), name: 'Newer work' });
+    const drafts = store(saveProject(latchProject()));
+    drafts.data.set('key:unreadable', newer);
+    const first = loadDraft(drafts, 'key', now);
+    expect(first.project).toEqual(latchProject());
+    expect(first.setAside).toEqual([{ key: 'key:set-aside:1', text: newer, keptAt: now.toISOString(), project: { ...latchProject(), name: 'Newer work' } }]);
+    expect(drafts.data.has('key:unreadable')).toBe(false);
+    // A second rollback sets aside another draft; the first stays.
+    drafts.data.set('key:unreadable', '{"other": true}');
+    expect(loadDraft(drafts, 'key', now).setAside.map(kept => kept.text)).toEqual([newer, '{"other": true}']);
+    discardSetAside(drafts, first.setAside[0]);
+    expect(loadDraft(drafts, 'key', now).setAside.map(kept => kept.text)).toEqual(['{"other": true}']);
+  });
+  it('leaves a draft where it is when every set-aside place is taken', () => {
+    const drafts = store('{');
+    for (let n = 1; n <= setAsideLimit; ++n) drafts.data.set(`key:set-aside:${n}`, JSON.stringify({ text: `old ${n}`, keptAt: now.toISOString() }));
+    const loaded = loadDraft(drafts, 'key', now);
+    expect(loaded.unreadable).toBe('{');
+    expect(loaded.setAside).toHaveLength(setAsideLimit);
+    expect(drafts.data.get('key:unreadable')).toBe('{');
   });
   it('remembers whether the draft was saved to a file', () => {
     const drafts = store();
     for (const unsaved of [true, false]) {
       storeDraft(drafts, 'key', saveProject(latchProject()), unsaved);
-      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, unsaved });
+      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, unsaved, setAside: [] });
     }
   });
 });
@@ -385,6 +414,19 @@ describe('timer and counter tags', () => {
     expect(output.hardware).toHaveProperty('Delay');
     expect(setTagKind(output, 'Delay', 'timer').hardware).not.toHaveProperty('Delay');
     for (const project of [timer, counter, output]) expect(openProject(saveProject(project)).ok).toBe(true);
+  });
+  it('starts over the setup of an input that becomes an analog input, or the reverse, and gives a converted reading a start value', () => {
+    let changed = setHardware(addTag(addTag(blankProject(), 'Button', 'input'), 'Level', 'analog'), 'Level',
+      { ...createAssignments([{ name: 'Level', role: 'input', analog: true }]).Level, device: 'potentiometer', port: 'C' });
+    changed = setHardware(changed, 'Button', { ...changed.hardware.Button, port: 'A' });
+    const swapped = setTagKind(setTagKind(changed, 'Level', 'input'), 'Button', 'analog');
+    expect(swapped.hardware.Level).toMatchObject({ device: 'digitalInput', port: '' });
+    expect(swapped.hardware.Button).toMatchObject({ device: '', port: '' });
+    // A rename keeps the setup.
+    expect(renameTag(changed, 'Level', 'Knob').hardware.Knob).toMatchObject({ device: 'potentiometer', port: 'C' });
+    const integer = setTagKind(changed, 'Level', 'integer');
+    expect(integer.tags.find(tag => tag.name === 'Level')).toEqual({ name: 'Level', role: 'internal', comment: '', type: 'int', initial: 0 });
+    expect(openProject(saveProject(integer)).ok).toBe(true);
   });
   it('gives the kinds of tag an element can use', () => {
     expect(kindsOf(['bit'])).toEqual(['input', 'output', 'internal']);

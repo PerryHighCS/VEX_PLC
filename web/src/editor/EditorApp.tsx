@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { draftKey, loadDraft, storeDraft, type Draft } from './draft';
+import { discardSetAside, draftKey, loadDraft, storeDraft, type Draft, type SetAside } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -36,7 +36,7 @@ const key = draftKey(import.meta.env.BASE_URL);
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 function firstDraft(): Draft {
-  try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
+  try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false, setAside: [] }; }
 }
 
 /** Input types with no text to undo. */
@@ -44,6 +44,9 @@ const noTyping = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'ran
 
 export default function EditorApp() {
   const [draft] = useState(firstDraft);
+  // Drafts an editor could not open, kept in this browser until the student discards each one.
+  const [setAside, setSetAside] = useState(draft.setAside);
+  const [discardingKept, setDiscardingKept] = useState<SetAside | null>(null);
   const [state, dispatch] = useReducer(editorReducer, draft.project, project => startEditor(project ?? blankProject()));
   const { project, text, sel } = state;
   const [savedText, setSavedText] = useState(draft.unsaved ? null : text);
@@ -386,8 +389,26 @@ export default function EditorApp() {
           </div>
           <p className="note file-status" role="status">{autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
           {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
-          {draft.unreadable && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
+          {draft.unreadable && <p role="alert" className="error">The draft saved in this browser could not be opened. It is kept below.{' '}
             <button type="button" className="secondary" onClick={() => save(new Blob([draft.unreadable!], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button></p>}
+          {setAside.length > 0 && <section className="set-aside" aria-labelledby="set-aside-title">
+            <h3 id="set-aside-title">Drafts set aside</h3>
+            <p className="note">An editor could not open {setAside.length === 1 ? 'this draft' : 'these drafts'}, perhaps after the site changed version.
+              {' '}{setAside.length === 1 ? 'It stays' : 'They stay'} in this browser until you discard {setAside.length === 1 ? 'it' : 'them'}.</p>
+            <ul>
+              {setAside.map(kept => {
+                const label = `${kept.project?.name ?? 'Draft'}, kept ${new Date(kept.keptAt).toLocaleString()}`;
+                return <li key={kept.key}>
+                  <span>{label}</span>
+                  {kept.project && <button type="button" className="secondary" aria-label={`Open ${label}`}
+                    onClick={() => unlessUnsaved('Opening a set-aside draft', () => replace(kept.project!, `Opened the set-aside draft ${kept.project!.name}.`))}>Open</button>}
+                  <button type="button" className="secondary" aria-label={`Download ${label}`}
+                    onClick={() => save(new Blob([kept.text], { type: 'application/json' }), 'set-aside-draft.json')}>Download</button>
+                  <button type="button" className="secondary" aria-label={`Discard ${label}`} onClick={() => setDiscardingKept(kept)}>Discard</button>
+                </li>;
+              })}
+            </ul>
+          </section>}
         </section>
         <div className="edit-bar">
           <div className="toolbar" role="group" aria-label="Add to ladder">
@@ -460,6 +481,14 @@ export default function EditorApp() {
       onCancel={() => setDiscarding(null)} onConfirm={() => { const { go } = discarding!; setDiscarding(null); go(); }}>
       {discarding?.action} replaces {project.name === untitled ? 'this program' : project.name}, which has changes that are not in a file.
       To keep them, cancel and use Save.</ConfirmDialog>
+    <ConfirmDialog open={discardingKept !== null} title="Discard the set-aside draft?" confirm="Discard draft"
+      onCancel={() => setDiscardingKept(null)} onConfirm={() => {
+        const kept = discardingKept!;
+        try { discardSetAside(localStorage, kept); } catch { /* Gone from the list either way. */ }
+        setSetAside(list => list.filter(item => item.key !== kept.key));
+        setDiscardingKept(null);
+      }}>
+      This removes it from this browser. Download it first to keep a copy.</ConfirmDialog>
     <Toast notice={notice} onDone={dismiss} />
     <footer>Perry High CS · <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a></footer>
   </main>;

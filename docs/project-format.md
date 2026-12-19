@@ -48,7 +48,7 @@ A project is the student's editable work: rungs, comments, tags, and hardware se
 
 Save and Open accept unfinished work: blank tags, empty branches, empty rungs, and missing ports. The compiler reports each of these beside the affected element, and export stays disabled until they are fixed.
 
-The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again. A browser draft this editor cannot read, such as one from a newer editor, stays in place, with an offer to download it, until the student changes something.
+The editor checks every change against the same rules before accepting it, so a saved project or draft can always be opened again. A browser draft this editor cannot read, such as one from a newer editor, stays in place, with an offer to download it, until the student changes something. It is also set aside under its own key (`…:set-aside:1` to `…:set-aside:5`), which no editor overwrites. Editors before 2026-12-19 copied such a draft to `…:unreadable` and replaced it on the next unreadable draft, so this editor moves that copy aside too when it starts. The editor lists every set-aside draft with **Open** (when it can read it), **Download**, and **Discard**, which asks first; nothing else removes one. When all five places are taken, a new one stays at `…:unreadable`.
 
 Open refuses a file it does not fully understand, including unknown or repeated fields, element types, and versions. This prevents an older page from dropping part of a student's program.
 

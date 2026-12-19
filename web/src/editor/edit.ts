@@ -259,13 +259,18 @@ export function tagNameProblem(project: Project, name: string, current?: string)
   if (name !== current && project.tags.some(tag => tag.name === name)) return `${name} already exists.`;
   return null;
 }
-/** Keep one settings entry per physical tag, and none for internal bits. */
+/**
+ * Keep one settings entry per physical tag, and none for internal bits. A tag keeps its settings while it stays the
+ * same kind of physical tag; an input that becomes an analog input, or the reverse, starts over, since a button and a
+ * sensor take different devices.
+ */
 function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string; to: string }): Project {
   const physical = hardwareTags(tags);
   const defaults = createAssignments(physical);
-  return { ...project, tags, hardware: Object.fromEntries(physical.map(({ name, role }) => {
+  return { ...project, tags, hardware: Object.fromEntries(physical.map(({ name, role, analog }) => {
     const previous = renamed && name === renamed.to ? renamed.from : name;
-    const keep = project.tags.some(tag => tag.name === previous && tag.role === role) && Object.hasOwn(project.hardware, previous);
+    const keep = project.tags.some(tag => tag.name === previous && tag.role === role && (tag.type === 'int') === Boolean(analog)) &&
+      Object.hasOwn(project.hardware, previous);
     return [name, keep ? project.hardware[previous] : defaults[name]];
   })) };
 }
@@ -283,12 +288,12 @@ export function addTag(project: Project, name: string, kind: TagKind): Project {
   const { role, ...integer } = ofKind(kind);
   return withTags(project, [...project.tags, { name, role, comment: '', ...integer }]);
 }
-/** Make a tag another kind. Only an integer has a start value: it keeps it, or a tag becoming one starts at 0. */
+/** Make a tag another kind. Only an integer has a start value: it keeps it, or a tag becoming one starts at 0 (an analog input has none). */
 export function setTagKind(project: Project, name: string, kind: TagKind): Project {
   return withTags(project, project.tags.map(tag => {
     if (tag.name !== name || kindOf(tag) === kind) return tag;
     const { type: _type, initial: _initial, ...bit } = tag;
-    return { ...bit, ...ofKind(kind), ...(kind === 'integer' && tag.type === 'int' ? { initial: tag.initial } : {}) };
+    return { ...bit, ...ofKind(kind), ...(kind === 'integer' && tag.initial !== undefined ? { initial: tag.initial } : {}) };
   }));
 }
 export function setInitial(project: Project, name: string, initial: number): Project {

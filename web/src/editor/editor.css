@@ -417,3 +417,9 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 /* A motor or servo number: the # or tag switch beside the number or integer tag. */
 .assignment .value-kind label { margin: 0; }
 .assignment .value-row > input, .assignment .value-row > select { box-sizing: border-box; width: 100%; }
+/* Drafts an editor could not open, each with what can be done with it. */
+.set-aside { margin-top: 8px; padding: 8px 12px; border: 1px solid #e0b9ab; border-radius: 8px; background: #fdf3ef; }
+.set-aside h3 { margin: 0; font-size: 1rem; }
+.set-aside ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.set-aside li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.set-aside li > span { flex: 1 1 12rem; overflow-wrap: anywhere; }
