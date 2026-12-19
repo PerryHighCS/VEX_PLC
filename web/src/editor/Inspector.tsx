@@ -1,6 +1,6 @@
 import { useId, type RefObject } from 'react';
 import ValueKind from '../components/ValueKind';
-import { groupOf, hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
+import { groupOf, integerRange, isCoilType, isTimerType, isCounterType, tagClassesFor, valueClasses, valueFields, valueKeys, type Leaf, type LeafType, type Project, type ValueKey } from '../project/types';
 import AutoTextarea from './AutoTextarea';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
@@ -17,18 +17,19 @@ type Change = (change: (project: Project, sel: Selection) => Edit | Project, mer
 const kindsFor = (type: LeafType): TagKind[] =>
   kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && (kind === 'input' || kind === 'analog')));
 
-/** What each value of a math coil is called. */
-const mathLabels: Record<string, [string, string]> = {
+/** What each value of a math coil or range contact is called, in valueFields order. */
+const valueLabels: Partial<Record<LeafType, string[]>> = {
   add: ['Add', 'and'], sub: ['Start with', 'Subtract'], mul: ['Multiply', 'by'], div: ['Divide', 'by'], mod: ['Remainder of', 'divided by'],
+  limit: ['Value', 'Low limit', 'High limit'], scale: ['Value', 'Input low', 'Input high', 'Output low', 'Output high'],
+  inrange: ['Low limit', 'High limit'], outrange: ['Low limit', 'High limit'],
 };
 /**
  * A compare's other side, what a Move copies, a math coil's values, or a timer's or counter's preset: a whole number,
  * or a tag with one. `field` is the value, or a math coil's second value.
  */
-function ValueField({ project, leaf, field = 'value', onChange }: { project: Project; leaf: Leaf; field?: 'value' | 'value2'; onChange: Change }) {
+function ValueField({ project, leaf, field = 'value', onChange }: { project: Project; leaf: Leaf; field?: ValueKey; onChange: Change }) {
   const label = leaf.type === 'move' ? 'Value to move' : leaf.type === 'abs' ? 'Absolute value of' :
-    isMathType(leaf.type) ? mathLabels[leaf.type][field === 'value' ? 0 : 1] : isTimerType(leaf.type) ? 'Preset (milliseconds)' :
-    isCounterType(leaf.type) ? 'Preset' : 'Compared with';
+    valueLabels[leaf.type]?.[valueKeys.indexOf(field)] ?? (isTimerType(leaf.type) ? 'Preset (milliseconds)' : isCounterType(leaf.type) ? 'Preset' : 'Compared with');
   const current = leaf[field];
   const fromTag = typeof current === 'string';
   const id = useId();
@@ -91,8 +92,7 @@ export default function Inspector({ project, sel, problems, warnings, editField,
         onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
         {groupOf(leaf.type).types.map(type => <option key={type} value={type}>{typeNames[type]}</option>)}
       </select>
-      {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
-      {hasValue2(leaf.type) && <ValueField project={project} leaf={leaf} field="value2" onChange={onChange} />}
+      {valueFields(leaf.type).map(field => <ValueField key={field} project={project} leaf={leaf} field={field} onChange={onChange} />)}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

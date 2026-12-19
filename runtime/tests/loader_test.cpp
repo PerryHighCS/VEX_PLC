@@ -170,13 +170,14 @@ int main() {
       else if (op == "CONST") tuple.push_back(true);
       else if (op == "MOVE" || op == "ABS") { tuple.push_back(1); tuple.push_back("Q0"); }
       else if (op == "ADD" || op == "SUB" || op == "MUL" || op == "DIV" || op == "MOD") { tuple.push_back(1); tuple.push_back(2); tuple.push_back("Q0"); }
+      else if (op == "LIMIT" || op == "SCALE") { for (int v = 0; v < (op == "LIMIT" ? 3 : 5); ++v) tuple.push_back(v); tuple.push_back("Q0"); }
       else if (op == "EQ" || op == "NE" || op == "GT" || op == "GE" || op == "LT" || op == "LE") { tuple.push_back(1); tuple.push_back(2); }
       d["networks"][0]["evaluate"].back() = tuple;
       LoadedProgram ignored;
       const auto status = load_program(d.dump(), ignored);
       check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
     }
-    check(listed == 30, "marker lists every opcode");
+    check(listed == 32, "marker lists every opcode");
     auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"POW"});
     LoadedProgram ignored;
     check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
@@ -382,7 +383,24 @@ int main() {
     const auto absolute = accept(d, "ABS");
     const auto& abs = absolute.program.networks[1].evaluate[1];
     check(abs.opcode == Opcode::absolute && abs.operand == 3 && abs.left.tag == 3, "ABS resolves");
+    d = counting(); d["networks"][1]["evaluate"][1] = Json::array({"LIMIT", "Count", -5, 5, "Count"});
+    const auto limited = accept(d, "LIMIT");
+    const auto& limit = limited.program.networks[1].evaluate[1];
+    check(limit.opcode == Opcode::limit && limit.operand == 3 && limit.left.tag == 3 && limit.right.number == -5 && limit.more[0].number == 5 &&
+      limit.more[1].tag == no_tag && limit.more[2].number == 0, "LIMIT resolves");
+    d = counting(); d["networks"][1]["evaluate"][1] = Json::array({"SCALE", "Count", 0, 100, -100, "Count", "Count"});
+    const auto scaling = accept(d, "SCALE");
+    const auto& scale = scaling.program.networks[1].evaluate[1];
+    check(scale.opcode == Opcode::scale && scale.operand == 3 && scale.left.tag == 3 && scale.right.number == 0 && scale.more[0].number == 100 &&
+      scale.more[1].number == -100 && scale.more[2].tag == 3, "SCALE resolves");
   }
+  reject_counting("LIMIT with two values", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"LIMIT", 1, 2, "Count"}); });
+  reject_counting("LIMIT with four values", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"LIMIT", 1, 2, 3, 4, "Count"}); });
+  reject_counting("SCALE with three values", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"SCALE", 1, 2, 3, "Count"}); });
+  reject_counting("SCALE to a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"SCALE", 1, 2, 3, 4, 5, "Q0"}); });
+  reject_counting("SCALE from a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"SCALE", 1, 2, 3, "I1", 5, "Count"}); });
+  reject_counting("LIMIT with a number out of range", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"LIMIT", 1, 2, 2147483648LL, "Count"}); });
+  reject_counting("LIMIT without a destination", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"LIMIT", 1, 2, 3, 4}); });
   reject_counting("math to a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, 2, "Q0"}); });
   reject_counting("math to an undeclared tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, 2, "Nope"}); });
   reject_counting("math with one value", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, "Count"}); });

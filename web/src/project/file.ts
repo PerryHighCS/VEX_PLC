@@ -3,7 +3,7 @@ import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
 import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from '../ir/strict';
 import { limits } from '../ir/types';
-import { coilTypes, contactTypes, hasValue, hasValue2, integerRange, projectLimits, type Element, type Leaf, type LeafType, type Project, type ProjectTag, type Value,
+import { coilTypes, contactTypes, integerRange, valueFields, projectLimits, type Element, type Leaf, type LeafType, type Project, type ProjectTag, type Value,
   type Rung } from './types';
 
 export type OpenedProject = { ok: true; project: Project } | { ok: false; message: string };
@@ -146,20 +146,18 @@ function readProject(data: unknown): Project {
       requireValid([...contactTypes, ...coilTypes].includes(value.type as LeafType),
         `${label}: unsupported element ${String(value.type)}.`);
       // Compare contacts, MOVE coils, and timer and counter coils also have a value: a whole number, or a tag's name.
-      const valued = hasValue(value.type as LeafType);
-      const twice = hasValue2(value.type as LeafType);
-      const leaf = object(value, twice ? ['type', 'id', 'tag', 'value', 'value2'] : valued ? ['type', 'id', 'tag', 'value'] : ['type', 'id', 'tag'],
-        `${label} element`);
+      const fields = valueFields(value.type as LeafType);
+      const leaf = object(value, ['type', 'id', 'tag', ...fields], `${label} element`);
       const id = readId(leaf.id);
       const known = (name: unknown) => name === '' || (typeof name === 'string' && roles.has(name));
       requireValid(known(leaf.tag), `Element ${id}: unknown tag.`);
       const read: Leaf = { type: value.type as LeafType, id, tag: leaf.tag as string };
-      if (!valued) return read;
-      for (const key of twice ? ['value', 'value2'] : ['value']) {
+      const ordinals = ['value', 'second value', 'third value', 'fourth value', 'fifth value'];
+      fields.forEach((key, index) => {
         requireValid(wholeNumber(leaf[key]) || known(leaf[key]),
-          `Element ${id}: the ${key === 'value' ? 'value' : 'second value'} must be a whole number from ${integerRange.min} to ${integerRange.max}, or a tag.`);
-      }
-      return twice ? { ...read, value: leaf.value as Value, value2: leaf.value2 as Value } : { ...read, value: leaf.value as Value };
+          `Element ${id}: the ${ordinals[index]} must be a whole number from ${integerRange.min} to ${integerRange.max}, or a tag.`);
+      });
+      return { ...read, ...Object.fromEntries(fields.map(key => [key, leaf[key] as Value])) };
     });
   }
   requireValid(Array.isArray(root.rungs) && root.rungs.length <= projectLimits.rungs, 'The project has too many rungs.');

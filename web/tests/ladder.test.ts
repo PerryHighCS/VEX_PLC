@@ -409,6 +409,40 @@ describe('math coils', () => {
     expect(diagnostics([[leaf('no', 1, 'Total'), leaf('coil', 2, 'Q0')]])).toContainEqual(
       { message: 'Total is an integer tag. Test it with a compare contact, or set it with a Move coil.', sourceId: 1 });
   });
+  it('emits Limit and Scale with every value, and checks their ranges', () => {
+    const limit = (id: number, values: Value[]): Leaf => ({ type: 'limit', id, tag: 'Total', value: values[0], value2: values[1], value3: values[2] });
+    const scale = (id: number, values: Value[]): Leaf =>
+      ({ type: 'scale', id, tag: 'Total', value: values[0], value2: values[1], value3: values[2], value4: values[3], value5: values[4] });
+    const result = compile([...running, [leaf('no', 1, 'I0'), branch([limit(2, ['Total', 0, 'Limit'])], [scale(3, ['Delay', 0, 'Limit', -100, 'Hits'])])]]);
+    expect(result.ok ? [] : result.diagnostics).toEqual([]);
+    if (!result.ok) return;
+    expect(result.program.networks[2].evaluate.filter(instruction => ['LIMIT', 'SCALE'].includes(instruction[0]))).toEqual([
+      ['LIMIT', 'Total', 0, 'Limit', 'Total'], ['SCALE', 'Delay', 0, 'Limit', -100, 'Hits', 'Total']]);
+    const wrong = (element: Leaf, message: string) =>
+      expect(diagnostics([...running, [leaf('no', 1, 'I0'), element]])).toContainEqual({ message, sourceId: element.id });
+    wrong(limit(2, ['Total', 10, 0]), 'The low limit, 10, is above the high limit, 0.');
+    wrong(scale(2, ['Total', 5, 5, 0, 10]), 'The input range is empty: it runs from 5 to 5. Give it two different ends.');
+    wrong(scale(2, ['Total', 'Limit', 'Limit', 0, 10]), 'The input range is empty: it runs from Limit to Limit. Give it two different ends.');
+    wrong(scale(2, ['Total', 0, 10, 0, 'M0']), 'M0 is a bit. The output high needs an integer, timer, or counter tag, or a number.');
+    wrong(limit(2, ['Total', 0, '']), 'Choose an integer, timer, or counter tag for the high limit, or use a number.');
+    // A reversed output range is allowed: it turns the scale around.
+    expect(diagnostics([...running, [leaf('no', 1, 'I0'), scale(2, ['Total', 0, 10, 100, 0])]])).toEqual([]);
+  });
+  it('emits In range and Out of range contacts as two compares', () => {
+    const range = (type: 'inrange' | 'outrange', id: number, value: Value, value2: Value): Leaf => ({ type, id, tag: 'Total', value, value2 });
+    const result = compile([[range('inrange', 1, 40, 'Limit'), leaf('coil', 2, 'Q0')], [range('outrange', 3, -5, 5), leaf('coil', 4, 'M0')]]);
+    expect(result.ok ? [] : result.diagnostics).toEqual([]);
+    if (!result.ok) return;
+    expect(result.program.networks.map(network => network.evaluate)).toEqual([
+      [['CONST', true], ['GE', 'Total', 40], ['LE', 'Total', 'Limit'], ['AND'], ['AND'], ['WRITE', 'Q0']],
+      [['CONST', true], ['GE', 'Total', -5], ['LE', 'Total', 5], ['AND'], ['NOT'], ['AND'], ['WRITE', 'M0']],
+    ]);
+    expect(diagnostics([[range('inrange', 1, 60, 40), leaf('coil', 2, 'Q0')]])).toContainEqual({ message: 'The low limit, 60, is above the high limit, 40.', sourceId: 1 });
+    expect(diagnostics([[{ type: 'outrange', id: 1, tag: 'M0', value: 0, value2: 1 }, leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'M0 is a bit. A compare needs an integer, timer, or counter tag.', sourceId: 1 });
+    // Equal limits are allowed: In range is then an equal compare.
+    expect(diagnostics([[range('inrange', 1, 5, 5), leaf('coil', 2, 'Q0')]])).toEqual([]);
+  });
   it('warns when a compare reads a tag before a later rung does math into it', () => {
     const result = compile([[valued('gt', 1, 'Total', 0), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'I0'), math('add', 4, 'Total', 'Total', 1)]]);
     expect(result.warnings.map(warning => warning.sourceId)).toEqual([1]);

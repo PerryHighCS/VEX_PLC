@@ -299,6 +299,17 @@ class Validator {
             opcode == "DIV" ? Opcode::divide : Opcode::modulo;
           resolved.operand = tag->second;
           if (!operand(instruction[1], resolved.left, opcode) || !operand(instruction[2], resolved.right, opcode)) return false;
+        } else if (opcode == "LIMIT" || opcode == "SCALE") {
+          // LIMIT value, low, high, tag; SCALE value, input low, input high, output low, output high, tag.
+          const std::size_t values = opcode == "LIMIT" ? 3 : 5;
+          if (instruction.size() != values + 2 || !instruction[values + 1].is_string())
+            return fail(opcode + ": expected " + (values == 3 ? "three" : "five") + " values and an integer or counter tag.");
+          const auto tag = indices_.find(instruction[values + 1].get_ref<const std::string&>());
+          if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
+          resolved.opcode = opcode == "LIMIT" ? Opcode::limit : Opcode::scale;
+          resolved.operand = tag->second;
+          Operand* slots[] = {&resolved.left, &resolved.right, &resolved.more[0], &resolved.more[1], &resolved.more[2]};
+          for (std::size_t v = 0; v < values; ++v) if (!operand(instruction[v + 1], *slots[v], opcode)) return false;
         } else if (opcode == "TON" || opcode == "TOF" || opcode == "TP" || opcode == "CTU" || opcode == "CTD") {
           if (instruction.size() != 3 || !instruction[1].is_string()) return fail(opcode + ": expected a tag and a preset.");
           const auto tag = indices_.find(instruction[1].get_ref<const std::string&>());

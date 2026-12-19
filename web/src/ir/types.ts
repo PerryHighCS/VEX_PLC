@@ -30,6 +30,10 @@ export type Instruction =
   | ['ADD' | 'SUB' | 'MUL' | 'DIV' | 'MOD', Value, Value, string]
   /** Store |a| as MOVE stores a. */
   | ['ABS', Value, string]
+  /** Store a value kept between a low and a high limit: MIN(MAX(value, low), high). */
+  | ['LIMIT', Value, Value, Value, string]
+  /** Store a value mapped from an input range (low, high) onto an output range (low, high), rounded to the nearest. */
+  | ['SCALE', Value, Value, Value, Value, Value, string]
   /** Run a timer or counter: its tag and preset. The value on the stack is its input. */
   | ['TON' | 'TOF' | 'TP' | 'CTU' | 'CTD', string, Value]
   /** Return a timer or counter to rest while the value on the stack is true. */

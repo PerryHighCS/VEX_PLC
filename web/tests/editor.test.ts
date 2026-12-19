@@ -11,8 +11,8 @@ import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
-const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', eq: '= ', ne: '≠ ', gt: '> ', ge: '≥ ', lt: '< ', le: '≤ ',
-  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ', add: '(ADD ', sub: '(SUB ', mul: '(MUL ', div: '(DIV ', mod: '(MOD ', abs: '(ABS ', ton: '(TON ', tof: '(TOF ', tp: '(TP ', ctu: '(CTU ', ctd: '(CTD ', res: '(RES ' } as const;
+const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', eq: '= ', ne: '≠ ', gt: '> ', ge: '≥ ', lt: '< ', le: '≤ ', inrange: 'IN ', outrange: 'OUT ',
+  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ', add: '(ADD ', sub: '(SUB ', mul: '(MUL ', div: '(DIV ', mod: '(MOD ', abs: '(ABS ', limit: '(LIMIT ', scale: '(SCALE ', ton: '(TON ', tof: '(TOF ', tp: '(TP ', ctu: '(CTU ', ctd: '(CTD ', res: '(RES ' } as const;
 const draw = (series: Element[]): string => series.map(element => element.type === 'branch' ?
   `[${element.paths.map(draw).join(', ')}]` : `${marks[element.type]}${element.tag}${marks[element.type].startsWith('(') ? ')' : ''}`).join(' ');
 const text = (edit: Edit | Project) => ('project' in edit ? edit.project : edit).rungs.map(rung => draw(rung.elements));
@@ -677,6 +677,29 @@ describe('math coils', () => {
     expect(selectedLeaf(renameTag(math(), 'Limit', 'Most'), at(1))).toMatchObject({ value: 'Most', value2: 'Most' });
     const deleted = deleteTag(math(), 'Limit');
     expect(selectedLeaf(deleted, at(1))).toMatchObject({ value: '', value2: '' });
+    expect(openProject(saveProject(deleted)).ok).toBe(true);
+  });
+});
+
+describe('range contacts, Limit, and Scale', () => {
+  const scaled = () => project([[{ type: 'inrange', id: 1, tag: 'Total', value: 'Limit', value2: 50 },
+    { type: 'scale', id: 2, tag: 'Total', value: 'Limit', value2: 0, value3: 10, value4: 'Limit', value5: 'Limit' }]], ['Total', 'Limit'], { Total: 0, Limit: 9 });
+  it('starts each value at 0, and keeps the values a new type shares', () => {
+    const coil = insertCoil(one(A()), at(0), 'Total', 'scale');
+    expect(selectedLeaf(coil.project, coil.sel)).toEqual({ type: 'scale', id: expect.any(Number), tag: 'Total', value: 0, value2: 0, value3: 0, value4: 0, value5: 0 });
+    const contact = insertContact(one(Q()), at(0), 'inrange', 'Total');
+    expect(selectedLeaf(contact.project, contact.sel)).toEqual({ type: 'inrange', id: expect.any(Number), tag: 'Total', value: 0, value2: 0 });
+    expect(selectedLeaf(updateLeaf(scaled(), 2, { type: 'limit' }), at(1))).toEqual({ type: 'limit', id: 2, tag: 'Total', value: 'Limit', value2: 0, value3: 10 });
+    expect(selectedLeaf(updateLeaf(scaled(), 2, { type: 'add' }), at(1))).toEqual({ type: 'add', id: 2, tag: 'Total', value: 'Limit', value2: 0 });
+    expect(selectedLeaf(updateLeaf(scaled(), 1, { type: 'ge' }), at(0))).toEqual({ type: 'ge', id: 1, tag: 'Total', value: 'Limit' });
+    expect(selectedLeaf(updateLeaf(scaled(), 2, { value5: 4 }), at(1))).toMatchObject({ value4: 'Limit', value5: 4 });
+  });
+  it('renames, deletes, and counts tags in every value', () => {
+    expect(tagUses(scaled()).get('Limit')).toBe(4);
+    expect(selectedLeaf(renameTag(scaled(), 'Limit', 'Most'), at(1))).toMatchObject({ value: 'Most', value4: 'Most', value5: 'Most' });
+    const deleted = deleteTag(scaled(), 'Limit');
+    expect(selectedLeaf(deleted, at(1))).toMatchObject({ value: '', value2: 0, value4: '', value5: '' });
+    expect(selectedLeaf(deleted, at(0))).toMatchObject({ value: '', value2: 50 });
     expect(openProject(saveProject(deleted)).ok).toBe(true);
   });
 });

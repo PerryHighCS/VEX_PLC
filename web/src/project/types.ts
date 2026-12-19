@@ -15,16 +15,23 @@ export const projectLimits = {
 export const compareTypes = ['eq', 'ne', 'gt', 'ge', 'lt', 'le'] as const;
 /** Contacts that read a bit or a done bit; the toolbar lists compares apart from them. */
 export const bitContactTypes = ['no', 'nc', 'rising', 'falling'] as const;
-export const contactTypes = [...bitContactTypes, ...compareTypes] as const;
+/**
+ * Range contacts: on while the element's integer tag is within its low and high limits, both included (inrange), or
+ * outside them (outrange), as Siemens IN_RANGE and OUT_RANGE. Their value is the low limit and value2 the high one.
+ */
+export const rangeTypes = ['inrange', 'outrange'] as const;
+export const contactTypes = [...bitContactTypes, ...compareTypes, ...rangeTypes] as const;
 /** Timer coils run their timer tag, with the rung as its input and their value as the preset in milliseconds. */
 export const timerTypes = ['ton', 'tof', 'tp'] as const;
 /** Counter coils run their counter tag, counting when the rung turns on, with their value as the preset. */
 export const counterTypes = ['ctu', 'ctd'] as const;
 /**
  * Math coils store their value combined with their second value (value2), or the absolute value of their value for
- * abs, into their integer tag or a counter's count while the rung is on, as MOVE does.
+ * abs, into their integer tag or a counter's count while the rung is on, as MOVE does. limit stores its value kept
+ * between value2 and value3, and scale maps its value from value2..value3 onto value4..value5.
  */
-export const mathTypes = ['add', 'sub', 'mul', 'div', 'mod', 'abs'] as const;
+export const binaryMathTypes = ['add', 'sub', 'mul', 'div', 'mod'] as const;
+export const mathTypes = [...binaryMathTypes, 'abs', 'limit', 'scale'] as const;
 /**
  * MOVE copies its value into its integer tag, or a counter's count, while the rung is on. RES resets a timer or
  * counter while the rung is on.
@@ -40,7 +47,7 @@ export const blockCoilTypes = [...timerTypes, ...counterTypes, 'res'] as const;
  */
 export const leafGroups = [
   { label: 'Contact', types: bitContactTypes },
-  { label: 'Compare', types: compareTypes },
+  { label: 'Compare', types: [...compareTypes, ...rangeTypes] },
   { label: 'Coil', types: plainCoilTypes },
   { label: 'Math', types: mathTypes },
   { label: 'Timer and counter', types: blockCoilTypes },
@@ -49,6 +56,8 @@ export const groupOf = (type: LeafType) => leafGroups.find(group => (group.types
 export type TimerType = typeof timerTypes[number];
 export type CounterType = typeof counterTypes[number];
 export type CompareType = typeof compareTypes[number];
+export type RangeType = typeof rangeTypes[number];
+export type BinaryMathType = typeof binaryMathTypes[number];
 export type ContactType = typeof contactTypes[number];
 export type CoilType = typeof coilTypes[number];
 export type LeafType = ContactType | CoilType;
@@ -57,11 +66,22 @@ export const isCompareType = (type: LeafType): type is CompareType => (compareTy
 export const isTimerType = (type: LeafType): type is TimerType => (timerTypes as readonly string[]).includes(type);
 export const isCounterType = (type: LeafType): type is CounterType => (counterTypes as readonly string[]).includes(type);
 export const isMathType = (type: LeafType): type is MathType => (mathTypes as readonly string[]).includes(type);
-/** Elements with a value: a compare's other side, what MOVE copies, math's first value, or a timer's or counter's preset. */
-export const hasValue = (type: LeafType): type is CompareType | 'move' | MathType | TimerType | CounterType =>
-  type === 'move' || isCompareType(type) || isMathType(type) || isTimerType(type) || isCounterType(type);
-/** Elements with a second value: math with two values, all but abs. */
-export const hasValue2 = (type: LeafType): type is Exclude<MathType, 'abs'> => isMathType(type) && type !== 'abs';
+export const isRangeType = (type: LeafType): type is RangeType => (rangeTypes as readonly string[]).includes(type);
+export const isBinaryMathType = (type: LeafType): type is BinaryMathType => (binaryMathTypes as readonly string[]).includes(type);
+/** An element's value fields, in order. */
+export const valueKeys = ['value', 'value2', 'value3', 'value4', 'value5'] as const;
+export type ValueKey = typeof valueKeys[number];
+/**
+ * The values an element has: a compare's other side, a range's low and high limits, what MOVE copies, math's
+ * values, or a timer's or counter's preset. Others have none.
+ */
+export function valueFields(type: LeafType): readonly ValueKey[] {
+  const count = type === 'scale' ? 5 : type === 'limit' ? 3 : isRangeType(type) || isBinaryMathType(type) ? 2 :
+    type === 'move' || type === 'abs' || isCompareType(type) || isTimerType(type) || isCounterType(type) ? 1 : 0;
+  return valueKeys.slice(0, count);
+}
+/** Elements with a value. */
+export const hasValue = (type: LeafType) => valueFields(type).length > 0;
 /** Coils that store a number where MOVE does: MOVE and math. */
 export const storesNumber = (type: LeafType): type is 'move' | MathType => type === 'move' || isMathType(type);
 /**
@@ -71,7 +91,7 @@ export const storesNumber = (type: LeafType): type is 'move' | MathType => type 
 export type TagClass = 'bit' | 'int' | 'timer' | 'counter';
 /** The classes of tag an element's own tag may be. */
 export function tagClassesFor(type: LeafType): readonly TagClass[] {
-  if (isCompareType(type)) return ['int', 'timer', 'counter'];
+  if (isCompareType(type) || isRangeType(type)) return ['int', 'timer', 'counter'];
   if (storesNumber(type)) return ['int', 'counter'];
   if (isTimerType(type)) return ['timer'];
   if (isCounterType(type)) return ['counter'];
@@ -93,8 +113,11 @@ export interface Leaf {
   id: number;
   tag: string;
   value?: Value;
-  /** Math's second value, for every math type but abs. */
+  /** The further values of math (all but abs) and ranges; see valueFields. */
   value2?: Value;
+  value3?: Value;
+  value4?: Value;
+  value5?: Value;
 }
 export interface Branch {
   type: 'branch';
