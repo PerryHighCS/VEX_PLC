@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { bindHardware } from '../compiler/bind';
 import { compileProject } from '../compiler/ladder';
@@ -15,7 +15,7 @@ import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
-import { discardDraft, discardSetAside, draftKey, listSetAside, loadDraft, pruneSetAside, storeDraft, type Draft, type SetAside } from './draft';
+import { browserLocks, discardDraft, discardKept, listOthers, rereadKept, withCopy, draftBase, listSetAside, loadDraft, openTab, pruneKept, storeDraft, type Draft, type Kept } from './draft';
 import { blankProject, branchSelected, canBranch, insertCoil, insertContact, insertRung, locate, moveTo, resize,
   setDescription, tagNameProblem, tagUses, untitled, type Edit, type Selection } from './edit';
 import { exampleGroups } from './example';
@@ -31,24 +31,83 @@ import Toast, { type Notice } from './Toast';
 import { integerTags, notBits, TagSidebar } from './Tags';
 import './editor.css';
 
-const key = draftKey(import.meta.env.BASE_URL);
+const base = draftBase(import.meta.env.BASE_URL);
 // Programs that hold no work of the student's own.
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
-function firstDraft(): Draft {
-  try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }; }
+const locks = browserLocks();
+// How often an open tab reads the list of closed tabs' drafts again.
+const refreshMs = 5000;
+/** Whether this page is a reload, rather than a duplicated or restored tab. Unknown counts as a reload, which only waits. */
+function reloaded() {
+  try {
+    const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    return entry ? entry.type === 'reload' : true;
+  } catch { return true; }
+}
+/**
+ * This tab's draft key, or null when the browser would not let it choose one, so it keeps no draft; its draft; the
+ * drafts of tabs since closed; and whether tabs may share a draft, without locks.
+ */
+interface Start { key: string | null; draft: Draft; others: Kept[]; shared: boolean }
+// Session storage read only when used, so a browser that refuses it starts each tab as a new one.
+const session = { getItem: (name: string) => sessionStorage.getItem(name), setItem: (name: string, value: string) => sessionStorage.setItem(name, value) };
+let starting: Promise<Start> | null = null;
+/** Choose this tab's draft once, however often the editor mounts. */
+function start(): Promise<Start> {
+  starting ??= (async () => {
+    try {
+      const { key, others, copied } = await openTab(localStorage, session, locks, base, { untouched, reloading: reloaded() });
+      // A copied tab opens what it copied, whatever the browser had room to keep.
+      const draft = withCopy(loadDraft(localStorage, base, key), copied);
+      return { key, draft, others, shared: !!locks.shared };
+    } catch {
+      return { key: null, draft: { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }, others: [], shared: !!locks.shared };
+    }
+  })();
+  return starting;
 }
 
 /** Input types with no text to undo. */
 const noTyping = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
 
 export default function EditorApp() {
-  const [draft] = useState(firstDraft);
+  const [begun, setBegun] = useState<Start | null>(null);
+  useEffect(() => {
+    let live = true;
+    void start().then(found => { if (live) setBegun(found); });
+    return () => { live = false; };
+  }, []);
+  return begun ? <Editor start={begun} /> : <main className="editor" aria-busy="true" />;
+}
+
+function Editor({ start: { key, draft, others: closed, shared } }: { start: Start }) {
   // Drafts an editor could not open, kept in this browser until the student discards each one.
   const [setAside, setSetAside] = useState(draft.setAside);
   const keptAside = useRef(setAside);
   useLayoutEffect(() => { keptAside.current = setAside; });
-  const [discardingKept, setDiscardingKept] = useState<SetAside | null>(null);
+  // Drafts of tabs since closed, kept until the student opens or discards each one.
+  const [others, setOthers] = useState(closed);
+  const keptOthers = useRef(others);
+  useLayoutEffect(() => { keptOthers.current = others; });
+  // Other tabs close while this one is open, so the list is read again whenever this tab comes back into focus.
+  useEffect(() => {
+    if (key === null) return;
+    const refresh = () => {
+      void (async () => {
+        const free = await pruneKept(localStorage, locks, await listOthers(localStorage, locks, base, key), untouched);
+        // A closed tab that held the ladder this tab keeps adds nothing, while this tab's draft still holds it.
+        const mine = localStorage.getItem(key);
+        setOthers(mine === null ? free : await pruneKept(localStorage, locks, free, [mine], { key, text: mine }));
+      })().catch(() => { /* The list stays as it was. */ });
+    };
+    window.addEventListener('focus', refresh);
+    // A closed tab lets go of its lock a moment after it closes, perhaps after this tab is back in focus, and a tab in
+    // another window may close while this one keeps focus: so the list is also read again every few seconds.
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, refreshMs);
+    return () => { window.removeEventListener('focus', refresh); clearInterval(timer); };
+  }, [key]);
+  const [discardingKept, setDiscardingKept] = useState<{ kept: Kept; other: boolean } | null>(null);
   // The draft this editor could not open, until the student changes something or discards it. Without a copy set
   // aside, autosave waits rather than replace it.
   const [unreadable, setUnreadable] = useState(draft.unreadable);
@@ -146,21 +205,25 @@ export default function EditorApp() {
       if (text === unreadKept.current) return;
       unreadKept.current = null;
     }
+    if (key === null) { setAutosave('failed'); return; }
     try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); return; }
-    // A set-aside draft of the ladder now kept here adds nothing, so it goes.
-    try {
-      const left = pruneSetAside(localStorage, keptAside.current, text);
-      if (left.length !== keptAside.current.length) setSetAside(left);
-    } catch { /* It stays listed, to discard by hand. */ }
+    // A set-aside draft, or a closed tab's, of the ladder now kept here adds nothing, so it goes.
+    const prune = async (list: Kept[], set: (change: (list: Kept[]) => Kept[]) => void) => {
+      // Only while this tab's draft still holds the ladder: a later autosave may have replaced it.
+      const left = new Set((await pruneKept(localStorage, locks, list, [text], { key, text })).map(item => item.key));
+      if (left.size !== list.length) set(current => current.filter(item => left.has(item.key) || !list.includes(item)));
+    };
+    void prune(keptAside.current, setSetAside).catch(() => { /* It stays listed, to discard by hand. */ });
+    void prune(keptOthers.current, setOthers).catch(() => { /* It stays listed, to discard by hand. */ });
   }, [text, unsaved, held, freed]);
   /**
    * Remove the unreadable draft itself, while it is still the one this editor read, and let autosave resume. False
    * when another tab has put a different draft there: autosave stays held, so it cannot replace that one unkept.
    */
   function dropUnreadable() {
-    const stored = localStorage.getItem(key);
+    const stored = key === null ? null : localStorage.getItem(key);
     if (stored !== null && stored !== unreadable) return false;
-    if (stored !== null) discardDraft(localStorage, key);
+    if (stored !== null && key !== null) discardDraft(localStorage, key);
     unreadKept.current = null;
     setUnreadable(null);
     setFreed(count => count + 1);
@@ -416,6 +479,8 @@ export default function EditorApp() {
             </div>
             <StatusBar status={status} problems={[...ladderProblems, ...tagProblems]} />
           </div>
+          {shared && <p className="note">This browser cannot keep each tab's draft apart. With the editor open in more than one tab,
+            {' '}the draft holds whichever tab changed last, so use Save to keep your work.</p>}
           <p className="note file-status" role="status">{held ? 'This browser is not keeping a draft of your changes until the one it could not open is discarded. Use Save to keep your work.' :
             autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
           {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
@@ -423,24 +488,17 @@ export default function EditorApp() {
             {held ? 'There is no room to set it aside, so it stays in place until you discard it.' : 'It is kept below.'}{' '}
             <button type="button" className="secondary" onClick={() => save(new Blob([unreadable], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button>
             {held && <>{' '}<button type="button" className="secondary" onClick={() => setDiscardingUnreadable(true)}>Discard it</button></>}</p>}
-          {setAside.length > 0 && <section className="set-aside" aria-labelledby="set-aside-title">
-            <h3 id="set-aside-title">Drafts set aside</h3>
-            <p className="note">An editor could not open {setAside.length === 1 ? 'this draft' : 'these drafts'}, perhaps after the site changed version.
-              {' '}{setAside.length === 1 ? 'It stays' : 'They stay'} in this browser until you discard {setAside.length === 1 ? 'it' : 'them'}.</p>
-            <ul>
-              {setAside.map(kept => {
-                const label = `${kept.project?.name ?? 'Draft'}, ${kept.keptAt === null ? 'kept by an older editor' : `kept ${new Date(kept.keptAt).toLocaleString()}`}`;
-                return <li key={kept.key}>
-                  <span>{label}</span>
-                  {kept.project && <button type="button" className="secondary" aria-label={`Open ${label}`}
-                    onClick={() => unlessUnsaved('Opening a set-aside draft', () => replace(kept.project!, `Opened the set-aside draft ${kept.project!.name}.`))}>Open</button>}
-                  <button type="button" className="secondary" aria-label={`Download ${label}`}
-                    onClick={() => save(new Blob([kept.text], { type: 'application/json' }), 'set-aside-draft.json')}>Download</button>
-                  <button type="button" className="secondary" aria-label={`Discard ${label}`} onClick={() => setDiscardingKept(kept)}>Discard</button>
-                </li>;
-              })}
-            </ul>
-          </section>}
+          {setAside.length > 0 && <KeptList id="set-aside-title" title="Drafts set aside" kept={setAside}
+            note={<>An editor could not open {setAside.length === 1 ? 'this draft' : 'these drafts'}, perhaps after the site changed version.
+              {' '}{setAside.length === 1 ? 'It stays' : 'They stay'} in this browser until you discard {setAside.length === 1 ? 'it' : 'them'}.</>}
+            label={kept => `${kept.project?.name ?? 'Draft'}, kept ${new Date(kept.keptAt!).toLocaleString()}`} file="set-aside-draft.json"
+            onOpen={kept => unlessUnsaved('Opening a set-aside draft', () => replace(kept.project!, `Opened the set-aside draft ${kept.project!.name}.`))}
+            onDiscard={kept => setDiscardingKept({ kept, other: false })} />}
+          {others.length > 0 && <KeptList id="other-drafts-title" title="Other drafts in this browser" kept={others}
+            note={<>{others.length === 1 ? 'This draft is from a closed browser tab' : 'These drafts are from closed browser tabs'}</>}
+            label={kept => `${kept.project?.name ?? 'Draft'}${kept.changed ? `, changed ${new Date(kept.changed).toLocaleString()}` : ''}`} file="draft.json"
+            onOpen={kept => unlessUnsaved('Opening another draft', () => replace(kept.project!, `Opened the draft ${kept.project!.name}.`))}
+            onDiscard={shared ? undefined : kept => setDiscardingKept({ kept, other: true })} />}
         </section>
         <div className="edit-bar">
           <div className="toolbar" role="group" aria-label="Add to ladder">
@@ -513,26 +571,35 @@ export default function EditorApp() {
       onCancel={() => setDiscarding(null)} onConfirm={() => { const { go } = discarding!; setDiscarding(null); go(); }}>
       {discarding?.action} replaces {project.name === untitled ? 'this program' : project.name}, which has changes that are not in a file.
       To keep them, cancel and use Save.</ConfirmDialog>
-    <ConfirmDialog open={discardingKept !== null} title="Discard the set-aside draft?" confirm="Discard draft"
-      onCancel={() => setDiscardingKept(null)} onConfirm={() => {
-        const kept = discardingKept!;
+    <ConfirmDialog open={discardingKept !== null} title={discardingKept?.other ? 'Discard the draft?' : 'Discard the set-aside draft?'} confirm="Discard draft"
+      onCancel={() => setDiscardingKept(null)} onConfirm={async () => {
+        const { kept, other } = discardingKept!;
         setDiscardingKept(null);
         setError('');
+        const drop = (list: Kept[]) => list.filter(item => item.key !== kept.key);
         try {
-          if (!discardSetAside(localStorage, kept)) {
-            setSetAside(listSetAside(localStorage, key));
-            setError('That draft changed in another tab, so it was not discarded. The list now shows what this browser keeps.');
+          if (!await discardKept(localStorage, locks, kept)) {
+            if (!other) {
+              setSetAside(listSetAside(localStorage, base));
+              setError('That draft changed in another tab, so it was not discarded. The list now shows what this browser keeps.');
+              return;
+            }
+            // A tab took it up since it was listed: changed and closed again, it stays listed as it is now.
+            const now = await rereadKept(localStorage, locks, kept);
+            setOthers(list => now ? list.map(item => item.key === kept.key ? now : item) : drop(list));
+            setError(now ? 'That draft changed in another tab, so it was not discarded. Its row now shows it as it is.' :
+              'That draft is open in another tab, so it was not discarded.');
             return;
           }
-          // The copy of the draft this editor could not open: discarding it discards that draft too.
+          if (other) { setOthers(drop); return; }
           // The copy of the draft this editor could not open. An edit here may not have replaced that draft, if
           // autosave failed: what the store holds decides. Once it is replaced, its notice has nothing left to point to.
           if (kept.text === unreadable) {
-            if (localStorage.getItem(key) === unreadable) dropUnreadable();
+            if (key !== null && localStorage.getItem(key) === unreadable) dropUnreadable();
             else if (!held) setUnreadable(null);
           }
         } catch { setError('The draft could not be discarded. Try again.'); return; }
-        setSetAside(list => list.filter(item => item.key !== kept.key));
+        setSetAside(drop);
       }}>
       This removes it from this browser. Download it first to keep a copy.</ConfirmDialog>
     <ConfirmDialog open={discardingUnreadable} title="Discard the draft that could not be opened?" confirm="Discard draft"
@@ -545,4 +612,28 @@ export default function EditorApp() {
     <Toast notice={notice} onDone={dismiss} />
     <footer>Perry High CS · <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a></footer>
   </main>;
+}
+
+/** Drafts kept in this browser beside this tab's own, each to open, download, or discard. */
+function KeptList({ id, title, note, kept, label, file, onOpen, onDiscard }: {
+  id: string; title: string; note: ReactNode; kept: Kept[]; label: (kept: Kept) => string; file: string;
+  // Without onDiscard, as without locks, nothing here can be discarded.
+  onOpen: (kept: Kept) => void; onDiscard?: (kept: Kept) => void;
+}) {
+  return <section className="set-aside" aria-labelledby={id}>
+    <h3 id={id}>{title}</h3>
+    <p className="note">{note}</p>
+    <ul>
+      {kept.map(item => {
+        const name = label(item);
+        return <li key={item.key}>
+          <span>{name}</span>
+          {item.project && <button type="button" className="secondary" aria-label={`Open ${name}`} onClick={() => onOpen(item)}>Open</button>}
+          <button type="button" className="secondary" aria-label={`Download ${name}`}
+            onClick={() => save(new Blob([item.text], { type: 'application/json' }), file)}>Download</button>
+          {onDiscard && <button type="button" className="secondary" aria-label={`Discard ${name}`} onClick={() => onDiscard(item)}>Discard</button>}
+        </li>;
+      })}
+    </ul>
+  </section>;
 }

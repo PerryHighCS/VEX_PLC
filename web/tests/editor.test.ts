@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { discardDraft, discardSetAside, loadDraft, pruneSetAside, storeDraft } from '../src/editor/draft';
+import { browserLocks, discardKept, listOthers, listSetAside, loadDraft, openTab, pruneKept, rereadKept, storeDraft, tabKey, withCopy, type Locks } from '../src/editor/draft';
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
@@ -313,96 +313,246 @@ describe('history', () => {
 
 describe('browser draft', () => {
   // A store like localStorage; a full one refuses new keys.
-  const store = (text?: string, full = false) => {
-    const data = new Map(text === undefined ? [] : [['key', text]]);
+  const store = (entries: [string, string][] = [], full = false) => {
+    const data = new Map(entries);
     return { data, get length() { return data.size; }, key: (n: number) => [...data.keys()][n] ?? null,
       getItem: (key: string) => data.get(key) ?? null, removeItem: (key: string) => { data.delete(key); },
       setItem: (key: string, value: string) => { if (full && !data.has(key)) throw new DOMException('full', 'QuotaExceededError'); data.set(key, value); } };
   };
+  const session = () => { const data = new Map<string, string>(); return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } }; };
+  // Locks shared by every tab in one browser; `others` are held by tabs this test does not run.
+  const locks = (others: string[] = []) => {
+    const held = new Set(others);
+    return { held, tab: (): Locks => ({ held: async () => new Set(held), take: async name => held.has(name) ? false : (held.add(name), true),
+      attempt: async (name, act) => held.has(name) ? null : act() }) };
+  };
+  const ids = (...names: string[]) => () => names.shift()!;
   const now = new Date('2026-12-19T12:00:00Z');
   const later = new Date('2026-12-19T13:00:00Z');
-  const setAsideKey = expect.stringMatching(/^key:set-aside:\d+-[a-z0-9]+$/);
-  it('restores a draft and sets an unreadable one aside', () => {
-    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, kept: true, unsaved: false, setAside: [] });
-    expect(loadDraft(store(saveProject(latchProject())), 'key').project).toEqual(latchProject());
-    const broken = store('{');
-    const loaded = loadDraft(broken, 'key', now);
-    expect(loaded).toEqual({ project: null, unreadable: '{', kept: true, unsaved: false,
-      setAside: [{ key: setAsideKey, stored: JSON.stringify({ text: '{', keptAt: now.toISOString() }), text: '{', keptAt: now.toISOString(), project: null }] });
-    expect(broken.data.has('key:unreadable')).toBe(false);
-    // Loading again keeps one copy.
-    expect(loadDraft(broken, 'key', later).setAside).toEqual(loaded.setAside);
+  const mine = saveProject(latchProject());
+  const setAsideKey = expect.stringMatching(/^base:set-aside:\d+-[a-z0-9]+$/);
+
+  it('keeps a tab on its own draft through a reload, and gives a new tab its own', async () => {
+    const drafts = store();
+    const browser = locks();
+    const first = session();
+    const opened = await openTab(drafts, first, browser.tab(), 'base', { makeId: ids('a') });
+    expect(opened).toEqual({ key: tabKey('base', 'a'), others: [] });
+    storeDraft(drafts, opened.key, mine, true, now);
+    // A second tab, while the first is open, starts its own draft.
+    const second = await openTab(drafts, session(), browser.tab(), 'base', { makeId: ids('b') });
+    expect(second).toEqual({ key: tabKey('base', 'b'), others: [] });
+    // The first tab reloads: the page before lets go of its lock, and it keeps its draft.
+    browser.held.delete(opened.key);
+    expect((await openTab(drafts, first, browser.tab(), 'base', { makeId: ids('c') })).key).toBe(tabKey('base', 'a'));
+    expect(loadDraft(drafts, 'base', tabKey('base', 'a'))).toEqual({ project: latchProject(), unreadable: null, kept: true, unsaved: true, setAside: [] });
   });
-  it('keeps what an older editor set aside, where it cannot overwrite it, until it is discarded', () => {
-    // An older editor could not open a newer draft: it copied it to key:unreadable, then autosaved over the draft.
-    const newer = saveProject({ ...latchProject(), name: 'Newer work' });
-    const drafts = store(saveProject(latchProject()));
-    drafts.data.set('key:unreadable', newer);
-    const first = loadDraft(drafts, 'key', now);
-    expect(first.project).toEqual(latchProject());
-    expect(first.setAside).toEqual([expect.objectContaining({ key: setAsideKey, text: newer, keptAt: now.toISOString(), project: { ...latchProject(), name: 'Newer work' } })]);
-    expect(drafts.data.has('key:unreadable')).toBe(false);
-    // A second rollback sets aside another draft; the first stays, listed first.
-    drafts.data.set('key:unreadable', '{"other": true}');
-    expect(loadDraft(drafts, 'key', later).setAside.map(kept => kept.text)).toEqual([newer, '{"other": true}']);
-    expect(discardSetAside(drafts, first.setAside[0])).toBe(true);
-    expect(loadDraft(drafts, 'key', later).setAside.map(kept => kept.text)).toEqual(['{"other": true}']);
+  it('gives a new tab the latest draft no open tab holds, and lists the rest', async () => {
+    const drafts = store();
+    for (const [id, name, at] of [['old', 'Old', now], ['new', 'New', later], ['open', 'Open', later]] as const)
+      storeDraft(drafts, tabKey('base', id), saveProject({ ...latchProject(), name }), false, at);
+    const browser = locks([tabKey('base', 'open')]);
+    const tab = session();
+    const opened = await openTab(drafts, tab, browser.tab(), 'base', { makeId: ids('x') });
+    expect(opened.key).toBe(tabKey('base', 'new'));
+    expect(opened.others.map(other => [other.key, other.project?.name, other.changed])).toEqual([[tabKey('base', 'old'), 'Old', now.toISOString()]]);
+    expect(tab.data.get('base:tab')).toBe('new');
+    // Another new tab finds the old one; one after that starts its own.
+    expect((await openTab(drafts, session(), browser.tab(), 'base', { makeId: ids('y') })).key).toBe(tabKey('base', 'old'));
+    expect((await openTab(drafts, session(), browser.tab(), 'base', { makeId: ids('z') })).key).toBe(tabKey('base', 'z'));
   });
-  it('discards only the draft that was listed', () => {
-    const drafts = store('{');
-    const [kept] = loadDraft(drafts, 'key', now).setAside;
-    // Another tab discarded it, and a later start set aside a different draft under a new key.
-    drafts.data.delete(kept.key);
-    drafts.data.set('key', '{"different"');
-    expect(discardSetAside(drafts, kept)).toBe(false);
-    const [replacement] = loadDraft(drafts, 'key', later).setAside;
-    expect(replacement.key).not.toBe(kept.key);
-    expect(discardSetAside(drafts, kept)).toBe(false);
-    expect(loadDraft(drafts, 'key', later).setAside.map(item => item.text)).toEqual(['{"different"']);
+  it('passes over a draft discarded before its lock was taken, and counts a draft without its mark as unsaved', async () => {
+    const drafts = store();
+    storeDraft(drafts, tabKey('base', 'older'), mine, true, now);
+    storeDraft(drafts, tabKey('base', 'newer'), mine, true, later);
+    // Another tab discards the newer one just as this tab takes its lock.
+    const browser = locks().tab();
+    const take = browser.take;
+    browser.take = async (name, waitMs) => { if (name === tabKey('base', 'newer')) drafts.data.delete(name); return take(name, waitMs); };
+    expect((await openTab(drafts, session(), browser, 'base', { makeId: ids('x') })).key).toBe(tabKey('base', 'older'));
+    drafts.data.delete(`${tabKey('base', 'older')}:unsaved`);
+    expect(loadDraft(drafts, 'base', tabKey('base', 'older')).unsaved).toBe(true);
   });
-  it('leaves drafts in place, and listed, when the store has no room', () => {
-    const drafts = store('{', true);
-    drafts.data.set('key:unreadable', 'older copy');
-    const loaded = loadDraft(drafts, 'key', now);
-    // Neither copy is lost: the draft stays where it is, not set aside, so autosave must wait.
-    expect(loaded).toMatchObject({ unreadable: '{', kept: false });
-    expect(drafts.data.get('key')).toBe('{');
-    expect(drafts.data.get('key:unreadable')).toBe('older copy');
-    expect(loaded.setAside).toEqual([{ key: 'key:unreadable', stored: 'older copy', text: 'older copy', keptAt: null, project: null }]);
-    expect(discardSetAside(drafts, loaded.setAside[0])).toBe(true);
-    expect(drafts.data.has('key:unreadable')).toBe(false);
-    // With room again, the draft is set aside.
-    const roomy = store('{');
-    expect(loadDraft(roomy, 'key', now).kept).toBe(true);
+  it('starts each tab as a new one when session storage is refused', async () => {
+    const drafts = store();
+    const refused = { getItem: () => { throw new DOMException('denied', 'SecurityError'); }, setItem: () => { throw new DOMException('denied', 'SecurityError'); } };
+    const browser = locks();
+    const first = await openTab(drafts, refused, browser.tab(), 'base', { makeId: ids('a') });
+    storeDraft(drafts, first.key, mine, true, now);
+    const second = await openTab(drafts, refused, browser.tab(), 'base', { makeId: ids('b') });
+    expect([first.key, second.key]).toEqual([tabKey('base', 'a'), tabKey('base', 'b')]);
   });
-  it('drops set-aside drafts of the ladder just kept', () => {
-    const mine = saveProject(latchProject());
-    const drafts = store(mine);
-    // The same ladder, as an older editor wrote it, and a different one.
-    drafts.data.set('key:unreadable', JSON.stringify(JSON.parse(mine)));
-    drafts.data.set('key:set-aside:1-a', JSON.stringify({ text: '{', keptAt: now.toISOString() }));
-    const { setAside } = loadDraft(drafts, 'key', now);
-    expect(setAside).toHaveLength(2);
-    const left = pruneSetAside(drafts, setAside, mine);
-    expect(left.map(item => item.text)).toEqual(['{']);
-    expect(loadDraft(drafts, 'key', later).setAside.map(item => item.text)).toEqual(['{']);
-    // One another tab changed stays.
-    const other = loadDraft(store(mine), 'key', now);
-    expect(pruneSetAside(store(), [{ ...left[0], project: latchProject() }], mine)).toHaveLength(1);
-    expect(other.setAside).toEqual([]);
+  it('passes over drafts that keep nothing', async () => {
+    const drafts = store();
+    storeDraft(drafts, tabKey('base', 'mine'), mine, true, now);
+    storeDraft(drafts, tabKey('base', 'example'), saveProject(blankProject()), false, later);
+    const opened = await openTab(drafts, session(), locks().tab(), 'base', { untouched: [saveProject(blankProject())], makeId: ids('x') });
+    expect(opened).toEqual({ key: tabKey('base', 'mine'), others: [] });
+    expect(drafts.data.has(tabKey('base', 'example'))).toBe(false);
   });
-  it('removes the draft itself for a student who discards it', () => {
-    const drafts = store('{');
-    drafts.data.set('key:unsaved', 'no');
-    discardDraft(drafts, 'key');
+  it('starts a copied tab from a copy of the draft it came from', async () => {
+    const drafts = store();
+    const browser = locks();
+    const parent = session();
+    const { key } = await openTab(drafts, parent, browser.tab(), 'base', { makeId: ids('a') });
+    storeDraft(drafts, key, mine, true, now);
+    const copied = session();
+    copied.data.set('base:tab', parent.data.get('base:tab')!);
+    const copy = await openTab(drafts, copied, browser.tab(), 'base', { makeId: ids('b') });
+    expect(copy).toMatchObject({ key: tabKey('base', 'b'), copied: mine });
+    // Only a reload waits for the page before to let go of the lock; a duplicated tab does not.
+    const waits: number[] = [];
+    const watched = browser.tab();
+    const take = watched.take;
+    watched.take = (name, waitMs) => { waits.push(waitMs); return take(name, waitMs); };
+    const duplicate = session();
+    duplicate.data.set('base:tab', 'a');
+    await openTab(drafts, duplicate, watched, 'base', { makeId: ids('w'), reloading: false });
+    expect(waits[0]).toBe(0);
+    expect(loadDraft(drafts, 'base', copy.key)).toMatchObject({ project: latchProject(), unsaved: true });
+    expect(copied.data.get('base:tab')).toBe('b');
+    // Saved to a file or not, a copy counts as unsaved: its mark cannot be read together with its text.
+    storeDraft(drafts, key, mine, false, later);
+    const again = session();
+    again.data.set('base:tab', 'a');
+    expect(loadDraft(drafts, 'base', (await openTab(drafts, again, browser.tab(), 'base', { makeId: ids('c') })).key).unsaved).toBe(true);
+    // Without room for the copy, the tab still has the ladder to open.
+    const full = store([], true);
+    full.data.set(tabKey('base', 'a'), mine);
+    const crowded = session();
+    crowded.data.set('base:tab', 'a');
+    const squeezed = await openTab(full, crowded, locks([tabKey('base', 'a')]).tab(), 'base', { makeId: ids('d') });
+    expect(squeezed).toMatchObject({ key: tabKey('base', 'd'), copied: mine });
+    expect(full.data.has(tabKey('base', 'd'))).toBe(false);
+  });
+  it('stores a draft\'s time first, so a failed write changes nothing', () => {
+    const drafts = store([], true);
+    expect(() => storeDraft(drafts, 'base:tab:a', mine, true, now)).toThrow();
     expect(drafts.data.size).toBe(0);
   });
-  it('remembers whether the draft was saved to a file', () => {
+  it('sets an unreadable draft aside, once', () => {
+    const drafts = store([['base:tab:a', '{']]);
+    const loaded = loadDraft(drafts, 'base', 'base:tab:a', now);
+    expect(loaded).toEqual({ project: null, unreadable: '{', kept: true, unsaved: false,
+      setAside: [{ key: setAsideKey, stored: JSON.stringify({ text: '{', keptAt: now.toISOString() }), text: '{', keptAt: now.toISOString(), project: null }] });
+    expect(loadDraft(drafts, 'base', 'base:tab:a', later).setAside).toEqual(loaded.setAside);
+    // Without room, it stays where it is, and autosave must wait.
+    expect(loadDraft(store([['base:tab:a', '{']], true), 'base', 'base:tab:a', now)).toMatchObject({ unreadable: '{', kept: false, setAside: [] });
+  });
+  it('discards only the draft that was listed', async () => {
+    const drafts = store([['base:tab:a', '{']]);
+    const [kept] = loadDraft(drafts, 'base', 'base:tab:a', now).setAside;
+    // Another tab discarded it, and a different draft was set aside under a new key.
+    drafts.data.delete(kept.key);
+    drafts.data.set('base:tab:b', '{"different"');
+    const browser = locks().tab();
+    expect(await discardKept(drafts, browser, kept)).toBe(false);
+    const [replacement] = loadDraft(drafts, 'base', 'base:tab:b', later).setAside;
+    expect(replacement.key).not.toBe(kept.key);
+    expect(await discardKept(drafts, browser, kept)).toBe(false);
+    expect(await discardKept(drafts, browser, replacement)).toBe(true);
+    // A closed tab's draft goes with its flags, unless it changed since it was listed.
+    storeDraft(drafts, 'base:tab:c', mine, true, now);
+    storeDraft(drafts, 'base:tab:e', mine, true, later);
+    const [other] = (await openTab(drafts, session(), locks().tab(), 'base', { makeId: ids('d') })).others.filter(item => item.key === 'base:tab:c');
+    expect(other).toBeDefined();
+    storeDraft(drafts, 'base:tab:c', '{"changed": true}', true, later);
+    expect(await discardKept(drafts, browser, other)).toBe(false);
+    const current = { ...other, stored: drafts.data.get('base:tab:c')! };
+    // Nor while a tab has taken it up since it was listed.
+    expect(await discardKept(drafts, locks(['base:tab:c']).tab(), current)).toBe(false);
+    expect(drafts.data.has('base:tab:c')).toBe(true);
+    expect(await discardKept(drafts, browser, current)).toBe(true);
+    expect([...drafts.data.keys()].filter(name => name.startsWith('base:tab:c'))).toEqual([]);
+  });
+  it('opens a copied tab\'s ladder whatever the browser kept of it', () => {
+    const empty = { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] };
+    expect(withCopy(empty, undefined)).toBe(empty);
+    // Readable: it opens, unsaved, even when its unsaved mark was not stored.
+    expect(withCopy({ ...empty, project: latchProject(), unsaved: false }, mine)).toMatchObject({ project: latchProject(), unsaved: true });
+    expect(withCopy(empty, mine)).toMatchObject({ project: latchProject(), unsaved: true });
+    // Unreadable and not stored: it stays, to download or discard, and autosave waits unless a copy is set aside.
+    expect(withCopy(empty, '{')).toMatchObject({ project: null, unreadable: '{', kept: false });
+    const aside = { key: 'base:set-aside:1-a', stored: '', text: '{', keptAt: now.toISOString(), project: null };
+    expect(withCopy({ ...empty, setAside: [aside] }, '{')).toMatchObject({ unreadable: '{', kept: true });
+  });
+  it('leaves no marks behind a draft the browser would not take', async () => {
+    // A store with room for small values only.
+    const tight = store();
+    const set = tight.setItem;
+    tight.setItem = (key: string, value: string) => { if (value.length > 100) throw new DOMException('full', 'QuotaExceededError'); set(key, value); };
+    expect(() => storeDraft(tight, 'base:tab:a', mine, true, now)).toThrow();
+    expect(tight.data.size).toBe(0);
+    // An existing draft keeps its text, and is still this tab's latest.
+    storeDraft(tight, 'base:tab:b', '{}', false, now);
+    expect(() => storeDraft(tight, 'base:tab:b', mine, true, later)).toThrow();
+    expect(tight.data.get('base:tab:b')).toBe('{}');
+    // New text stored without room left for its mark counts as unsaved, whatever the old mark said.
+    const roomy = store();
+    storeDraft(roomy, 'base:tab:c', mine, false, now);
+    const setRoomy = roomy.setItem;
+    roomy.setItem = (key: string, value: string) => { if (key.endsWith(':unsaved')) throw new DOMException('full', 'QuotaExceededError'); setRoomy(key, value); };
+    const edited = saveProject({ ...latchProject(), name: 'Edited' });
+    expect(() => storeDraft(roomy, 'base:tab:c', edited, true, later)).toThrow();
+    expect(loadDraft(roomy, 'base', 'base:tab:c')).toMatchObject({ project: { name: 'Edited' }, unsaved: true });
+    // Marks left without a draft go when a tab starts, unless a tab holds that draft.
+    const drafts = store([['base:tab:gone:changed', now.toISOString()], ['base:tab:gone:unsaved', 'yes'], ['base:tab:held:changed', now.toISOString()]]);
+    await openTab(drafts, session(), locks(['base:tab:held']).tab(), 'base', { makeId: ids('x') });
+    expect([...drafts.data.keys()].filter(name => name.includes('gone') || name.includes('held'))).toEqual(['base:tab:held:changed']);
+  });
+  it('reads a closed tab\'s draft again after a refused discard', async () => {
     const drafts = store();
-    for (const unsaved of [true, false]) {
-      storeDraft(drafts, 'key', saveProject(latchProject()), unsaved);
-      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, kept: true, unsaved, setAside: [] });
-    }
+    storeDraft(drafts, 'base:tab:c', mine, true, now);
+    const listed = { key: 'base:tab:c', stored: mine, text: mine, project: latchProject(), changed: now.toISOString() };
+    storeDraft(drafts, 'base:tab:c', '{"changed": true}', true, later);
+    expect(await rereadKept(drafts, locks().tab(), listed)).toMatchObject({ key: 'base:tab:c', text: '{"changed": true}', changed: later.toISOString(), project: null });
+    expect(await rereadKept(drafts, locks(['base:tab:c']).tab(), listed)).toBeNull();
+    drafts.data.delete('base:tab:c');
+    expect(await rereadKept(drafts, locks().tab(), listed)).toBeNull();
+  });
+  it('drops a closed draft only while this tab\'s draft still holds its ladder', async () => {
+    const drafts = store();
+    storeDraft(drafts, 'base:tab:mine', mine, true, later);
+    storeDraft(drafts, 'base:tab:c', mine, true, now);
+    const closed = { key: 'base:tab:c', stored: mine, text: mine, project: latchProject(), changed: now.toISOString() };
+    // A later autosave replaced this tab's copy before the removal ran: the closed draft stays.
+    storeDraft(drafts, 'base:tab:mine', '{"later": true}', true, later);
+    expect(await pruneKept(drafts, locks().tab(), [closed], [mine], { key: 'base:tab:mine', text: mine })).toHaveLength(1);
+    expect(drafts.data.has('base:tab:c')).toBe(true);
+    storeDraft(drafts, 'base:tab:mine', mine, true, later);
+    expect(await pruneKept(drafts, locks().tab(), [closed], [mine], { key: 'base:tab:mine', text: mine })).toHaveLength(0);
+  });
+  it('lists the drafts no open tab holds, and without locks removes none of them', async () => {
+    const drafts = store();
+    for (const id of ['mine', 'open', 'closed']) storeDraft(drafts, tabKey('base', id), mine, true, now);
+    expect((await listOthers(drafts, locks([tabKey('base', 'open')]).tab(), 'base', tabKey('base', 'mine'))).map(item => item.key)).toEqual([tabKey('base', 'closed')]);
+    // A browser without Web Locks.
+    vi.stubGlobal('navigator', {});
+    const without = browserLocks();
+    vi.unstubAllGlobals();
+    expect(without.shared).toBe(true);
+    const [closed] = (await listOthers(drafts, without, 'base', tabKey('base', 'mine'))).filter(item => item.key === tabKey('base', 'closed'));
+    expect(await discardKept(drafts, without, closed)).toBe(false);
+    expect(await pruneKept(drafts, without, [closed], [mine])).toHaveLength(1);
+    expect(drafts.data.has(tabKey('base', 'closed'))).toBe(true);
+  });
+  it('drops kept drafts of a ladder kept elsewhere', async () => {
+    const drafts = store();
+    // The same ladder, written another way, and a different one.
+    drafts.data.set('base:set-aside:1-a', JSON.stringify({ text: JSON.stringify(JSON.parse(mine)), keptAt: now.toISOString() }));
+    drafts.data.set('base:set-aside:2-b', JSON.stringify({ text: '{', keptAt: later.toISOString() }));
+    const kept = listSetAside(drafts, 'base');
+    const browser = locks().tab();
+    expect((await pruneKept(drafts, browser, kept, [mine])).map(item => item.text)).toEqual(['{']);
+    expect(listSetAside(drafts, 'base').map(item => item.text)).toEqual(['{']);
+    // One another tab changed stays.
+    expect(await pruneKept(store(), browser, [{ ...kept[0], project: latchProject() }], [mine])).toHaveLength(1);
+    // A closed tab's draft that a tab has taken up stays.
+    storeDraft(drafts, 'base:tab:c', mine, false, now);
+    const closed = { key: 'base:tab:c', stored: mine, text: mine, project: latchProject(), changed: now.toISOString() };
+    expect(await pruneKept(drafts, locks(['base:tab:c']).tab(), [closed], [mine])).toHaveLength(1);
+    expect(await pruneKept(drafts, browser, [closed], [mine])).toHaveLength(0);
+    expect(drafts.data.has('base:tab:c')).toBe(false);
   });
 });
 

@@ -21,7 +21,7 @@ The delivery path stays the same: the page bundles the program with the precompi
 | LEDs | VEX 3-wire LEDs are their own output type, available from phase 1 |
 | Motors | Direction is Forward, Reverse, or from a tag, and a motor can be driven by separate forward and reverse tags. Speed and positions can come from integer tags after phase 3 |
 | Load from Brain | Restores the exact diagram. Slots without a diagram cannot be opened |
-| Saving | One autosaved draft in the browser, plus explicit Save and Open for project files |
+| Saving | An autosaved browser draft for each editor tab (2026-12-19), plus explicit Save and Open for project files |
 | MakersDeck | Removed 2026-12-17, with IR v1. The editor covers its functions |
 | Testing programs | On the Brain only at first. Live view is future work |
 | Delivery | Thin end-to-end slice first, then one instruction group at a time |
