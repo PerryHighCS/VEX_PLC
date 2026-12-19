@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
+import { groupOf, hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
@@ -13,6 +13,34 @@ type Change = (change: (project: Project, sel: Selection) => Edit | Project, mer
 const kindsFor = (type: LeafType): TagKind[] =>
   kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && kind === 'input'));
 
+/** Each type as the Inspector lists it: its name, and its IEC name where that differs. */
+const typeNames: Record<LeafType, string> = {
+  no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge (P)', falling: 'Falling edge (N)',
+  eq: 'Equal (=)', ne: 'Not equal (≠)', gt: 'Greater than (>)', ge: 'Greater or equal (≥)', lt: 'Less than (<)', le: 'Less or equal (≤)',
+  coil: 'Coil', set: 'Set (S)', reset: 'Reset (R)', move: 'Move',
+  add: 'Add (ADD)', sub: 'Subtract (SUB)', mul: 'Multiply (MUL)', div: 'Divide (DIV)', mod: 'Modulo (MOD)', abs: 'Absolute value (ABS)',
+  ton: 'On-delay timer (TON)', tof: 'Off-delay timer (TOF)', tp: 'Pulse timer (TP)', ctu: 'Count up (CTU)', ctd: 'Count down (CTD)',
+  res: 'Reset timer or counter (RES)',
+};
+/** What the selected type does, shown below the list. */
+const typeHelp: Record<LeafType, string> = {
+  no: 'On when the tag is on.', nc: 'On when the tag is off.',
+  rising: 'On for one scan when the tag turns on.', falling: 'On for one scan when the tag turns off.',
+  eq: 'On while the tag equals the value.', ne: 'On while the tag does not equal the value.',
+  gt: 'On while the tag is greater than the value.', ge: 'On while the tag is greater than or equal to the value.',
+  lt: 'On while the tag is less than the value.', le: 'On while the tag is less than or equal to the value.',
+  coil: 'On while the rung is on.', set: 'Turns the tag on and leaves it on.', reset: 'Turns the tag off and leaves it off.',
+  move: "Copies the value into an integer tag or a counter's count while the rung is on.",
+  add: 'Stores a + b while the rung is on.', sub: 'Stores a − b while the rung is on.', mul: 'Stores a × b while the rung is on.',
+  div: 'Stores a ÷ b, rounded toward zero, while the rung is on. Dividing by 0 stops the program.',
+  mod: "Stores the remainder of a ÷ b, with a's sign, while the rung is on. Dividing by 0 stops the program.",
+  abs: 'Stores a without its minus sign while the rung is on.',
+  ton: 'Done once the rung has been on for the preset.', tof: 'Done while the rung is on, and for the preset after it turns off.',
+  tp: 'Done for the preset from each time the rung turns on.',
+  ctu: 'Counts up each time the rung turns on. Done once the count reaches the preset.',
+  ctd: 'Counts down each time the rung turns on. Done once the count reaches 0.',
+  res: 'While the rung is on, resets a timer, sets an up counter to 0, or loads a down counter\'s preset.',
+};
 /** What each value of a math coil is called. */
 const mathLabels: Record<string, [string, string]> = {
   add: ['Add', 'and'], sub: ['Start with', 'Subtract'], mul: ['Multiply', 'by'], div: ['Divide', 'by'], mod: ['Remainder of', 'divided by'],
@@ -73,46 +101,12 @@ export default function Inspector({ project, sel, problems, warnings, editField,
         kinds={kindsFor(leaf.type)}
         onPick={tag => onChange(current => updateLeaf(current, leaf.id, { tag }))}
         onCreate={(name, role) => onChange(current => updateLeaf(addTag(current, name, role), leaf.id, { tag: name }))} />
-      <label htmlFor="element-type">{isCoilType(leaf.type) ? 'Coil type' : 'Contact type'}</label>
-      <select id="element-type" value={leaf.type} onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
-        {isCoilType(leaf.type) ? <>
-          <option value="coil">Coil (on while the rung is on)</option>
-          <option value="set">Set (turns the tag on and leaves it on)</option>
-          <option value="reset">Reset (turns the tag off and leaves it off)</option>
-          <option value="move">Move (copies a value into an integer tag or a counter's count while the rung is on)</option>
-          <optgroup label="Math (stores the result while the rung is on)">
-            <option value="add">Add, ADD (a + b)</option>
-            <option value="sub">Subtract, SUB (a − b)</option>
-            <option value="mul">Multiply, MUL (a × b)</option>
-            <option value="div">Divide, DIV (a ÷ b, rounded toward zero; dividing by 0 stops the program)</option>
-            <option value="mod">Modulo, MOD (the remainder of a ÷ b, with a's sign; dividing by 0 stops the program)</option>
-            <option value="abs">Absolute value, ABS (a without its minus sign)</option>
-          </optgroup>
-          <optgroup label="Timers (the rung is the timer's input)">
-            <option value="ton">On-delay, TON (on once the rung has been on for the preset)</option>
-            <option value="tof">Off-delay, TOF (stays on for the preset after the rung turns off)</option>
-            <option value="tp">Pulse, TP (on for the preset when the rung turns on)</option>
-          </optgroup>
-          <optgroup label="Counters (count each time the rung turns on)">
-            <option value="ctu">Count up, CTU (done once the count reaches the preset)</option>
-            <option value="ctd">Count down, CTD (done once the count reaches 0)</option>
-          </optgroup>
-          <option value="res">Reset, RES (resets a timer, or a counter to 0, or a down counter to its preset)</option>
-        </> : <>
-          <option value="no">Normally open (on when the tag is on)</option>
-          <option value="nc">Normally closed (on when the tag is off)</option>
-          <option value="rising">Rising edge (on for one scan when the tag turns on)</option>
-          <option value="falling">Falling edge (on for one scan when the tag turns off)</option>
-          <optgroup label="Compare a number">
-            <option value="eq">Equal (=)</option>
-            <option value="ne">Not equal (≠)</option>
-            <option value="gt">Greater than (&gt;)</option>
-            <option value="ge">Greater or equal (≥)</option>
-            <option value="lt">Less than (&lt;)</option>
-            <option value="le">Less or equal (≤)</option>
-          </optgroup>
-        </>}
+      <label htmlFor="element-type">{groupOf(leaf.type).label} type</label>
+      <select id="element-type" aria-describedby="element-type-help" value={leaf.type}
+        onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
+        {groupOf(leaf.type).types.map(type => <option key={type} value={type}>{typeNames[type]}</option>)}
       </select>
+      <p id="element-type-help" className="note">{typeHelp[leaf.type]}</p>
       {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
       {hasValue2(leaf.type) && <ValueField project={project} leaf={leaf} field="value2" onChange={onChange} />}
       {isMathType(leaf.type) && <p className="note">Results stop at the limits, {integerRange.min.toLocaleString('en-US')} and {integerRange.max.toLocaleString('en-US')}.</p>}
