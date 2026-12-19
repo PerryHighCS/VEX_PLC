@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
-import { discardSetAside, loadDraft, setAsideLimit, storeDraft } from '../src/editor/draft';
+import { discardDraft, discardSetAside, loadDraft, storeDraft } from '../src/editor/draft';
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
@@ -312,21 +312,26 @@ describe('history', () => {
 });
 
 describe('browser draft', () => {
-  const store = (text?: string) => {
+  // A store like localStorage; a full one refuses new keys.
+  const store = (text?: string, full = false) => {
     const data = new Map(text === undefined ? [] : [['key', text]]);
-    return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); },
-      removeItem: (key: string) => { data.delete(key); } };
+    return { data, get length() { return data.size; }, key: (n: number) => [...data.keys()][n] ?? null,
+      getItem: (key: string) => data.get(key) ?? null, removeItem: (key: string) => { data.delete(key); },
+      setItem: (key: string, value: string) => { if (full && !data.has(key)) throw new DOMException('full', 'QuotaExceededError'); data.set(key, value); } };
   };
   const now = new Date('2026-12-19T12:00:00Z');
+  const later = new Date('2026-12-19T13:00:00Z');
+  const setAsideKey = expect.stringMatching(/^key:set-aside:\d+-[a-z0-9]+$/);
   it('restores a draft and sets an unreadable one aside', () => {
-    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, unsaved: false, setAside: [] });
+    expect(loadDraft(store(), 'key')).toEqual({ project: null, unreadable: null, kept: true, unsaved: false, setAside: [] });
     expect(loadDraft(store(saveProject(latchProject())), 'key').project).toEqual(latchProject());
     const broken = store('{');
-    expect(loadDraft(broken, 'key', now)).toEqual({ project: null, unreadable: '{', unsaved: false,
-      setAside: [{ key: 'key:set-aside:1', text: '{', keptAt: now.toISOString(), project: null }] });
+    const loaded = loadDraft(broken, 'key', now);
+    expect(loaded).toEqual({ project: null, unreadable: '{', kept: true, unsaved: false,
+      setAside: [{ key: setAsideKey, stored: JSON.stringify({ text: '{', keptAt: now.toISOString() }), text: '{', keptAt: now.toISOString(), project: null }] });
     expect(broken.data.has('key:unreadable')).toBe(false);
     // Loading again keeps one copy.
-    expect(loadDraft(broken, 'key', now).setAside).toHaveLength(1);
+    expect(loadDraft(broken, 'key', later).setAside).toEqual(loaded.setAside);
   });
   it('keeps what an older editor set aside, where it cannot overwrite it, until it is discarded', () => {
     // An older editor could not open a newer draft: it copied it to key:unreadable, then autosaved over the draft.
@@ -335,27 +340,52 @@ describe('browser draft', () => {
     drafts.data.set('key:unreadable', newer);
     const first = loadDraft(drafts, 'key', now);
     expect(first.project).toEqual(latchProject());
-    expect(first.setAside).toEqual([{ key: 'key:set-aside:1', text: newer, keptAt: now.toISOString(), project: { ...latchProject(), name: 'Newer work' } }]);
+    expect(first.setAside).toEqual([expect.objectContaining({ key: setAsideKey, text: newer, keptAt: now.toISOString(), project: { ...latchProject(), name: 'Newer work' } })]);
     expect(drafts.data.has('key:unreadable')).toBe(false);
-    // A second rollback sets aside another draft; the first stays.
+    // A second rollback sets aside another draft; the first stays, listed first.
     drafts.data.set('key:unreadable', '{"other": true}');
-    expect(loadDraft(drafts, 'key', now).setAside.map(kept => kept.text)).toEqual([newer, '{"other": true}']);
-    discardSetAside(drafts, first.setAside[0]);
-    expect(loadDraft(drafts, 'key', now).setAside.map(kept => kept.text)).toEqual(['{"other": true}']);
+    expect(loadDraft(drafts, 'key', later).setAside.map(kept => kept.text)).toEqual([newer, '{"other": true}']);
+    expect(discardSetAside(drafts, first.setAside[0])).toBe(true);
+    expect(loadDraft(drafts, 'key', later).setAside.map(kept => kept.text)).toEqual(['{"other": true}']);
   });
-  it('leaves a draft where it is when every set-aside place is taken', () => {
+  it('discards only the draft that was listed', () => {
     const drafts = store('{');
-    for (let n = 1; n <= setAsideLimit; ++n) drafts.data.set(`key:set-aside:${n}`, JSON.stringify({ text: `old ${n}`, keptAt: now.toISOString() }));
+    const [kept] = loadDraft(drafts, 'key', now).setAside;
+    // Another tab discarded it, and a later start set aside a different draft under a new key.
+    drafts.data.delete(kept.key);
+    drafts.data.set('key', '{"different"');
+    expect(discardSetAside(drafts, kept)).toBe(false);
+    const [replacement] = loadDraft(drafts, 'key', later).setAside;
+    expect(replacement.key).not.toBe(kept.key);
+    expect(discardSetAside(drafts, kept)).toBe(false);
+    expect(loadDraft(drafts, 'key', later).setAside.map(item => item.text)).toEqual(['{"different"']);
+  });
+  it('leaves drafts in place, and listed, when the store has no room', () => {
+    const drafts = store('{', true);
+    drafts.data.set('key:unreadable', 'older copy');
     const loaded = loadDraft(drafts, 'key', now);
-    expect(loaded.unreadable).toBe('{');
-    expect(loaded.setAside).toHaveLength(setAsideLimit);
-    expect(drafts.data.get('key:unreadable')).toBe('{');
+    // Neither copy is lost: the draft stays where it is, not set aside, so autosave must wait.
+    expect(loaded).toMatchObject({ unreadable: '{', kept: false });
+    expect(drafts.data.get('key')).toBe('{');
+    expect(drafts.data.get('key:unreadable')).toBe('older copy');
+    expect(loaded.setAside).toEqual([{ key: 'key:unreadable', stored: 'older copy', text: 'older copy', keptAt: null, project: null }]);
+    expect(discardSetAside(drafts, loaded.setAside[0])).toBe(true);
+    expect(drafts.data.has('key:unreadable')).toBe(false);
+    // With room again, the draft is set aside.
+    const roomy = store('{');
+    expect(loadDraft(roomy, 'key', now).kept).toBe(true);
+  });
+  it('removes the draft itself for a student who discards it', () => {
+    const drafts = store('{');
+    drafts.data.set('key:unsaved', 'no');
+    discardDraft(drafts, 'key');
+    expect(drafts.data.size).toBe(0);
   });
   it('remembers whether the draft was saved to a file', () => {
     const drafts = store();
     for (const unsaved of [true, false]) {
       storeDraft(drafts, 'key', saveProject(latchProject()), unsaved);
-      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, unsaved, setAside: [] });
+      expect(loadDraft(drafts, 'key')).toEqual({ project: latchProject(), unreadable: null, kept: true, unsaved, setAside: [] });
     }
   });
 });
