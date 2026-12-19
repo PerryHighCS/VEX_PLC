@@ -36,6 +36,8 @@ const base = draftBase(import.meta.env.BASE_URL);
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
 const locks = browserLocks();
+// How often an open tab reads the list of closed tabs' drafts again.
+const refreshMs = 5000;
 /** Whether this page is a reload, rather than a duplicated or restored tab. Unknown counts as a reload, which only waits. */
 function reloaded() {
   try {
@@ -100,7 +102,10 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
       })().catch(() => { /* The list stays as it was. */ });
     };
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    // A closed tab lets go of its lock a moment after it closes, perhaps after this tab is back in focus, and a tab in
+    // another window may close while this one keeps focus: so the list is also read again every few seconds.
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, refreshMs);
+    return () => { window.removeEventListener('focus', refresh); clearInterval(timer); };
   }, [key]);
   const [discardingKept, setDiscardingKept] = useState<{ kept: Kept; other: boolean } | null>(null);
   // The draft this editor could not open, until the student changes something or discards it. Without a copy set

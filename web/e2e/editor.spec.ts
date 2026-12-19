@@ -992,6 +992,19 @@ test('lists a tab\'s draft once that tab closes, when this one is back in focus'
   await expect(list.getByRole('listitem').filter({ hasText: 'Same' })).toHaveCount(0);
 });
 
+test('lists a closed tab\'s draft within seconds, without a return to focus', async ({ context, page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  const other = await context.newPage();
+  await other.goto('./');
+  await menu(other, 'Load example', 'Motor latch');
+  await other.getByLabel('Program name').fill('Side by side');
+  await other.getByLabel('Program name').press('Enter');
+  await expect.poll(() => other.evaluate(() => Object.values(localStorage).some(text => text.includes('"Side by side"')))).toBe(true);
+  await other.close();
+  await expect(page.getByRole('region', { name: 'Other drafts in this browser' }).getByRole('listitem')).toContainText('Side by side', { timeout: 12000 });
+});
+
 test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) => {
   await page.goto('./');
   const notice = page.getByText("This browser cannot keep each tab's draft apart.");
