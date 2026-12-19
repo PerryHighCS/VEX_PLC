@@ -3,7 +3,7 @@ import { createAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, Assignments } from '../hardware/types';
 import { onlyFields, record, rejectDuplicateKeys, requireValid, wellFormed } from '../ir/strict';
 import { limits } from '../ir/types';
-import { coilTypes, contactTypes, integerRange, isIntegerType, projectLimits, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+import { coilTypes, contactTypes, hasValue, integerRange, projectLimits, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
   type Rung } from './types';
 
 export type OpenedProject = { ok: true; project: Project } | { ok: false; message: string };
@@ -86,17 +86,22 @@ function readProject(data: unknown): Project {
   requireValid(Array.isArray(root.tags) && root.tags.length <= projectLimits.tags, 'The project has too many tags.');
   const roles = new Map<string, ProjectTag['role']>();
   const tags = root.tags.map((value: unknown): ProjectTag => {
-    // A bit has no type or start value; an integer tag has both, and is internal.
-    const integer = record(value) && Object.hasOwn(value, 'type');
-    const tag = object(value, integer ? ['name', 'role', 'comment', 'type', 'initial'] : ['name', 'role', 'comment'], 'Tag');
+    // A bit has no type or start value; an integer tag has both, and a timer or counter a type alone. Each is internal.
+    const typed = record(value) && Object.hasOwn(value, 'type');
+    const integer = typed && value.type === 'int';
+    const block = typed && (value.type === 'timer' || value.type === 'counter');
+    // An unknown type keeps any field, so the error names the type rather than a field it brings.
+    const tag = object(value, integer || (typed && !block) ? ['name', 'role', 'comment', 'type', 'initial'] : typed ? ['name', 'role', 'comment', 'type'] : ['name', 'role', 'comment'], 'Tag');
     requireValid(validName(tag.name), 'A tag name is invalid.');
     requireValid(!roles.has(tag.name), `Duplicate tag: ${tag.name}.`);
     requireValid(tag.role === 'input' || tag.role === 'output' || tag.role === 'internal', `Tag ${tag.name}: invalid role.`);
     roles.set(tag.name, tag.role);
     const read: ProjectTag = { name: tag.name, role: tag.role, comment: comment(tag.comment, `Tag ${tag.name}`) };
-    if (!integer) return read;
-    requireValid(tag.type === 'int', `Tag ${tag.name}: unsupported type.`);
-    requireValid(tag.role === 'internal', `Tag ${tag.name}: integer tags must be internal.`);
+    if (!typed) return read;
+    requireValid(tag.type === 'int' || tag.type === 'timer' || tag.type === 'counter', `Tag ${tag.name}: unsupported type.`);
+    const kind = tag.type === 'int' ? 'integer' : tag.type;
+    requireValid(tag.role === 'internal', `Tag ${tag.name}: ${kind} tags must be internal.`);
+    if (!integer) return { ...read, type: tag.type as 'timer' | 'counter' };
     requireValid(wholeNumber(tag.initial), `Tag ${tag.name}: the start value must be a whole number from ${integerRange.min} to ${integerRange.max}.`);
     return { ...read, type: 'int', initial: tag.initial as number };
   });
@@ -123,8 +128,8 @@ function readProject(data: unknown): Project {
       }
       requireValid([...contactTypes, ...coilTypes].includes(value.type as LeafType),
         `${label}: unsupported element ${String(value.type)}.`);
-      // Compare contacts and MOVE coils also have a value: a whole number, or a tag's name.
-      const valued = isIntegerType(value.type as LeafType);
+      // Compare contacts, MOVE coils, and timer and counter coils also have a value: a whole number, or a tag's name.
+      const valued = hasValue(value.type as LeafType);
       const leaf = object(value, valued ? ['type', 'id', 'tag', 'value'] : ['type', 'id', 'tag'], `${label} element`);
       const id = readId(leaf.id);
       const known = (name: unknown) => name === '' || (typeof name === 'string' && roles.has(name));

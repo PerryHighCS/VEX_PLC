@@ -1,30 +1,31 @@
 import type { RefObject } from 'react';
-import { isCoilType, isIntegerType, type Leaf, type LeafType, type Project } from '../project/types';
+import { hasValue, isCoilType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
-  type Edit, type Selection, type Side, type TagKind } from './edit';
+  kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
 import { LeafSymbol, leafNames } from './LadderCanvas';
 import TagPicker from './TagPicker';
 import { readWhole, wholeProblem } from './Tags';
 
 type Change = (change: (project: Project, sel: Selection) => Edit | Project, merge?: string) => void;
 
-/** The kinds of tag an element's own tag can be. */
+/** The kinds of tag an element's own tag can be. A coil cannot write an input. */
 const kindsFor = (type: LeafType): TagKind[] =>
-  isIntegerType(type) ? ['integer'] : isCoilType(type) ? ['output', 'internal'] : ['input', 'output', 'internal'];
+  kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && kind === 'input'));
 
-/** A compare's other side, or what a Move copies: a whole number, or an integer tag. */
+/** A compare's other side, what a Move copies, or a timer's or counter's preset: a whole number, or a tag with one. */
 function ValueField({ project, leaf, onChange }: { project: Project; leaf: Leaf; onChange: Change }) {
-  const label = leaf.type === 'move' ? 'Value to move' : 'Compared with';
+  const label = leaf.type === 'move' ? 'Value to move' : isTimerType(leaf.type) ? 'Preset (milliseconds)' :
+    isCounterType(leaf.type) ? 'Preset' : 'Compared with';
   const fromTag = typeof leaf.value === 'string';
   const set = (value: number | string) => onChange(current => updateLeaf(current, leaf.id, { value }));
   return <fieldset className="value-field">
     <legend>{label}</legend>
     <select aria-label={`${label}: a number or a tag`} value={fromTag ? 'tag' : 'number'} onChange={event => set(event.target.value === 'tag' ? '' : 0)}>
       <option value="number">A number</option>
-      <option value="tag">An integer tag</option>
+      <option value="tag">A tag</option>
     </select>
-    {fromTag ? <TagPicker key={`${leaf.id}:value`} project={project} value={leaf.value as string} kinds={['integer']} label={`${label} tag`}
+    {fromTag ? <TagPicker key={`${leaf.id}:value`} project={project} value={leaf.value as string} kinds={kindsOf(valueClasses)} label={`${label} tag`}
       onPick={set} onCreate={(name, kind) => onChange(current => updateLeaf(addTag(current, name, kind), leaf.id, { value: name }))} /> :
       <CommitField key={`${leaf.id}:number`} label={`${label}, number`} value={String(leaf.value ?? 0)} onCommit={text => {
         const number = readWhole(text);
@@ -69,13 +70,23 @@ export default function Inspector({ project, sel, problems, warnings, editField,
           <option value="coil">Coil (on while the rung is on)</option>
           <option value="set">Set (turns the tag on and leaves it on)</option>
           <option value="reset">Reset (turns the tag off and leaves it off)</option>
-          <option value="move">Move (copies a value into an integer tag while the rung is on)</option>
+          <option value="move">Move (copies a value into an integer tag or a counter's count while the rung is on)</option>
+          <optgroup label="Timers (the rung is the timer's input)">
+            <option value="ton">On-delay, TON (on once the rung has been on for the preset)</option>
+            <option value="tof">Off-delay, TOF (stays on for the preset after the rung turns off)</option>
+            <option value="tp">Pulse, TP (on for the preset when the rung turns on)</option>
+          </optgroup>
+          <optgroup label="Counters (count each time the rung turns on)">
+            <option value="ctu">Count up, CTU (done once the count reaches the preset)</option>
+            <option value="ctd">Count down, CTD (done once the count reaches 0)</option>
+          </optgroup>
+          <option value="res">Reset, RES (resets a timer, or a counter to 0, or a down counter to its preset)</option>
         </> : <>
           <option value="no">Normally open (on when the tag is on)</option>
           <option value="nc">Normally closed (on when the tag is off)</option>
           <option value="rising">Rising edge (on for one scan when the tag turns on)</option>
           <option value="falling">Falling edge (on for one scan when the tag turns off)</option>
-          <optgroup label="Compare an integer tag">
+          <optgroup label="Compare a number">
             <option value="eq">Equal (=)</option>
             <option value="ne">Not equal (≠)</option>
             <option value="gt">Greater than (&gt;)</option>
@@ -85,7 +96,7 @@ export default function Inspector({ project, sel, problems, warnings, editField,
           </optgroup>
         </>}
       </select>
-      {isIntegerType(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
+      {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

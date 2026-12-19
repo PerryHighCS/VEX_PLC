@@ -180,19 +180,19 @@ describe('integer tags, compares, and Move', () => {
     expect(diagnostics([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Count')]])).toContainEqual(
       { message: 'Count is an integer tag. Test it with a compare contact, or set it with a Move coil.', sourceId: 2 });
     expect(diagnostics([[valued('gt', 1, 'I0', 1), leaf('coil', 2, 'Q0')]])).toContainEqual(
-      { message: 'I0 is a bit. A compare needs an integer tag.', sourceId: 1 });
+      { message: 'I0 is a bit. A compare needs an integer, timer, or counter tag.', sourceId: 1 });
     expect(diagnostics([[leaf('no', 1, 'I0'), valued('move', 2, 'M0', 1)]])).toContainEqual(
-      { message: 'M0 is a bit. A Move coil needs an integer tag.', sourceId: 2 });
+      { message: 'M0 is a bit. A Move coil needs an integer or counter tag.', sourceId: 2 });
     expect(diagnostics([[valued('gt', 1, 'Count', 'I1'), leaf('coil', 2, 'Q0')]])).toContainEqual(
-      { message: 'I1 is a bit. The value needs an integer tag or a number.', sourceId: 1 });
+      { message: 'I1 is a bit. The value needs an integer, timer, or counter tag, or a number.', sourceId: 1 });
   });
   it('asks for unfinished compares and Moves', () => {
     expect(diagnostics([[valued('eq', 1, '', 1), leaf('coil', 2, 'Q0')]])).toContainEqual(
-      { message: 'Choose an integer tag for this contact.', sourceId: 1 });
+      { message: 'Choose an integer, timer, or counter tag for this contact.', sourceId: 1 });
     expect(diagnostics([[leaf('no', 1, 'I0'), valued('move', 2, '', 1)]])).toContainEqual(
-      { message: 'Choose an integer tag for this coil.', sourceId: 2 });
+      { message: 'Choose an integer or counter tag for this coil.', sourceId: 2 });
     expect(diagnostics([[valued('eq', 1, 'Count', ''), leaf('coil', 2, 'Q0')]])).toContainEqual(
-      { message: 'Choose an integer tag for the value, or use a number.', sourceId: 1 });
+      { message: 'Choose an integer, timer, or counter tag for the value, or use a number.', sourceId: 1 });
     expect(diagnostics([[valued('eq', 1, 'Count', 'Gone'), leaf('coil', 2, 'Q0')]])).toContainEqual(
       { message: 'Tag Gone does not exist.', sourceId: 1 });
   });
@@ -207,5 +207,92 @@ describe('integer tags, compares, and Move', () => {
     const source = project([[valued('gt', 1, 'Count', 0), leaf('coil', 2, 'Q0')]], [...names, 'Count'], integers);
     const result = compileProject({ ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor', direction: 'tag', directionTag: 'Count' } } });
     expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: "Count is an integer tag. A motor's direction or stop mode needs a bit." });
+  });
+});
+
+describe('timers, counters, and Reset coils', () => {
+  const names = ['I0', 'I1', 'Q0', 'M0', 'Count', 'Delay', 'Hits'];
+  const types = { Count: 4, Delay: 'timer', Hits: 'counter' } as const;
+  const compile = (rungs: Element[][], hardware = {}) => {
+    const source = project(rungs, names, types);
+    return compileProject({ ...source, hardware: { ...source.hardware, ...hardware } });
+  };
+  const diagnostics = (rungs: Element[][]) => {
+    const result = compile(rungs);
+    return result.ok ? [] : result.diagnostics;
+  };
+  const running = [[leaf('no', 1, 'I0'), valued('ton', 2, 'Delay', 1500)], [leaf('no', 3, 'I1'), valued('ctu', 4, 'Hits', 'Count')]];
+  it('emits each timer and counter coil, Reset, and their declarations', () => {
+    const coils = (['ton', 'tof', 'tp'] as const).map((type, i) => {
+      const one = compile([[leaf('no', 1, 'I0'), valued(type, 2, 'Delay', 100 * i)], running[1]]);
+      return one.ok ? one.program.networks[0].evaluate.at(-1) : null;
+    });
+    expect(coils).toEqual([['TON', 'Delay', 0], ['TOF', 'Delay', 100], ['TP', 'Delay', 200]]);
+    const down = compile([running[0], [leaf('no', 3, 'I1'), valued('ctd', 4, 'Hits', -1)]]);
+    expect(down.ok && down.program.networks[1].evaluate.at(-1)).toEqual(['CTD', 'Hits', -1]);
+    const result = compile([
+      ...running,
+      [leaf('nc', 5, 'I1'), branch([leaf('res', 6, 'Delay')], [leaf('res', 7, 'Hits')])],
+      [leaf('no', 8, 'Delay'), valued('gt', 9, 'Hits', 'Delay'), leaf('coil', 10, 'Q0')],
+      [leaf('rising', 11, 'Hits'), valued('move', 12, 'Hits', 'Delay')],
+    ]);
+    expect(result.ok ? [] : result.diagnostics).toEqual([]);
+    if (!result.ok) return;
+    expect(result.program.tags.filter(tag => tag.type !== 'bool')).toEqual([
+      { name: 'Count', type: 'int', role: 'internal', initial: 4 },
+      { name: 'Delay', type: 'timer', role: 'internal' }, { name: 'Hits', type: 'counter', role: 'internal' },
+    ]);
+    expect(result.program.networks.map(network => network.evaluate)).toEqual([
+      [['CONST', true], ['READ', 'I0'], ['AND'], ['TON', 'Delay', 1500]],
+      [['CONST', true], ['READ', 'I1'], ['AND'], ['CTU', 'Hits', 'Count']],
+      [['CONST', true], ['READ', 'I1'], ['NOT'], ['AND'], ['DUP'], ['RES', 'Delay'], ['RES', 'Hits']],
+      [['CONST', true], ['READ', 'Delay'], ['AND'], ['GT', 'Hits', 'Delay'], ['AND'], ['WRITE', 'Q0']],
+      [['CONST', true], ['READ', 'Hits'], ['RISE'], ['AND'], ['MOVE', 'Delay', 'Hits']],
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
+  it('does not warn when a done bit or count is read above the rung that runs it', () => {
+    const result = compile([
+      [leaf('no', 1, 'Delay'), valued('lt', 2, 'Hits', 3), leaf('coil', 3, 'Q0')],
+      ...running,
+      [leaf('no', 5, 'M0'), valued('move', 6, 'Hits', 0)],
+      [leaf('no', 7, 'I0'), leaf('coil', 8, 'M0')],
+    ]);
+    // Only the bit M0, read above its coil, warns.
+    expect(result.warnings.map(warning => warning.sourceId)).toEqual([5]);
+  });
+  it('needs exactly one coil to run each timer and counter', () => {
+    expect(diagnostics([[leaf('no', 1, 'Delay'), leaf('coil', 2, 'Q0')], running[1]])).toContainEqual(
+      { message: 'No timer coil runs Delay.', sourceId: 1 });
+    expect(diagnostics([running[0], [leaf('no', 3, 'I1'), leaf('res', 4, 'Hits')]])).toContainEqual(
+      { message: 'No counter coil counts Hits.', sourceId: 4 });
+    expect(diagnostics([...running, [leaf('no', 5, 'I1'), valued('tof', 6, 'Delay', 1)]])).toContainEqual(
+      { message: 'Another timer coil already runs Delay. A timer has one timer coil.', sourceId: 6 });
+    expect(diagnostics([...running, [leaf('no', 5, 'I1'), valued('ctd', 6, 'Hits', 1)]])).toContainEqual(
+      { message: 'Another counter coil already counts Hits. A counter has one counter coil.', sourceId: 6 });
+  });
+  it('names a tag used with the wrong type', () => {
+    const wrong = (rungs: Element[][], message: string, sourceId: number) => expect(diagnostics([...running, ...rungs])).toContainEqual({ message, sourceId });
+    wrong([[leaf('no', 5, 'I0'), leaf('coil', 6, 'Delay')]], 'Delay is a timer. Run it with a timer coil, or reset it with a Reset coil.', 6);
+    wrong([[leaf('no', 5, 'I0'), leaf('set', 6, 'Hits')]], 'Hits is a counter. Run it with a counter coil, reset it with a Reset coil, or set its count with a Move coil.', 6);
+    wrong([[leaf('no', 5, 'I0'), valued('ton', 6, 'Hits', 1)]], 'Hits is a counter. A timer coil needs a timer tag.', 6);
+    wrong([[leaf('no', 5, 'I0'), valued('ctu', 6, 'Count', 1)]], 'Count is an integer tag. A counter coil needs a counter tag.', 6);
+    wrong([[leaf('no', 5, 'I0'), leaf('res', 6, 'Count')]], 'Count is an integer tag. A Reset coil needs a timer or counter tag.', 6);
+    wrong([[leaf('no', 5, 'I0'), valued('move', 6, 'Delay', 1)]], 'Delay is a timer. A Move coil needs an integer or counter tag.', 6);
+    wrong([[leaf('no', 5, 'I0'), valued('ton', 6, 'Delay', 'M0')]], 'M0 is a bit. The preset needs an integer, timer, or counter tag, or a number.', 6);
+  });
+  it('asks for unfinished timer, counter, and Reset coils', () => {
+    expect(diagnostics([[leaf('no', 1, 'I0'), valued('ton', 2, '', 1)]])).toContainEqual({ message: 'Choose a timer tag for this coil.', sourceId: 2 });
+    expect(diagnostics([[leaf('no', 1, 'I0'), valued('ctu', 2, '', 1)]])).toContainEqual({ message: 'Choose a counter tag for this coil.', sourceId: 2 });
+    expect(diagnostics([[leaf('no', 1, 'I0'), leaf('res', 2, '')]])).toContainEqual({ message: 'Choose a timer or counter tag for this coil.', sourceId: 2 });
+    expect(diagnostics([[leaf('no', 1, 'I0'), valued('ton', 2, 'Delay', '')]])).toContainEqual(
+      { message: 'Choose an integer, timer, or counter tag for the preset, or use a number.', sourceId: 2 });
+  });
+  it('refuses a timer or counter as a motor direction or stop mode', () => {
+    const motor = (setting: object) => ({ Q0: { ...project([], ['Q0']).hardware.Q0, device: 'motor', ...setting } });
+    const direction = compile([...running, [leaf('no', 5, 'Delay'), leaf('coil', 6, 'Q0')]], motor({ direction: 'tag', directionTag: 'Delay' }));
+    expect(direction.ok ? [] : direction.diagnostics).toContainEqual({ message: "Delay is a timer. A motor's direction or stop mode needs a bit." });
+    const stop = compile([...running, [leaf('no', 5, 'Hits'), leaf('coil', 6, 'Q0')]], motor({ stopMode: 'tag', stopTag: 'Hits' }));
+    expect(stop.ok ? [] : stop.diagnostics).toContainEqual({ message: "Hits is a counter. A motor's direction or stop mode needs a bit." });
   });
 });

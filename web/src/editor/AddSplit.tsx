@@ -56,7 +56,7 @@ export default function AddSplit<T extends LeafType>({ kind, types, current, onA
     };
   }, []);
   return <div className="split" role="group" aria-label={kind === 'contact' ? 'Contact' : 'Coil'}>
-    <button ref={main} type="button" className="secondary split-main" title={`Add a ${shortNames[current].toLowerCase()} ${kind}`}
+    <button ref={main} type="button" className="secondary split-main" title={`Add ${/^[aeiou]/i.test(shortNames[current]) ? 'an' : 'a'} ${shortNames[current].toLowerCase()} ${kind}`}
       onClick={() => onAdd(current)}><LeafSymbol type={current} />{shortNames[current]}</button>
     <button ref={arrow} type="button" className="secondary split-arrow" aria-label={`Choose ${kind} type`} title={`Choose ${kind} type`}
       popoverTarget={id}>

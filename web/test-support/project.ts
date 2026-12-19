@@ -8,11 +8,17 @@ export const leaf = (type: Leaf['type'], id: number, tag: string): Leaf => ({ ty
 export const valued = (type: Leaf['type'], id: number, tag: string, value: number | string): Leaf => ({ type, id, tag, value });
 export const branch = (...paths: Element[][]): Branch => ({ type: 'branch', paths });
 
-/** Tags starting with I are inputs, Q outputs, and anything else internal bits, except integers, named with their start values. */
-export function project(rungs: Element[][], names: string[], integers: Record<string, number> = {}): Project {
-  const tags = names.map((name): ProjectTag => Object.hasOwn(integers, name) ?
-    { name, role: 'internal', comment: '', type: 'int', initial: integers[name] } :
-    { name, role: name.startsWith('I') ? 'input' : name.startsWith('Q') ? 'output' : 'internal', comment: '' });
+/**
+ * Tags starting with I are inputs, Q outputs, and anything else internal bits, except those in `types`: integers,
+ * given by their start values, and timers and counters.
+ */
+export function project(rungs: Element[][], names: string[], types: Record<string, number | 'timer' | 'counter'> = {}): Project {
+  const tags = names.map((name): ProjectTag => {
+    const type = Object.hasOwn(types, name) ? types[name] : undefined;
+    if (typeof type === 'number') return { name, role: 'internal', comment: '', type: 'int', initial: type };
+    if (type) return { name, role: 'internal', comment: '', type };
+    return { name, role: name.startsWith('I') ? 'input' : name.startsWith('Q') ? 'output' : 'internal', comment: '' };
+  });
   return {
     format: 'vex-plc-project', version: 1, name: 'Synthetic ladder', tags,
     rungs: rungs.map((elements, index) => ({ id: 1000 + index, comment: '', elements })),

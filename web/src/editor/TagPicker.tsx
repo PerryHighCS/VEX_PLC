@@ -1,15 +1,27 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import type { Project, ProjectTag } from '../project/types';
-import { kindOf, tagNameProblem, type TagKind } from './edit';
+import { classNames } from '../compiler/ladder';
+import { tagClass, type Project, type ProjectTag, type TagClass } from '../project/types';
+import { kindOf, kindsOf, tagNameProblem, type TagKind } from './edit';
 import { kindNames } from './Tags';
 
 type Option = { name: string; role: TagKind; isNew: boolean };
 
+const words: Record<TagClass, string> = { bit: 'bit', int: 'integer', timer: 'timer', counter: 'counter' };
+/** The classes of tag the kinds allow, said as one phrase: "a bit", or "an integer, timer, or counter tag". */
+function needed(kinds: readonly TagKind[]): string {
+  const classes = (['bit', 'int', 'timer', 'counter'] as const).filter(type => kindsOf([type]).some(kind => kinds.includes(kind)));
+  if (classes.length === 1 && classes[0] === 'bit') return 'a bit';
+  const list = classes.map(type => words[type]);
+  const joined = list.length < 3 ? list.join(' or ') : `${list.slice(0, -1).join(', ')}, or ${list[list.length - 1]}`;
+  return `${list[0] === 'integer' ? 'an' : 'a'} ${joined} tag`;
+}
 /** Why a tag of one kind cannot go where only others can. */
 function wrongKind(tag: ProjectTag, kinds: readonly TagKind[]): string {
-  if (kinds.includes('integer')) return `${tag.name} is a bit. This needs an integer tag.`;
-  if (tag.type === 'int') return `${tag.name} is an integer tag. Test it with a compare contact, or set it with a Move coil.`;
-  return `${tag.name} is an input, so a coil cannot use it.`;
+  const type = tagClass(tag);
+  const bits = kinds.some(kind => kind === 'output' || kind === 'internal');
+  if (type === 'bit' && bits) return `${tag.name} is an input, so a coil cannot use it.`;
+  if (type === 'int' && bits) return `${tag.name} is an integer tag. Test it with a compare contact, or set it with a Move coil.`;
+  return `${tag.name} is ${classNames[type]}. This needs ${needed(kinds)}.`;
 }
 
 /** One field that finds an existing tag or creates the one typed. */

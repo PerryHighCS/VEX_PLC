@@ -1,6 +1,6 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
-import type { Project } from '../project/types';
+import type { CoilType, Project } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
 export function latchExample(): Project {
@@ -228,6 +228,88 @@ export function integerExample(): Project {
   return setRungComment(insertCoil(compare.project, compare.sel, 'NotZero').project, 3, 'NotZero lights while Count is not 0. It is on at start, when Count is 7.');
 }
 
+/** The selected element's value, set after inserting it. */
+const withValue = (edit: Edit, value: number | string): Edit =>
+  ({ ...edit, project: updateLeaf(edit.project, selectedLeaf(edit.project, edit.sel)!.id, { value }) });
+
+/**
+ * A timer and a counter in a latch: Start runs the motor for 3 seconds, and after 3 finished runs the motor will not
+ * start again until Stop resets the count. The timer's and counter's own rungs run them; contacts read their done bits.
+ */
+export function timedRunsExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Timed runs' };
+  for (const [name, kind, comment] of [
+    ['Start', 'input', 'Start button'],
+    ['Stop', 'input', 'Stop button. Also clears the count of runs.'],
+    ['Motor', 'output', 'Runs for 3 seconds'],
+    ['RunTime', 'timer', 'How long the motor has run'],
+    ['Runs', 'counter', 'How many runs have finished'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  let edit = insertContact(project, { rung: 0, trail: [] }, 'no', 'Start');
+  edit = branchSelected(edit.project, edit.sel);
+  edit = insertContact(edit.project, edit.sel, 'no', 'Motor');
+  edit = insertContact(edit.project, { rung: 0, trail: [] }, 'nc', 'Stop');
+  edit = insertContact(edit.project, edit.sel, 'nc', 'RunTime');
+  edit = insertContact(edit.project, edit.sel, 'nc', 'Runs');
+  edit = insertCoil(edit.project, edit.sel, 'Motor');
+  project = setRungComment(edit.project, 0,
+    'Start runs the motor until Stop, until it has run for 3 seconds, or not at all once it has run 3 times.');
+  const rungs: [string, string, CoilType, number | null, string][] = [
+    ['Motor', 'RunTime', 'ton', 3000, 'While the motor runs, RunTime times it. It is done after 3000 ms, which stops the motor on rung 1.'],
+    ['RunTime', 'Runs', 'ctu', 3, 'Runs counts each finished run. It is done at 3, which keeps the motor from starting again.'],
+    ['Stop', 'Runs', 'res', null, 'Stop resets Runs to 0, so the motor can run 3 more times.'],
+  ];
+  for (const [index, [contact, tag, type, value, comment]] of rungs.entries()) {
+    project = insertRung(project, { rung: index, trail: [] }).project;
+    const start = insertContact(project, { rung: index + 1, trail: [] }, 'no', contact);
+    const coil = insertCoil(start.project, start.sel, tag, type);
+    project = setRungComment((value === null ? coil : withValue(coil, value)).project, index + 1, comment);
+  }
+  return project;
+}
+
+/**
+ * Every timer and counter, with lights to check them on the Brain. Holding Hold runs three 5-second timers; each
+ * press of Press counts once on an up and a down counter; Clear resets both counters, loading the down counter's preset.
+ */
+export function timerTestExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Timer and counter test' };
+  for (const [name, kind, comment] of [
+    ['Hold', 'input', 'Hold to run the timers'],
+    ['Press', 'input', 'Each press counts once'],
+    ['Clear', 'input', 'Resets Up to 0 and Down to 5'],
+    ['OnDelay', 'timer', 'Done 5 s after Hold is pressed'],
+    ['OffDelay', 'timer', 'Done until 5 s after Hold is let go'],
+    ['Pulse', 'timer', 'Done for 5 s from each press of Hold'],
+    ['Up', 'counter', 'Counts presses. Done at 5.'],
+    ['Down', 'counter', 'Starts at 0. Clear sets it to 5, and each press counts down. Done at 0 or below.'],
+    ['OnLight', 'output', 'Lights while OnDelay is done'],
+    ['OffLight', 'output', 'Lights while OffDelay is done'],
+    ['PulseLight', 'output', 'Lights while Pulse is done'],
+    ['CountLight', 'output', 'Lights while Up is done'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  const rungs: [string, string, CoilType, number | null, string][] = [
+    ['Hold', 'OnDelay', 'ton', 5000, 'OnDelay is done once Hold has been held for 5 s.'],
+    ['Hold', 'OffDelay', 'tof', 5000, 'OffDelay is done while Hold is held, and for 5 s after it is let go.'],
+    ['Hold', 'Pulse', 'tp', 5000, 'Pulse is done for 5 s from each press of Hold, however long it is held.'],
+    ['Press', 'Up', 'ctu', 5, 'Up counts each press of Press, and is done at 5.'],
+    ['Press', 'Down', 'ctd', 5, 'Down counts each press down, and is done at 0 or below. It starts at 0: press Clear first to load 5.'],
+    ['Clear', 'Up', 'res', null, 'Clear resets Up to 0.'],
+    ['Clear', 'Down', 'res', null, 'Clear resets Down to its preset, 5.'],
+    ['OnDelay', 'OnLight', 'coil', null, 'Each light shows a timer or counter done bit.'],
+    ['OffDelay', 'OffLight', 'coil', null, ''],
+    ['Pulse', 'PulseLight', 'coil', null, ''],
+    ['Up', 'CountLight', 'coil', null, ''],
+  ];
+  for (const [index, [contact, tag, type, value, comment]] of rungs.entries()) {
+    if (index) project = insertRung(project, { rung: index - 1, trail: [] }).project;
+    const start = insertContact(project, { rung: index, trail: [] }, 'no', contact);
+    const coil = insertCoil(start.project, start.sel, tag, type);
+    project = setRungComment((value === null ? coil : withValue(coil, value)).project, index, comment);
+  }
+  return project;
+}
+
 /** Every example, grouped as the Examples dialog lists them. */
 export interface ExampleInfo {
   name: string;
@@ -254,10 +336,14 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Brake or coast', summary: 'A second button makes the motor brake instead of coast when it stops.', description: 'A second button brakes the motor.', output: 'motor', build: brakeExample },
     { name: 'Forward and reverse pair', summary: 'Two motor tags share a port: one runs forward, one in reverse.', description: 'Two tags run one motor both ways.', output: 'motor', outputs: 1, build: motorPairExample },
   ] },
+  { title: 'Timers and counters', examples: [
+    { name: 'Timed runs', summary: 'Start runs a motor for 3 seconds, up to 3 times, until Stop clears the count.', description: 'Start runs 3 s, up to 3 times.', output: 'motor', build: timedRunsExample },
+  ] },
   { title: 'Hardware checks', examples: [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', description: 'A button held at start fires no edge.', output: 'led', build: edgeExample },
     { name: 'Integer display test', summary: 'Three buttons move numbers into an integer tag, to read on the Brain screen.', description: 'Buttons move numbers into an integer.', output: 'led', build: integerExample },
+    { name: 'Timer and counter test', summary: 'Lights show every timer and counter, to time and count on the Brain.', description: 'Lights show timers and counters.', output: 'led', build: timerTestExample },
   ] },
 ];
 /** Each example comes with its description, which an upload shows on the Brain. */

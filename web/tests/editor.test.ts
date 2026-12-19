@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
-  moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, toggleExample } from '../src/editor/example';
+  kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
+import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
 const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', eq: '= ', ne: '≠ ', gt: '> ', ge: '≥ ', lt: '< ', le: '≤ ',
-  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ' } as const;
+  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ', ton: '(TON ', tof: '(TOF ', tp: '(TP ', ctu: '(CTU ', ctd: '(CTD ', res: '(RES ' } as const;
 const draw = (series: Element[]): string => series.map(element => element.type === 'branch' ?
   `[${element.paths.map(draw).join(', ')}]` : `${marks[element.type]}${element.tag}${marks[element.type].startsWith('(') ? ')' : ''}`).join(' ');
 const text = (edit: Edit | Project) => ('project' in edit ? edit.project : edit).rungs.map(rung => draw(rung.elements));
@@ -101,6 +101,14 @@ describe('inserting', () => {
     expect(needs['Forward and reverse pair']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Motor direction']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Brake or coast']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
+    expect(needs['Timed runs']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
+    expect(needs['Timer and counter test']).toEqual([{ device: 'button', count: 3 }, { device: 'led', count: 4 }]);
+  });
+  it('builds the timer and counter examples, and they compile', () => {
+    expect(text(timedRunsExample())).toEqual(['[Start, Motor] /Stop /RunTime /Runs (Motor)', 'Motor (TON RunTime)', 'RunTime (CTU Runs)', 'Stop (RES Runs)']);
+    expect(text(timerTestExample())).toEqual(['Hold (TON OnDelay)', 'Hold (TOF OffDelay)', 'Hold (TP Pulse)', 'Press (CTU Up)', 'Press (CTD Down)',
+      'Clear (RES Up)', 'Clear (RES Down)', 'OnDelay (OnLight)', 'OffDelay (OffLight)', 'Pulse (PulseLight)', 'Up (CountLight)']);
+    for (const example of [timedRunsExample(), timerTestExample()]) expect(compileProject(example)).toMatchObject({ ok: true, warnings: [] });
   });
   it('builds the set, reset, and edge examples, and they compile', () => {
     expect(text(setResetExample())).toEqual(['Start (S Motor)', 'Stop (R Motor)']);
@@ -353,5 +361,31 @@ describe('integer tags, compares, and Move', () => {
     expect(integer.hardware).not.toHaveProperty('Total');
     expect(setTagKind(setInitial(added, 'Total', 4), 'Total', 'integer').tags.at(-1)).toMatchObject({ initial: 4 });
     for (const project of [added, bit, output, integer]) expect(openProject(saveProject(project)).ok).toBe(true);
+  });
+});
+
+describe('timer and counter tags', () => {
+  it('adds timers and counters as internal tags with no start value, and changes kinds', () => {
+    const timer = addTag(one(Q()), 'Delay', 'timer');
+    expect(timer.tags.at(-1)).toEqual({ name: 'Delay', role: 'internal', comment: '', type: 'timer' });
+    expect(addTag(one(Q()), 'Hits', 'counter').tags.at(-1)).toEqual({ name: 'Hits', role: 'internal', comment: '', type: 'counter' });
+    const counter = setTagKind(setInitial(setTagKind(timer, 'Delay', 'integer'), 'Delay', 5), 'Delay', 'counter');
+    expect(counter.tags.at(-1)).toEqual({ name: 'Delay', role: 'internal', comment: '', type: 'counter' });
+    expect(setInitial(counter, 'Delay', 3)).toEqual(counter);
+    const output = setTagKind(counter, 'Delay', 'output');
+    expect(output.tags.at(-1)).toEqual({ name: 'Delay', role: 'output', comment: '' });
+    expect(output.hardware).toHaveProperty('Delay');
+    expect(setTagKind(output, 'Delay', 'timer').hardware).not.toHaveProperty('Delay');
+    for (const project of [timer, counter, output]) expect(openProject(saveProject(project)).ok).toBe(true);
+  });
+  it('gives the kinds of tag an element can use', () => {
+    expect(kindsOf(['bit'])).toEqual(['input', 'output', 'internal']);
+    expect(kindsOf(['int', 'timer', 'counter'])).toEqual(['integer', 'timer', 'counter']);
+  });
+  it('starts timer and counter coils with a preset of 0, and Reset coils with none', () => {
+    const timer = insertCoil(one(A()), at(0), 'Delay', 'ton');
+    expect(selectedLeaf(timer.project, timer.sel)).toMatchObject({ type: 'ton', tag: 'Delay', value: 0 });
+    const reset = updateLeaf(timer.project, selectedLeaf(timer.project, timer.sel)!.id, { type: 'res' });
+    expect(selectedLeaf(reset, timer.sel)).toEqual({ type: 'res', id: selectedLeaf(timer.project, timer.sel)!.id, tag: 'Delay' });
   });
 });

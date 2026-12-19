@@ -2,10 +2,35 @@ import { limits, type Compare, type Instruction, type Network, type Program, typ
 import { settingSources } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
-import { isCoilType, isIntegerType, type Branch, type CompareType, type Element, type Leaf, type Project } from '../project/types';
+import { isCoilType, isCompareType, isCounterType, isTimerType, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
+  type LeafType, type Project, type TagClass } from '../project/types';
 
 const compareOps: Record<CompareType, Compare> = { eq: 'EQ', ne: 'NE', gt: 'GT', ge: 'GE', lt: 'LT', le: 'LE' };
 const compareNames = new Set<string>(Object.values(compareOps));
+const blockOps = { ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD' } as const;
+
+/** What a tag is, as diagnostics say it. */
+export const classNames: Record<TagClass, string> = { bit: 'a bit', int: 'an integer tag', timer: 'a timer', counter: 'a counter' };
+/** The tags an element needs, as diagnostics say it, and what the element is called. */
+function needs(type: LeafType): { what: string; element: string } {
+  if (isCompareType(type)) return { what: 'an integer, timer, or counter tag', element: 'A compare' };
+  if (type === 'move') return { what: 'an integer or counter tag', element: 'A Move coil' };
+  if (isTimerType(type)) return { what: 'a timer tag', element: 'A timer coil' };
+  if (isCounterType(type)) return { what: 'a counter tag', element: 'A counter coil' };
+  if (type === 'res') return { what: 'a timer or counter tag', element: 'A Reset coil' };
+  return { what: 'a tag', element: isCoilType(type) ? 'A coil' : 'A contact' };
+}
+/** Why a tag cannot be an element's own tag. */
+function wrongTag(tag: string, kind: TagClass, type: LeafType): string {
+  // Bits' contacts and coils: say how the tag is used instead.
+  if (!isCompareType(type) && type !== 'move' && !isTimerType(type) && !isCounterType(type) && type !== 'res') {
+    if (kind === 'int') return `${tag} is an integer tag. Test it with a compare contact, or set it with a Move coil.`;
+    if (kind === 'timer') return `${tag} is a timer. Run it with a timer coil, or reset it with a Reset coil.`;
+    if (kind === 'counter') return `${tag} is a counter. Run it with a counter coil, reset it with a Reset coil, or set its count with a Move coil.`;
+  }
+  const { what, element } = needs(type);
+  return `${tag} is ${classNames[kind]}. ${element} needs ${what}.`;
+}
 
 /** A problem to show beside a rung or element. No sourceId means the whole project. */
 export interface Diagnostic { message: string; sourceId?: number }
@@ -27,8 +52,11 @@ export function compileProject(project: Project): ProjectCompilation {
   const report = (message: string, sourceId?: number) => { diagnostics.push({ message, ...(sourceId === undefined ? {} : { sourceId }) }); };
   const warnings: Diagnostic[] = [];
   const roles = new Map(project.tags.map(tag => [tag.name, tag.role]));
-  const integers = new Set(project.tags.filter(tag => tag.type === 'int').map(tag => tag.name));
+  const classes = new Map(project.tags.map(tag => [tag.name, tagClass(tag)]));
   const used = new Set<string>();
+  // The one timer or counter coil that runs each timer or counter, and where each is first used.
+  const runners = new Map<string, number>();
+  const blockUses = new Map<string, number>();
   const readers = new Map<string, number>();
   // A tag has one ordinary coil, or any number of set and reset coils.
   const writers = new Map<string, { id: number; latch: boolean }>();
@@ -56,24 +84,29 @@ export function compileProject(project: Project): ProjectCompilation {
       else if (op !== 'NOT' && op !== 'RISE' && op !== 'FALL') --depth;
       if (depth > limits.stackDepth) tooDeep = true;
     }
-    /** Check an element's tag, and a compare's or Move's value; true when its own tag can be used. */
+    /** Note a timer or counter used by an element, so one with no coil running it is reported there. */
+    function noteBlock(tag: string, id: number) {
+      const kind = classes.get(tag);
+      if ((kind === 'timer' || kind === 'counter') && !blockUses.has(tag)) blockUses.set(tag, id);
+    }
+    /** Check an element's tag, and its value; true when its own tag can be used. */
     function resolve(element: Leaf): boolean {
-      const role = roles.get(element.tag);
-      const integer = isIntegerType(element.type);
+      const kind = classes.get(element.tag);
       let ok = false;
-      if (!element.tag) report(`Choose ${integer ? 'an integer tag' : 'a tag'} for this ${isCoilType(element.type) ? 'coil' : 'contact'}.`, element.id);
-      else if (!role) report(`Tag ${element.tag} does not exist.`, element.id);
-      else if (integer && !integers.has(element.tag)) report(`${element.tag} is a bit. A ${element.type === 'move' ? 'Move coil' : 'compare'} needs an integer tag.`, element.id);
-      else if (!integer && integers.has(element.tag)) {
-        report(`${element.tag} is an integer tag. Test it with a compare contact, or set it with a Move coil.`, element.id);
-      } else { used.add(element.tag); ok = true; }
-      if (integer && typeof element.value === 'string') {
+      if (!element.tag) report(`Choose ${needs(element.type).what} for this ${isCoilType(element.type) ? 'coil' : 'contact'}.`, element.id);
+      else if (!kind) report(`Tag ${element.tag} does not exist.`, element.id);
+      else if (!tagClassesFor(element.type).includes(kind)) report(wrongTag(element.tag, kind, element.type), element.id);
+      else { used.add(element.tag); noteBlock(element.tag, element.id); ok = true; }
+      if (typeof element.value === 'string') {
         const value = element.value;
-        if (!value) report('Choose an integer tag for the value, or use a number.', element.id);
-        else if (!roles.has(value)) report(`Tag ${value} does not exist.`, element.id);
-        else if (!integers.has(value)) report(`${value} is a bit. The value needs an integer tag or a number.`, element.id);
+        const label = isTimerType(element.type) || isCounterType(element.type) ? 'preset' : 'value';
+        const valueKind = classes.get(value);
+        if (!value) report(`Choose an integer, timer, or counter tag for the ${label}, or use a number.`, element.id);
+        else if (!valueKind) report(`Tag ${value} does not exist.`, element.id);
+        else if (!valueClasses.includes(valueKind)) report(`${value} is a bit. The ${label} needs an integer, timer, or counter tag, or a number.`, element.id);
         else {
           used.add(value);
+          noteBlock(value, element.id);
           reads.push({ tag: value, id: element.id, rung: rungIndex });
         }
       }
@@ -101,10 +134,10 @@ export function compileProject(project: Project): ProjectCompilation {
         return;
       }
       if (resolve(element)) {
-        if (!integers.has(element.tag) && !readers.has(element.tag)) readers.set(element.tag, element.id);
+        if (classes.get(element.tag) === 'bit' && !readers.has(element.tag)) readers.set(element.tag, element.id);
         reads.push({ tag: element.tag, id: element.id, rung: rungIndex });
       }
-      if (isIntegerType(element.type) && element.type !== 'move') {
+      if (isCompareType(element.type)) {
         emit([compareOps[element.type], element.tag, element.value ?? 0], element.id);
         emit(['AND'], element.id);
         return;
@@ -134,10 +167,23 @@ export function compileProject(project: Project): ProjectCompilation {
         });
         return;
       }
-      if (last.type === 'move') {
-        // Any number of Moves may set an integer tag; the last to run wins.
+      if (last.type === 'move' || last.type === 'res') {
+        // Any number of Moves may set an integer tag or a counter's count, and any number of Reset coils may
+        // reset a timer or counter; the last to run wins.
         if (resolve(last) && !firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
-        emit(['MOVE', last.value ?? 0, last.tag], last.id);
+        emit(last.type === 'move' ? ['MOVE', last.value ?? 0, last.tag] : ['RES', last.tag], last.id);
+        return;
+      }
+      if (isTimerType(last.type) || isCounterType(last.type)) {
+        // One timer or counter coil runs each timer or counter.
+        if (resolve(last)) {
+          if (!firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
+          if (runners.has(last.tag)) {
+            report(isTimerType(last.type) ? `Another timer coil already runs ${last.tag}. A timer has one timer coil.` :
+              `Another counter coil already counts ${last.tag}. A counter has one counter coil.`, last.id);
+          } else runners.set(last.tag, last.id);
+        }
+        emit([blockOps[last.type], last.tag, last.value ?? 0], last.id);
         return;
       }
       const latch = last.type !== 'coil';
@@ -167,20 +213,26 @@ export function compileProject(project: Project): ProjectCompilation {
   // A tag that sets a motor's direction or stop mode is read by the Brain even if no contact uses it.
   for (const source of settingSources([...used], project.hardware)) {
     if (!roles.has(source)) continue; // The motor's setup reports a missing tag.
-    if (integers.has(source)) { report(`${source} is an integer tag. A motor's direction or stop mode needs a bit.`); continue; }
+    const kind = classes.get(source)!;
+    if (kind !== 'bit') { report(`${source} is ${classNames[kind]}. A motor's direction or stop mode needs a bit.`); continue; }
     used.add(source);
     if (roles.get(source) !== 'input' && !writers.has(source) && !readers.has(source)) {
       report(`No coil controls ${source}, which a motor's setup reads.`);
     }
   }
+  for (const [tag, id] of blockUses) {
+    if (!runners.has(tag)) report(classes.get(tag) === 'timer' ? `No timer coil runs ${tag}.` : `No counter coil counts ${tag}.`, id);
+  }
   for (const [tag, id] of readers) {
     if (roles.get(tag) !== 'input' && !writers.has(tag)) report(`No coil controls ${tag}.`, id);
   }
   // Rungs run in order, so a read above every coil for its tag sees the value from the scan before. That is
-  // sometimes meant, as in the rung order test, so it is a warning.
+  // sometimes meant, as in the rung order test, so it is a warning. A timer's or counter's done bit is read anywhere,
+  // usually above its own rung when it stops what runs it, as ladder programs commonly do, so it has no warning.
   for (const { tag, id, rung } of reads) {
     const written = firstWrite.get(tag);
-    if (roles.get(tag) !== 'input' && written !== undefined && written > rung) {
+    const block = classes.get(tag) === 'timer' || classes.get(tag) === 'counter';
+    if (roles.get(tag) !== 'input' && !block && written !== undefined && written > rung) {
       warnings.push({ message: `${tag} is read here before rung ${written + 1} sets it, so it sees the value from the scan before. ` +
         `To use this scan's value, move the rung that sets ${tag} above this one.`, sourceId: id });
     }
@@ -192,7 +244,8 @@ export function compileProject(project: Project): ProjectCompilation {
   const program: Omit<Program, 'hardware'> = {
     format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,
     tags: tags.map(({ name, role, type, initial }): Tag =>
-      type === 'int' ? { name, type: 'int', role: 'internal', initial: initial ?? 0 } : { name, type: 'bool', role }),
+      type === 'int' ? { name, type: 'int', role: 'internal', initial: initial ?? 0 } :
+        type === 'timer' || type === 'counter' ? { name, type, role: 'internal' } : { name, type: 'bool', role }),
     networks,
   };
   return { ok: true, program, hardwareTags: hardwareTags(tags), warnings };
