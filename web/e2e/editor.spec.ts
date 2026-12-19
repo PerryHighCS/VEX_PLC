@@ -909,6 +909,19 @@ test('keeps each tab\'s ladder in its own draft', async ({ context, page }) => {
   await expect(nameOf(page)).toHaveValue('First again');
 });
 
+test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) => {
+  await page.goto('./');
+  const notice = page.getByText("This browser cannot keep each tab's draft apart.");
+  await expect(page.getByLabel('Program name')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  // Without Web Locks, tabs may share a draft.
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined }));
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await add(page, 'Normally open');
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(name => /:tab:[^:]+$/.test(name)))).toBe(true);
+});
+
 test('starts a copied tab from a copy of its draft, leaving the original to its tab', async ({ context, page }) => {
   const nameOf = (tab: Page) => tab.getByLabel('Program name');
   const rename = async (tab: Page, name: string) => { await nameOf(tab).fill(name); await nameOf(tab).press('Enter'); };

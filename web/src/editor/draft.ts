@@ -16,6 +16,10 @@ export interface Locks {
   held(): Promise<Set<string>>;
   /** Take a lock and keep it while this tab is open, waiting up to waitMs for it. False if another tab keeps it. */
   take(name: string, waitMs: number): Promise<boolean>;
+  /** Run `act` holding a lock no tab holds, then let it go. Null, without running it, if a tab holds the lock. */
+  attempt<T>(name: string, act: () => T): Promise<T | null>;
+  /** True without locks, when tabs may share a draft. */
+  shared?: boolean;
 }
 /**
  * A draft kept in this browser that is not this tab's own. `stored` is what its key held when it was read, so a
@@ -80,11 +84,11 @@ function tabDrafts(store: Store, base: string): Kept[] {
  * program or an unchanged example, are removed first. Returns the draft's key and the other drafts no open tab holds.
  */
 export async function openTab(store: Store, session: Session, locks: Locks, base: string,
-  { untouched = [], makeId = newId }: { untouched?: readonly string[]; makeId?: () => string } = {}): Promise<{ key: string; others: Kept[] }> {
+  { untouched = [], makeId = newId }: { untouched?: readonly string[]; makeId?: () => string } = {}): Promise<Opened> {
   const others = async (key: string) => {
     const open = await locks.held();
     const free = tabDrafts(store, base).filter(draft => draft.key !== key && !open.has(draft.key));
-    try { return pruneKept(store, free, untouched); } catch { return free; }
+    try { return await pruneKept(store, locks, free, untouched); } catch { return free; }
   };
   const begin = async (key: string) => {
     try { session.setItem(idKey(base), key.slice(tabPrefix(base).length)); } catch { /* A reload starts as a new tab. */ }
@@ -97,17 +101,21 @@ export async function openTab(store: Store, session: Session, locks: Locks, base
     if (await locks.take(own, 2000)) return begin(own);
     const copy = tabKey(base, makeId());
     await locks.take(copy, 0);
-    try {
-      const text = store.getItem(own);
-      if (text !== null) storeDraft(store, copy, text, store.getItem(unsavedKey(own)) === 'yes');
-    } catch { /* No room: it starts blank. */ }
-    return begin(copy);
+    // Its text and unsaved mark cannot be read together while the first tab may change them, so the copy counts as
+    // unsaved. Without room to store it, the tab still opens it, and autosave says it could not keep a draft.
+    const text = store.getItem(own);
+    if (text === null) return begin(copy);
+    try { storeDraft(store, copy, text, true); } catch { /* Its copy is in the tab alone. */ }
+    return { ...await begin(copy), copied: text };
   }
   for (const draft of await others('')) if (await locks.take(draft.key, 0)) return begin(draft.key);
   const fresh = tabKey(base, makeId());
   await locks.take(fresh, 0);
   return begin(fresh);
 }
+
+/** This tab's draft key, the drafts of closed tabs, and the ladder a copied tab starts from. */
+export interface Opened { key: string; others: Kept[]; copied?: string }
 
 /**
  * Read this tab's draft. One this editor cannot open, perhaps from a newer editor, is set aside, because the next
@@ -123,18 +131,26 @@ export function loadDraft(store: Store, base: string, key: string, now = new Dat
   }
   return { ...draft, setAside: listSetAside(store, base) };
 }
-/** Remove a kept draft, only while its key still holds what was listed. False if it changed; throws if the store fails. */
-export function discardKept(store: Store, kept: Kept): boolean {
-  if (store.getItem(kept.key) !== kept.stored) return false;
-  discardDraft(store, kept.key);
-  return true;
+/**
+ * Remove a kept draft, only while its key still holds what was listed and, for a tab's draft, no tab has taken it up:
+ * the check and the removal hold its lock. False if it changed or is open; throws if the store fails.
+ */
+export async function discardKept(store: Store, locks: Locks, kept: Kept): Promise<boolean> {
+  const remove = () => {
+    if (store.getItem(kept.key) !== kept.stored) return false;
+    discardDraft(store, kept.key);
+    return true;
+  };
+  return kept.keptAt === undefined ? (await locks.attempt(kept.key, remove)) ?? false : remove();
 }
 /**
  * Remove kept drafts whose ladder is one of `texts`, such as the draft just stored: they keep nothing more. Returns
- * the drafts still kept. A draft another tab changed meanwhile stays.
+ * the drafts still kept. A draft another tab changed or took up meanwhile stays.
  */
-export function pruneKept(store: Store, kept: readonly Kept[], texts: readonly string[]): Kept[] {
-  return kept.filter(item => !(item.project && texts.includes(saveProject(item.project)) && discardKept(store, item)));
+export async function pruneKept(store: Store, locks: Locks, kept: readonly Kept[], texts: readonly string[]): Promise<Kept[]> {
+  const left: Kept[] = [];
+  for (const item of kept) if (!(item.project && texts.includes(saveProject(item.project)) && await discardKept(store, locks, item))) left.push(item);
+  return left;
 }
 /** Remove a draft. */
 export function discardDraft(store: Store, key: string) {
@@ -142,17 +158,19 @@ export function discardDraft(store: Store, key: string) {
   store.removeItem(unsavedKey(key));
   store.removeItem(changedKey(key));
 }
+/** Store a draft. Its time goes first: if that fails nothing changed, and if a later write fails it is still the latest. */
 export function storeDraft(store: Store, key: string, text: string, unsaved: boolean, now = new Date()) {
+  store.setItem(changedKey(key), now.toISOString());
   store.setItem(key, text);
   store.setItem(unsavedKey(key), unsaved ? 'yes' : 'no');
-  store.setItem(changedKey(key), now.toISOString());
 }
 
 /** navigator.locks, holding each lock taken until the page closes. Without them, every draft counts as free. */
 export function browserLocks(): Locks {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  if (!locks) return { held: async () => new Set(), take: async () => true };
+  if (!locks) return { held: async () => new Set(), take: async () => true, attempt: async (_, act) => act(), shared: true };
   return {
+    attempt: (name, act) => locks.request(name, { ifAvailable: true }, lock => lock === null ? null : act()),
     held: async () => new Set(((await locks.query()).held ?? []).map(lock => lock.name).filter((name): name is string => !!name)),
     take: (name, waitMs) => new Promise<boolean>(resolve => {
       const stop = new AbortController();

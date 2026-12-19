@@ -35,17 +35,24 @@ const base = draftBase(import.meta.env.BASE_URL);
 // Programs that hold no work of the student's own.
 const untouched = [blankProject(), ...exampleGroups.flatMap(group => group.examples.map(example => example.build()))].map(saveProject);
 const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: '⌘S', keys: 'Meta+S' } : { shown: 'Ctrl+S', keys: 'Control+S' };
-/** This tab's draft, and the drafts of tabs since closed. */
-interface Start { key: string; draft: Draft; others: Kept[] }
+const locks = browserLocks();
+/** This tab's draft, the drafts of tabs since closed, and whether tabs may share a draft, without locks. */
+interface Start { key: string; draft: Draft; others: Kept[]; shared: boolean }
 let starting: Promise<Start> | null = null;
 /** Choose this tab's draft once, however often the editor mounts. */
 function start(): Promise<Start> {
   starting ??= (async () => {
     try {
-      const { key, others } = await openTab(localStorage, sessionStorage, browserLocks(), base, { untouched });
-      return { key, draft: loadDraft(localStorage, base, key), others };
+      const { key, others, copied } = await openTab(localStorage, sessionStorage, locks, base, { untouched });
+      let draft = loadDraft(localStorage, base, key);
+      // A copied tab whose copy the browser had no room to keep still opens it.
+      if (copied !== undefined && draft.project === null && draft.unreadable === null) {
+        const opened = openProject(copied);
+        if (opened.ok) draft = { ...draft, project: opened.project, unsaved: true };
+      }
+      return { key, draft, others, shared: !!locks.shared };
     } catch {
-      return { key: tabKey(base, 'unavailable'), draft: { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }, others: [] };
+      return { key: tabKey(base, 'unavailable'), draft: { project: null, unreadable: null, kept: true, unsaved: false, setAside: [] }, others: [], shared: !!locks.shared };
     }
   })();
   return starting;
@@ -64,7 +71,7 @@ export default function EditorApp() {
   return begun ? <Editor start={begun} /> : <main className="editor" aria-busy="true" />;
 }
 
-function Editor({ start: { key, draft, others: closed } }: { start: Start }) {
+function Editor({ start: { key, draft, others: closed, shared } }: { start: Start }) {
   // Drafts an editor could not open, kept in this browser until the student discards each one.
   const [setAside, setSetAside] = useState(draft.setAside);
   const keptAside = useRef(setAside);
@@ -173,12 +180,12 @@ function Editor({ start: { key, draft, others: closed } }: { start: Start }) {
     }
     try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); return; }
     // A set-aside draft, or a closed tab's, of the ladder now kept here adds nothing, so it goes.
-    try {
-      const aside = pruneKept(localStorage, keptAside.current, [text]);
-      if (aside.length !== keptAside.current.length) setSetAside(aside);
-      const left = pruneKept(localStorage, keptOthers.current, [text]);
-      if (left.length !== keptOthers.current.length) setOthers(left);
-    } catch { /* It stays listed, to discard by hand. */ }
+    const prune = async (list: Kept[], set: (change: (list: Kept[]) => Kept[]) => void) => {
+      const left = new Set((await pruneKept(localStorage, locks, list, [text])).map(item => item.key));
+      if (left.size !== list.length) set(current => current.filter(item => left.has(item.key) || !list.includes(item)));
+    };
+    void prune(keptAside.current, setSetAside).catch(() => { /* It stays listed, to discard by hand. */ });
+    void prune(keptOthers.current, setOthers).catch(() => { /* It stays listed, to discard by hand. */ });
   }, [text, unsaved, held, freed]);
   /**
    * Remove the unreadable draft itself, while it is still the one this editor read, and let autosave resume. False
@@ -443,6 +450,8 @@ function Editor({ start: { key, draft, others: closed } }: { start: Start }) {
             </div>
             <StatusBar status={status} problems={[...ladderProblems, ...tagProblems]} />
           </div>
+          {shared && <p className="note">This browser cannot keep each tab's draft apart. With the editor open in more than one tab,
+            {' '}the draft holds whichever tab changed last, so use Save to keep your work.</p>}
           <p className="note file-status" role="status">{held ? 'This browser is not keeping a draft of your changes until the one it could not open is discarded. Use Save to keep your work.' :
             autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
           {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
@@ -535,13 +544,13 @@ function Editor({ start: { key, draft, others: closed } }: { start: Start }) {
       {discarding?.action} replaces {project.name === untitled ? 'this program' : project.name}, which has changes that are not in a file.
       To keep them, cancel and use Save.</ConfirmDialog>
     <ConfirmDialog open={discardingKept !== null} title={discardingKept?.other ? 'Discard the draft?' : 'Discard the set-aside draft?'} confirm="Discard draft"
-      onCancel={() => setDiscardingKept(null)} onConfirm={() => {
+      onCancel={() => setDiscardingKept(null)} onConfirm={async () => {
         const { kept, other } = discardingKept!;
         setDiscardingKept(null);
         setError('');
         const drop = (list: Kept[]) => list.filter(item => item.key !== kept.key);
         try {
-          if (!discardKept(localStorage, kept)) {
+          if (!await discardKept(localStorage, locks, kept)) {
             if (other) setOthers(drop); else setSetAside(listSetAside(localStorage, base));
             setError(other ? 'That draft is open in another tab, or changed there, so it was not discarded.' :
               'That draft changed in another tab, so it was not discarded. The list now shows what this browser keeps.');
