@@ -345,6 +345,28 @@ class Validator {
     } else if (device == "motorPosition" || device == "motorSpeed" || device == "motorZero") {
       if (!object(value, {"device", "port"}, path)) return false;
       target.device = device == "motorPosition" ? Device::motor_position : device == "motorSpeed" ? Device::motor_speed : Device::motor_zero;
+    } else if (device == "distance" || device == "rotationAngle" || device == "rotationPosition") {
+      if (!object(value, {"device", "port"}, path)) return false;
+      target.device = device == "distance" ? Device::distance : device == "rotationAngle" ? Device::rotation_angle : Device::rotation_position;
+    } else if (device == "opticalBrightness" || device == "opticalHue") {
+      if (!object(value, {"device", "port", "light"}, path)) return false;
+      target.device = device == "opticalBrightness" ? Device::optical_brightness : Device::optical_hue;
+      const auto* light = field(value, "light", path);
+      if (!light) return false;
+      if (light->is_object()) {
+        // { "tag": name }: lit while that tag is ON.
+        std::string name;
+        if (!object(*light, {"tag"}, path + ".light") || !text(*light, "tag", name, path + ".light")) return false;
+        const auto tag = indices_.find(name);
+        if (tag == indices_.end()) return fail(path + ": undeclared light tag " + name + ".");
+        if (!boolean_tag(tag->second, path + ".light")) return false;
+        target.light_tag = tag->second;
+      } else {
+        std::string state;
+        if (!text(value, "light", state, path)) return false;
+        if (state == "on") target.light = true;
+        else if (state != "off") return fail(path + ": unknown light setting.");
+      }
     } else if (device == "threeWireMotor") {
       if (!object(value, {"device", "port", "velocityPct", "direction"}, path)) return false;
       target.device = Device::three_wire_motor;
@@ -422,8 +444,8 @@ class Validator {
     const auto* values = field(root_, "hardware", "program");
     if (!values) return false;
     if (!values->is_object()) return fail("hardware: expected an object.");
-    std::array<std::uint16_t, 8> triport; std::array<std::uint16_t, 21> smart;
-    triport.fill(no_tag); smart.fill(no_tag);
+    std::array<std::uint16_t, 8> triport; std::array<std::uint16_t, 21> smart, device;
+    triport.fill(no_tag); smart.fill(no_tag); device.fill(no_tag);
     for (auto it = values->begin(); it != values->end(); ++it) {
       const auto tag = indices_.find(it.key());
       if (tag == indices_.end()) return fail("hardware: undeclared tag " + it.key() + ".");
@@ -440,8 +462,19 @@ class Validator {
       if (!fits) return fail(path + ": incompatible device and tag role.");
       if (resolved.direction_tag == tag->second) return fail(path + ": a motor cannot take its direction from its own tag.");
       if (resolved.stop_tag == tag->second) return fail(path + ": a motor cannot take its stop mode from its own tag.");
-      // A motor's position, speed, or zero names its Smart Port beside whatever else uses it.
-      if (linked(resolved.device)) continue;
+      if (plc::smart(resolved.device)) {
+        // A Smart Port holds one device, which any number of its readings, and a motor's zeros, may name.
+        auto& first = device[resolved.port - 1];
+        if (first == no_tag) first = tag->second;
+        else {
+          const auto& other = output_.hardware[first];
+          if (smart_family(other.device) != smart_family(resolved.device))
+            return fail(path + ": Smart Port " + std::to_string(resolved.port) + " already has another kind of device.");
+          if (optical(resolved.device) && (other.light != resolved.light || other.light_tag != resolved.light_tag))
+            return fail(path + ": readings of one Optical Sensor need the same light setting.");
+        }
+        if (resolved.device != Device::motor) continue;
+      }
       auto& owner = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];
       if (owner == no_tag) { owner = tag->second; continue; }
       auto& first = output_.hardware[owner];

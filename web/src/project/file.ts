@@ -28,7 +28,7 @@ export function validName(value: unknown): value is string {
 
 const draftChoices = {
   device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo', 'potentiometer', 'lightSensor', 'lineTracker',
-    'motorPosition', 'motorSpeed', 'motorZero'],
+    'motorPosition', 'motorSpeed', 'motorZero', 'distance', 'opticalBrightness', 'opticalHue', 'rotationAngle', 'rotationPosition'],
   mode: ['run', 'position'],
   direction: ['forward', 'reverse', 'tag'],
   stopMode: ['coast', 'brake', 'hold', 'tag'],
@@ -36,18 +36,19 @@ const draftChoices = {
   targetSource: ['number', 'tag'],
   onPositionSource: ['number', 'tag'],
   offPositionSource: ['number', 'tag'],
+  light: ['off', 'on', 'tag'],
 } as const;
 const draftText = ['port', 'velocityPct', 'targetPositionDeg', 'onPositionPct', 'offPositionPct'] as const;
 
 /** Draft fields that name a tag. */
-export const settingTags = ['directionTag', 'stopTag', 'velocityTag', 'targetTag', 'onPositionTag', 'offPositionTag', 'motorTag'] as const;
+export const settingTags = ['directionTag', 'stopTag', 'velocityTag', 'targetTag', 'onPositionTag', 'offPositionTag', 'motorTag', 'lightTag'] as const;
 /**
  * Fields added after the first saved projects, with the values they had before. Saving leaves a field out while it has
  * that value, so a project that uses none of them saves as older editors wrote it, and they can still open it.
  */
 const laterFields: Partial<Record<keyof AssignmentDraft, string>> = {
   ...Object.fromEntries(settingTags.map(key => [key, ''])),
-  velocitySource: 'number', targetSource: 'number', onPositionSource: 'number', offPositionSource: 'number',
+  velocitySource: 'number', targetSource: 'number', onPositionSource: 'number', offPositionSource: 'number', light: 'off',
 };
 function readDraft(value: unknown, label: string): AssignmentDraft {
   // Missing later fields go after the saved ones, so the saved order stays.

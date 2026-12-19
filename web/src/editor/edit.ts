@@ -247,8 +247,15 @@ export function tagUses(project: Project): Map<string, number> {
     if (typeof leaf.value2 === 'string' && leaf.value2) add(leaf.value2);
     return leaf;
   });
-  for (const name of [...uses.keys()]) {
-    for (const { tag: source } of settingSources([name], project.hardware)) if (project.tags.some(tag => tag.name === source)) add(source);
+  // Each setting is one use of its source, which may set something in turn, such as an analog input that sets a motor's
+  // speed and takes its light from a bit.
+  const pending = [...uses.keys()], seen = new Set(pending);
+  for (let index = 0; index < pending.length; index++) {
+    for (const { tag: source } of settingSources([pending[index]], project.hardware, true)) {
+      if (!project.tags.some(tag => tag.name === source)) continue;
+      add(source);
+      if (!seen.has(source)) { seen.add(source); pending.push(source); }
+    }
   }
   return uses;
 }

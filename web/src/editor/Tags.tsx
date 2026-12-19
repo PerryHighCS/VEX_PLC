@@ -61,6 +61,8 @@ export const deviceNames: Record<AssignmentDraft['device'], string> = {
   motor: 'Smart motor', threeWireMotor: '3-wire motor', servo: '3-wire servo',
   potentiometer: 'Potentiometer', lightSensor: 'Light sensor', lineTracker: 'Line tracker',
   motorPosition: 'Smart motor position', motorSpeed: 'Smart motor speed', motorZero: 'Zero motor position',
+  distance: 'Distance sensor', opticalBrightness: 'Optical brightness', opticalHue: 'Optical hue',
+  rotationAngle: 'Rotation angle', rotationPosition: 'Rotation position',
 };
 
 /**

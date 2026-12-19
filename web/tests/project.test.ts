@@ -87,6 +87,24 @@ describe('project files', () => {
     expect(read.ok && JSON.parse(saveProject(read.project))).toEqual(reading);
     expect(openProject(JSON.stringify(changed(d => { d.hardware.I0 = { ...d.hardware.I0, motorTag: ' Q0' }; })))).toMatchObject({ ok: false });
   });
+  it('reads Smart Port sensors and an Optical light, and projects saved before the light', () => {
+    const seeing = changed(d => {
+      d.tags.push({ name: 'Far', role: 'input', comment: '', type: 'int' }, { name: 'Hue', role: 'input', comment: '', type: 'int' });
+      d.hardware.Far = { ...d.hardware.I0, device: 'distance', port: '3' };
+      d.hardware.Hue = { ...d.hardware.I0, device: 'opticalHue', port: '4', light: 'tag', lightTag: 'I1' };
+    });
+    const read = openProject(JSON.stringify(seeing));
+    expect(read.ok && read.project.hardware.Far).toMatchObject({ device: 'distance', port: '3', light: 'off', lightTag: '' });
+    expect(read.ok && read.project.hardware.Hue).toMatchObject({ device: 'opticalHue', light: 'tag', lightTag: 'I1' });
+    // A light that is off, like a project saved before lights, saves without the fields.
+    expect(read.ok && JSON.parse(saveProject(read.project))).toEqual(seeing);
+    expect(read.ok && JSON.parse(saveProject(read.project)).hardware.Far).not.toHaveProperty('light');
+    for (const device of ['opticalBrightness', 'rotationAngle', 'rotationPosition']) {
+      expect(openProject(JSON.stringify(changed(d => { d.hardware.I0 = { ...d.hardware.I0, device }; })))).toMatchObject({ ok: true });
+    }
+    expect(rejected(changed(d => { d.hardware.I0 = { ...d.hardware.I0, light: 'dim' }; }))).toContain('light');
+    expect(rejected(changed(d => { d.hardware.I0 = { ...d.hardware.I0, lightTag: ' I1' }; }))).toContain('lightTag');
+  });
   it('reads motor direction tags, and projects saved before them', () => {
     const tagged = changed(d => { d.hardware.Q0 = { ...d.hardware.Q0, direction: 'tag', directionTag: 'I1' }; });
     const read = openProject(JSON.stringify(tagged));

@@ -4,7 +4,7 @@ import { browserLocks, discardKept, listOthers, listSetAside, loadDraft, openTab
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample, motorFeedbackExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample, motorFeedbackExample, smartSensorExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { hardwareErrors } from '../src/editor/Tags';
 import { openProject, saveProject } from '../src/project/file';
@@ -112,6 +112,12 @@ describe('inserting', () => {
     expect(needs['Motor feedback test']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 2 }]);
     // Zeroing the motor needs no device of its own.
     expect(needs['Quarter turns']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
+    // Two readings of one sensor need one sensor; a sensor with no port yet counts as its own.
+    expect(needs['Stop short of a wall']).toEqual([{ device: 'button', count: 2 }, { device: 'sensor', count: 1 }, { device: 'motor', count: 1 }]);
+    expect(needs['Smart sensor test']).toEqual([{ device: 'button', count: 1 }, { device: 'sensor', count: 3 }, { device: 'led', count: 4 }]);
+    const unported = smartSensorExample();
+    for (const name of ['Far', 'Bright', 'Hue', 'Angle', 'Turns']) unported.hardware[name] = { ...unported.hardware[name], port: '' };
+    expect(neededHardware({ ...all.find(example => example.name === 'Smart sensor test')!, build: () => unported })[1]).toEqual({ device: 'sensor', count: 5 });
   });
   it('builds the math examples, and they compile', () => {
     expect(text(boxesExample())).toEqual(['P Part (ADD Parts)', 'Clear (MOVE Parts)', '[(DIV Boxes), (MOD Left)]', '= Left > Parts (Full)']);
@@ -289,6 +295,11 @@ describe('tags', () => {
     expect(renameTag(feedback, 'Motor', 'Arm').hardware.Spin).toMatchObject({ device: 'motorSpeed', motorTag: 'Arm' });
     expect(deleteTag(feedback, 'Motor').hardware.Turned).toMatchObject({ device: 'motorPosition', motorTag: '' });
     expect(renameTag(feedback, 'Motor', 'Arm').hardware.Zero).toMatchObject({ device: 'motorZero', motorTag: 'Arm' });
+    // An Optical Sensor's light tag is a use, and follows its name.
+    const seeing = smartSensorExample();
+    expect(tagUses(seeing).get('Shine')).toBe(2);
+    expect(renameTag(seeing, 'Shine', 'Glow').hardware.Hue).toMatchObject({ light: 'tag', lightTag: 'Glow' });
+    expect(deleteTag(seeing, 'Shine').hardware.Bright).toMatchObject({ light: 'tag', lightTag: '' });
     const long = 'D'.repeat(100);
     expect(setHardware(source, 'Motor', { ...source.hardware.Motor, directionTag: long }).hardware.Motor.directionTag).toBe(long);
   });

@@ -1,6 +1,6 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
-import { isMotorLink } from '../hardware/types';
+import { isMotorLink, isSmartSensor } from '../hardware/types';
 import { isAnalog, type CoilType, type ContactType, type Project, type Value } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
@@ -412,6 +412,60 @@ export function analogTestExample(): Project {
 }
 
 /**
+ * A Distance Sensor, an Optical Sensor read twice (brightness and hue, lit while a button is held), and a Rotation
+ * Sensor read twice (angle and position). Each lights an LED or sets a bit past a mark; the tag monitor shows every reading.
+ */
+export function smartSensorExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Smart sensor test' };
+  for (const [name, kind, comment] of [
+    ['Shine', 'input', "Hold to light the Optical Sensor's light"],
+    ['Far', 'analog', 'Distance Sensor, in millimeters. 9999 with nothing in view.'],
+    ['Bright', 'analog', 'Optical Sensor brightness, 0–100%'],
+    ['Hue', 'analog', 'Optical Sensor hue, 0–359°'],
+    ['Angle', 'analog', 'Rotation Sensor angle, 0–359°'],
+    ['Turns', 'analog', 'Rotation Sensor position in degrees since start'],
+    ['Near', 'output', 'Lights closer than 200 mm'],
+    ['Lit', 'output', 'Lights above 50% brightness'],
+    ['Green', 'output', 'Lights for a green hue, 90–150°'],
+    ['Past', 'output', 'Lights past one turn forward'],
+    ['Half', 'internal', 'ON for an angle past 180°'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  // The sensors' ports are set, so the two readings of each sensor share one.
+  for (const [name, device, port] of [['Far', 'distance', '1'], ['Bright', 'opticalBrightness', '2'], ['Hue', 'opticalHue', '2'],
+    ['Angle', 'rotationAngle', '3'], ['Turns', 'rotationPosition', '3'], ['Near', 'led', ''], ['Lit', 'led', ''], ['Green', 'led', ''],
+    ['Past', 'led', '']] as const) {
+    project = setHardware(project, name, { ...project.hardware[name], device, port });
+  }
+  for (const name of ['Bright', 'Hue']) project = setHardware(project, name, { ...project.hardware[name], light: 'tag', lightTag: 'Shine' });
+  return buildRungs(project, [
+    [[['lt', 'Far', 200]], [['Near', 'coil']], 'Near lights while something is closer than 200 mm. With nothing in view, Far reads 9999.'],
+    [[['gt', 'Bright', 50]], [['Lit', 'coil']], "Lit lights above 50% brightness. Hold Shine to light the sensor's own light."],
+    [[['gt', 'Hue', 90], ['lt', 'Hue', 150]], [['Green', 'coil']], 'Green lights for a hue from 90° to 150°. Hold something green close to the sensor.'],
+    [[['gt', 'Turns', 360]], [['Past', 'coil']], 'Past lights once the Rotation Sensor has turned forward more than once around since start.'],
+    [[['gt', 'Angle', 180]], [['Half', 'coil']], 'Half is on while the angle is past 180°. The angle wraps back to 0 each turn.'],
+  ]);
+}
+
+/** A motor runs from Start until Stop, or until a Distance Sensor sees something closer than 200 mm. */
+export function wallExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Stop short of a wall' };
+  for (const [name, kind, comment] of [
+    ['Start', 'input', 'Press to drive'],
+    ['Stop', 'input', 'Press to stop'],
+    ['Far', 'analog', 'Distance Sensor, in millimeters. 9999 with nothing in view.'],
+    ['Drive', 'output', 'Runs from Start until Stop, or until something is closer than 200 mm'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Far', { ...project.hardware.Far, device: 'distance' });
+  project = setHardware(project, 'Drive', { ...project.hardware.Drive, device: 'motor', stopMode: 'brake' });
+  return buildRungs(project, [
+    [[['no', 'Start']], [['Drive', 'set']], 'Start turns Drive on.'],
+    [[['no', 'Stop']], [['Drive', 'reset']], 'Stop turns it off.'],
+    [[['lt', 'Far', 200]], [['Drive', 'reset']],
+      'So does anything closer than 200 mm, even while Start is held, since this rung comes later. Nothing in view reads 9999, so the motor runs.'],
+  ]);
+}
+
+/**
  * A Smart Motor's position and speed, and the position of a second motor that nothing drives, turned by hand. Each
  * sets a bit past a mark; the tag monitor shows every reading.
  */
@@ -549,6 +603,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Sensors', examples: [
     { name: 'Fan above a setting', summary: 'A fan turns on above 60% on a knob, and off below 40%.', description: 'A knob above 60% runs a fan.', output: 'motor', build: fanExample },
     { name: 'Speed knob', summary: 'A knob sets the motor speed, set up as its speed tag.', description: 'A knob sets the motor speed.', output: 'motor', build: speedKnobExample },
+    { name: 'Stop short of a wall', summary: 'A motor runs until a Distance Sensor sees something closer than 200 mm.', description: 'Stops 200 mm from a wall.', output: 'motor', build: wallExample },
   ] },
   { title: 'Hardware checks', examples: [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
@@ -557,6 +612,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Timer and counter test', summary: 'Two buttons run every timer and counter, to time and count on the Brain.', description: 'Checks timers and counters.', output: 'led', build: timerTestExample },
     { name: 'Analog sensor test', summary: 'A potentiometer, light sensor, and line tracker each light an LED above 50%.', description: 'Checks the analog sensors.', output: 'led', build: analogTestExample },
     { name: 'Motor feedback test', summary: "Shows a motor's position and speed, and the position of a second motor turned by hand.", description: 'Shows motor position and speed.', output: 'motor', build: motorFeedbackExample },
+    { name: 'Smart sensor test', summary: 'A Distance, Optical, and Rotation Sensor each light an LED past a mark.', description: 'Checks the Smart Port sensors.', output: 'led', build: smartSensorExample },
     { name: 'Math test', summary: 'Two buttons check every math coil, the integer limits, and dividing by zero.', description: 'Checks math and divide by zero.', output: 'led', build: mathTestExample },
   ] },
 ];
@@ -572,7 +628,10 @@ export function neededHardware(example: ExampleInfo): { device: 'button' | 'sens
   const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role && !isAnalog(tag) && !linked(tag.name)).length;
   const handTurned = tags.filter(tag => linked(tag.name) && !hardware[tag.name].motorTag).length;
   const outputs = example.outputs ?? count('output');
-  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: tags.filter(tag => isAnalog(tag) && !linked(tag.name)).length },
+  // Readings of one Smart Port sensor, such as an Optical Sensor's brightness and hue, are one sensor.
+  const sensors = new Set(tags.filter(tag => isAnalog(tag) && !linked(tag.name))
+    .map(tag => isSmartSensor(hardware[tag.name]?.device ?? '') && hardware[tag.name].port ? `port ${hardware[tag.name].port}` : tag.name)).size;
+  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: sensors },
     ...(example.output === 'motor' ? [{ device: 'motor' as const, count: outputs + handTurned }] :
       [{ device: example.output, count: outputs }, { device: 'motor' as const, count: handTurned }])].filter(need => need.count > 0);
 }

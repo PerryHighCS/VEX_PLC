@@ -11,9 +11,13 @@ public:
   virtual bool read(std::size_t tag, bool& value) = 0;
   // An analog sensor's reading in percent, as the SDK reports it; the caller limits it to 0–100.
   virtual bool analog(std::size_t tag, std::int32_t& percent) = 0;
-  // A Smart Motor's position in whole degrees since start, or speed in whole rpm, for a motor_position or
-  // motor_speed tag. The driver reads it without commanding the motor.
+  // A Smart Port reading, rounded to whole units, for a motor_position (degrees since start), motor_speed (rpm),
+  // distance (mm, 9999 with no object), optical_brightness (percent), optical_hue (degrees), rotation_angle (degrees),
+  // or rotation_position (degrees since start) tag. The caller limits brightness to 0–100 and wraps hue and angle to
+  // 0–359. The driver reads a motor without commanding it.
   virtual bool feedback(std::size_t tag, std::int32_t& value) = 0;
+  // Turn an optical tag's Optical Sensor light on, at full power, or off.
+  virtual bool light(std::size_t tag, bool lit) = 0;
   // Set a motor_zero tag's motor position to 0, without moving or stopping it.
   virtual bool zero(std::size_t tag) = 0;
   virtual bool digital(std::size_t tag, bool value) = 0;
@@ -44,6 +48,8 @@ private:
   // The last position move each motor was sent, so a changed target or speed starts a new one.
   std::array<double, plc::max_tags> moved_to_{}, moved_at_{};
   std::array<bool, plc::max_tags> attached_{};
+  // Each Smart Port's Optical Sensor light as last commanded: -1 unknown, so the next write sends it.
+  std::array<signed char, 22> lit_{};
   std::size_t count_ = 0;
   bool enabled_ = false;
 };

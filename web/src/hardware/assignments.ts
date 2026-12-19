@@ -1,11 +1,13 @@
-import { isAnalogSensor, isMotorLink, isMotorReading } from './types';
-import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, NumberSetting, StopMode, StopSetting, ThreeWirePort } from './types';
+import { isAnalogSensor, isMotorLink, isMotorReading, isOptical, isSmartSensor } from './types';
+import type {
+  AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, LightSetting, NumberSetting, StopMode, StopSetting, ThreeWirePort,
+} from './types';
 
 export const digitalPorts: ThreeWirePort[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 export const motorPorts = Array.from({ length: 21 }, (_, index) => String(index + 1));
 export interface AssignmentErrors {
   device?: string; port?: string; velocityPct?: string; mode?: string; direction?: string; stopMode?: string;
-  targetPositionDeg?: string; onPositionPct?: string; offPositionPct?: string;
+  targetPositionDeg?: string; onPositionPct?: string; offPositionPct?: string; light?: string;
 }
 export type AssignmentValidation = {
   ok: false;
@@ -58,6 +60,8 @@ export function createAssignments(tags: HardwareTag[]): Assignments {
     onPositionTag: '',
     offPositionSource: 'number',
     offPositionTag: '',
+    light: 'off',
+    lightTag: '',
   }]));
 }
 
@@ -66,16 +70,26 @@ const runs = (draft: AssignmentDraft | undefined) =>
   draft?.device === 'threeWireMotor' || (draft?.device === 'motor' && draft.mode === 'run');
 
 /**
- * Tags that set the given output tags' devices: bits for a motor's direction or stop mode, and integer tags for a
- * speed, target, or servo position. They are in use as much as the outputs are.
+ * Tags that set the given tags' devices: bits for a motor's direction or stop mode or an Optical Sensor's light, and
+ * integer tags for a speed, target, or servo position. They are in use as much as the tags they set are. A source may
+ * have settings of its own, such as an Optical reading that sets a motor's speed and takes its light from a bit, so the
+ * sources' sources are listed too, unless `direct` asks for the given tags' own settings only.
  */
-export function settingSources(names: Iterable<string>, assignments: Assignments): { tag: string; integer: boolean }[] {
+export function settingSources(names: Iterable<string>, assignments: Assignments, direct = false): { tag: string; integer: boolean }[] {
   const found = new Map<string, { tag: string; integer: boolean }>();
-  const add = (tag: string, integer: boolean) => { if (tag) found.set(`${integer}:${tag}`, { tag, integer }); };
-  for (const name of names) {
+  const pending = [...names];
+  const visited = new Set(pending);
+  const add = (tag: string, integer: boolean) => {
+    if (!tag) return;
+    found.set(`${integer}:${tag}`, { tag, integer });
+    if (!direct && !visited.has(tag)) { visited.add(tag); pending.push(tag); }
+  };
+  for (let index = 0; index < pending.length; index++) {
+    const name = pending[index];
     const draft = Object.hasOwn(assignments, name) ? assignments[name] : undefined;
     if (!draft) continue;
     for (const setting of numbersOf(draft)) if (draft[setting.source] === 'tag') add(draft[setting.tag], true);
+    if (isOptical(draft.device) && draft.light === 'tag') add(draft.lightTag, false);
     if (!runs(draft)) continue;
     if (draft.direction === 'tag') add(draft.directionTag, false);
     if (draft.device === 'motor' && draft.stopMode === 'tag') add(draft.stopTag, false);
@@ -83,10 +97,10 @@ export function settingSources(names: Iterable<string>, assignments: Assignments
   return [...found.values()];
 }
 
-/** Why a motor setting cannot come from the chosen tag, or null. */
+/** Why a setting cannot come from the chosen bit, or null. */
 function sourceProblem(source: string, own: string, tagNames: readonly string[], notBits: ReadonlyMap<string, string>, what: string): string | null {
   if (!source) return `Choose the tag that sets the ${what}.`;
-  if (source === own) return `Choose another tag. A motor cannot set its own ${what}.`;
+  if (source === own) return `Choose another tag. A ${what === 'light' ? 'sensor' : 'motor'} cannot set its own ${what}.`;
   if (!tagNames.includes(source)) return `Tag ${source} does not exist.`;
   const kind = notBits.get(source);
   if (kind) return `${source} is ${kind}. Choose a bit to set the ${what}.`;
@@ -102,6 +116,11 @@ function integerProblem(source: string, tagNames: readonly string[], integers: R
 }
 
 const pairRule = 'Two motors can share a port only as a forward and reverse pair: both run, with fixed opposite directions';
+/** What may be on a Smart Port: one device, which all the tags naming the port share. */
+const smartKinds = { motor: 'a Smart Motor', distance: 'a Distance Sensor', optical: 'an Optical Sensor', rotation: 'a Rotation Sensor' };
+function smartKind(device: AssignmentDraft['device']): keyof typeof smartKinds {
+  return device === 'distance' ? 'distance' : isOptical(device) ? 'optical' : device === 'rotationAngle' || device === 'rotationPosition' ? 'rotation' : 'motor';
+}
 
 /**
  * `tagNames` lists every tag in the project, for choosing a direction tag. It defaults to the tags being checked.
@@ -114,6 +133,9 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
   integers: ReadonlySet<string> = new Set()): AssignmentValidation {
   const errors: Record<string, AssignmentErrors> = Object.fromEntries(tags.map(tag => [tag.name, {}]));
   const resources = new Map<string, string[]>();
+  /** Each Smart Port's tags, whose devices must be of one kind. */
+  const smartPorts = new Map<number, string[]>();
+  const onSmartPort = (port: number, name: string) => smartPorts.set(port, [...(smartPorts.get(port) ?? []), name]);
   const bindings: [string, Binding][] = [];
   for (const tag of tags) {
     const draft = Object.hasOwn(assignments, tag.name) ? assignments[tag.name] : undefined;
@@ -133,10 +155,10 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     };
     const device = draft.device;
     if (!device) { error.device = tag.analog ? 'Choose a sensor.' : 'Choose a device.'; continue; }
-    if (tag.role === 'input' ? (tag.analog ? !isAnalogSensor(device) && !isMotorReading(device) : device !== 'digitalInput') :
+    if (tag.role === 'input' ? (tag.analog ? !isAnalogSensor(device) && !isMotorReading(device) && !isSmartSensor(device) : device !== 'digitalInput') :
         !['motor', 'digitalOutput', 'led', 'threeWireMotor', 'servo', 'motorZero'].includes(device)) {
       error.device = tag.role === 'output' ? 'Choose a supported output device.' :
-        tag.analog ? 'An analog input needs an analog sensor.' : 'Inputs require a digital input.';
+        tag.analog ? 'An analog input needs a sensor.' : 'Inputs require a digital input.';
       continue;
     }
     if (isMotorLink(device)) {
@@ -144,7 +166,23 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
       const port = draft.motorTag ? motorTagPort(draft.motorTag, tagNames, assignments) : !draft.port ? 'Choose a motor tag or a Smart Port.' :
         motorPorts.includes(draft.port) ? Number(draft.port) : 'Choose a valid port.';
       if (typeof port === 'string') error.port = port;
-      else bindings.push([tag.name, { device, port }]);
+      else { onSmartPort(port, tag.name); bindings.push([tag.name, { device, port }]); }
+      continue;
+    }
+    if (isSmartSensor(device)) {
+      if (!draft.port) error.port = 'Choose a Smart Port.';
+      else if (!motorPorts.includes(draft.port)) error.port = 'Choose a valid port.';
+      else onSmartPort(Number(draft.port), tag.name);
+      let light: LightSetting = draft.light === 'on' ? 'on' : 'off';
+      if (isOptical(device)) {
+        if (draft.light === 'tag') {
+          const problem = sourceProblem(draft.lightTag, tag.name, tagNames, notBits, 'light');
+          if (problem) error.light = problem;
+          else light = { tag: draft.lightTag };
+        } else if (!['off', 'on'].includes(draft.light)) error.light = 'Choose a light setting.';
+      }
+      const port = Number(draft.port);
+      if (!Object.keys(error).length) bindings.push([tag.name, isOptical(device) ? { device, port, light } : { device, port }]);
       continue;
     }
     const allowed: readonly string[] = device === 'motor' ? motorPorts : digitalPorts;
@@ -153,6 +191,7 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     else {
       const key = `${device === 'motor' ? 'smart' : 'threeWire'}:${draft.port}`;
       resources.set(key, [...(resources.get(key) ?? []), tag.name]);
+      if (device === 'motor') onSmartPort(Number(draft.port), tag.name);
     }
     if (device === 'motor' || device === 'threeWireMotor') {
       const velocity = number('velocityPct', value => value >= 0 && value <= 100, 'Enter a velocity from 0 to 100%.');
@@ -196,6 +235,26 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     const pair = names.length === 2 ? pairProblem(assignments[names[0]], assignments[names[1]]) : 'Only two motors can share a port.';
     if (pair === null) continue;
     for (const name of names) errors[name].port = `Port is also assigned to ${names.filter(other => other !== name).join(', ')}. ${pair}`;
+  }
+  for (const [port, names] of smartPorts) {
+    const kind = (name: string) => smartKind(assignments[name].device);
+    for (const name of names) {
+      const others = names.filter(other => kind(other) !== kind(name));
+      if (others.length) {
+        errors[name].port ??= `Smart Port ${port} also has ${others.map(other => `${other}, ${smartKinds[kind(other)]}`).join('; ')}. ` +
+          'A Smart Port holds one device.';
+        continue;
+      }
+      // Readings of one Optical Sensor share its light.
+      const draft = assignments[name];
+      const differ = names.filter(other => {
+        const them = assignments[other];
+        return isOptical(them.device) && isOptical(draft.device) && (them.light !== draft.light || (draft.light === 'tag' && them.lightTag !== draft.lightTag));
+      });
+      if (differ.length) {
+        errors[name].light ??= `Use the same light setting as ${differ.join(' and ')}, which ${differ.length > 1 ? 'read' : 'reads'} this Optical Sensor too.`;
+      }
+    }
   }
   const assigned = tags.filter(tag => Object.keys(errors[tag.name]).length === 0).length;
   if (assigned !== tags.length) return { ok: false, errors, assigned };
