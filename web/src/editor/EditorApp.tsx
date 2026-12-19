@@ -86,8 +86,10 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
     if (key === null) return;
     const refresh = () => {
       void (async () => {
-        const free = await listOthers(localStorage, locks, base, key);
-        setOthers(await pruneKept(localStorage, locks, free, untouched));
+        const free = await pruneKept(localStorage, locks, await listOthers(localStorage, locks, base, key), untouched);
+        // A closed tab that held the ladder this tab keeps adds nothing, while this tab's draft still holds it.
+        const mine = localStorage.getItem(key);
+        setOthers(mine === null ? free : await pruneKept(localStorage, locks, free, [mine], { key, text: mine }));
       })().catch(() => { /* The list stays as it was. */ });
     };
     window.addEventListener('focus', refresh);

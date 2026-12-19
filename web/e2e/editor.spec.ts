@@ -974,6 +974,22 @@ test('lists a tab\'s draft once that tab closes, when this one is back in focus'
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     return list.getByRole('listitem').filter({ hasText: 'Closed later, changed ' }).count();
   }).toBe(1);
+  // A tab that closes holding the same ladder as this one adds nothing, so it is not listed.
+  // The new tab takes up the closed draft, Motor latch renamed; both tabs name it the same.
+  const twin = await context.newPage();
+  await twin.goto('./');
+  await expect(nameOf(twin)).toHaveValue('Closed later');
+  await nameOf(twin).fill('Same');
+  await nameOf(twin).press('Enter');
+  await nameOf(page).fill('Same');
+  await nameOf(page).press('Enter');
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).filter(text => text.includes('"Same"')).length)).toBe(2);
+  await twin.close();
+  await expect.poll(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    return page.evaluate(() => Object.values(localStorage).filter(text => text.includes('"Same"')).length);
+  }).toBe(1);
+  await expect(list.getByRole('listitem').filter({ hasText: 'Same' })).toHaveCount(0);
 });
 
 test('says when the browser cannot keep tabs\' drafts apart', async ({ page }) => {
