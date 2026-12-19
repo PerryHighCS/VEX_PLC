@@ -169,14 +169,15 @@ int main() {
       else if (op == "TON" || op == "TOF" || op == "TP" || op == "CTU" || op == "CTD") { tuple.push_back("Q0"); tuple.push_back(1); }
       else if (op == "CONST") tuple.push_back(true);
       else if (op == "MOVE") { tuple.push_back(1); tuple.push_back("Q0"); }
+      else if (op == "ADD" || op == "SUB" || op == "MUL" || op == "DIV" || op == "MOD") { tuple.push_back(1); tuple.push_back(2); tuple.push_back("Q0"); }
       else if (op == "EQ" || op == "NE" || op == "GT" || op == "GE" || op == "LT" || op == "LE") { tuple.push_back(1); tuple.push_back(2); }
       d["networks"][0]["evaluate"].back() = tuple;
       LoadedProgram ignored;
       const auto status = load_program(d.dump(), ignored);
       check(status.message.find("unsupported opcode") == std::string::npos, "marker opcode " + op + " is accepted");
     }
-    check(listed == 24, "marker lists every opcode");
-    auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"ADD"});
+    check(listed == 29, "marker lists every opcode");
+    auto d = fixture(); d["networks"][0]["evaluate"].back() = Json::array({"POW"});
     LoadedProgram ignored;
     check(load_program(d.dump(), ignored).message.find("unsupported opcode") != std::string::npos, "an unlisted opcode is unsupported");
   }
@@ -366,6 +367,23 @@ int main() {
   reject_counting("MOVE to an undeclared tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Nope"}); });
   reject_counting("MOVE to a number", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, 2}); });
   reject_counting("MOVE with no value", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", "Count"}); });
+  // Math: two values and a destination, typed as MOVE's are.
+  {
+    auto d = counting(); d["networks"][1]["evaluate"][1] = Json::array({"DIV", "Count", -7, "Count"});
+    const auto& math = accept(d, "DIV").program.networks[1].evaluate[1];
+    check(math.opcode == Opcode::divide && math.operand == 3 && math.left.tag == 3 && math.right.number == -7 && math.source_node_id == 8, "DIV resolves");
+    const std::pair<const char*, Opcode> ops[] = {{"ADD", Opcode::add}, {"SUB", Opcode::subtract}, {"MUL", Opcode::multiply}, {"MOD", Opcode::modulo}};
+    for (const auto& [name, op] : ops) {
+      d = counting(); d["networks"][1]["evaluate"][1] = Json::array({name, 1, 2, "Count"});
+      check(accept(d, name).program.networks[1].evaluate[1].opcode == op, std::string(name) + " resolves");
+    }
+  }
+  reject_counting("math to a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, 2, "Q0"}); });
+  reject_counting("math to an undeclared tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, 2, "Nope"}); });
+  reject_counting("math with one value", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"ADD", 1, "Count"}); });
+  reject_counting("math from a Boolean tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"SUB", 1, "I1", "Count"}); });
+  reject_counting("math with a number out of range", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MUL", 2147483648LL, 1, "Count"}); });
+  reject_counting("math with no stack value", [](Json& d) { d["networks"][1]["evaluate"] = Json::parse(R"([["MOD",1,2,"Count"]])"); d["networks"][1]["instructionSourceNodeIds"] = {8}; });
   reject_counting("READ of an integer tag", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"READ", "Count"}); });
   reject_counting("WRITE to an integer tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"WRITE", "Count"}); });
   reject_counting("direction from an integer tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Count"}}; });

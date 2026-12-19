@@ -138,6 +138,8 @@ static void display() {
       // The controller sends each output its shutdown; it cannot confirm a device received it.
       brain.Screen.newLine(); brain.Screen.print("Sent the fault shutdown to every output.");
       brain.Screen.newLine(); brain.Screen.print("Check that each device stopped.");
+    } else if (status.error == plc_vex::ControllerError::scan && status.scan.error == plc::Error::divide_by_zero) {
+      brain.Screen.print("Division by zero: a DIV or MOD divided by 0.");
     } else if (status.io.tag < controller.program().tag_names.size()) {
       brain.Screen.print("Check tag %s (I/O error %d)", controller.program().tag_names[status.io.tag].c_str(), static_cast<int>(status.io.error));
     }

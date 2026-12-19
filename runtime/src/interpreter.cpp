@@ -65,8 +65,15 @@ Result validate(const Program& program) {
         if (!value(instruction.left) || !value(instruction.right)) return invalid;
         ++depth;
         break;
+      case Opcode::add:
+      case Opcode::subtract:
+      case Opcode::multiply:
+      case Opcode::divide:
+      case Opcode::modulo:
+        if (!value(instruction.right)) return invalid;
+        [[fallthrough]];
       case Opcode::move:
-        // MOVE stores into an integer tag, or sets a counter's count; a counter's own instruction still runs it.
+        // MOVE and math store into an integer tag, or set a counter's count; a counter's own instruction still runs it.
         if (depth < 1 || !value(instruction.left)) return invalid;
         if (instruction.operand < count && type(instruction.operand) == TagType::counter) { --depth; writes = true; break; }
         if (!claim(instruction.operand, Writer::move)) return invalid;
@@ -191,9 +198,9 @@ Result Interpreter::reset() {
   return status_;
 }
 
-Result Interpreter::fail(Error error) {
+Result Interpreter::fail(Error error, std::int64_t source_node_id) {
   clear();
-  status_ = {error};
+  status_ = {error, source_node_id};
   return status_;
 }
 
@@ -242,10 +249,25 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
       case Opcode::greater_equal: stack[depth++] = value(instruction.left) >= value(instruction.right); break;
       case Opcode::less: stack[depth++] = value(instruction.left) < value(instruction.right); break;
       case Opcode::less_equal: stack[depth++] = value(instruction.left) <= value(instruction.right); break;
-      case Opcode::move: {
+      case Opcode::move:
+      case Opcode::add:
+      case Opcode::subtract:
+      case Opcode::multiply:
+      case Opcode::divide:
+      case Opcode::modulo: {
         if (!stack[--depth]) break;
         const auto tag = instruction.operand;
-        numbers[tag] = value(instruction.left);
+        if (instruction.opcode == Opcode::move) numbers[tag] = value(instruction.left);
+        else {
+          const std::int64_t a = value(instruction.left), b = value(instruction.right);
+          if ((instruction.opcode == Opcode::divide || instruction.opcode == Opcode::modulo) && b == 0)
+            return fail(Error::divide_by_zero, instruction.source_node_id);
+          // In 64 bits none of these overflow; C++ division rounds toward zero, and % keeps a's sign.
+          const std::int64_t exact = instruction.opcode == Opcode::add ? a + b : instruction.opcode == Opcode::subtract ? a - b :
+            instruction.opcode == Opcode::multiply ? a * b : instruction.opcode == Opcode::divide ? a / b : a % b;
+          constexpr std::int64_t low = std::numeric_limits<std::int32_t>::min(), high = std::numeric_limits<std::int32_t>::max();
+          numbers[tag] = static_cast<std::int32_t>(exact < low ? low : exact > high ? high : exact);
+        }
         // A counter's done bit follows its new count.
         if (blocks_[tag] == Opcode::count_up) next[tag] = numbers[tag] >= preset(presets_[tag]);
         else if (blocks_[tag] == Opcode::count_down) next[tag] = numbers[tag] <= 0;

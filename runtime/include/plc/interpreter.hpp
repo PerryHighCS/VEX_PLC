@@ -5,7 +5,7 @@
 #include <bitset>
 
 namespace plc {
-enum class Error { none, invalid_program, not_loaded, invalid_inputs, clock_regressed };
+enum class Error { none, invalid_program, not_loaded, invalid_inputs, clock_regressed, divide_by_zero };
 struct Result {
   Error error = Error::none;
   std::int64_t source_node_id = -1;
@@ -29,7 +29,7 @@ public:
   Result status() const { return status_; }
   std::uint64_t scans() const { return scans_; }
 private:
-  Result fail(Error error);
+  Result fail(Error error, std::int64_t source_node_id = -1);
   void clear();
   Program program_;
   Values values_{};

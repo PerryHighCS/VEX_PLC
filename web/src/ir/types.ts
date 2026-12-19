@@ -26,6 +26,8 @@ export type Instruction =
   | ['RESET', string]
   | [Compare, Value, Value]
   | ['MOVE', Value, string]
+  /** Store a op b in an integer tag or a counter's count while the value on the stack is true; see docs/ir-v2.md. */
+  | ['ADD' | 'SUB' | 'MUL' | 'DIV' | 'MOD', Value, Value, string]
   /** Run a timer or counter: its tag and preset. The value on the stack is its input. */
   | ['TON' | 'TOF' | 'TP' | 'CTU' | 'CTD', string, Value]
   /** Return a timer or counter to rest while the value on the stack is true. */
