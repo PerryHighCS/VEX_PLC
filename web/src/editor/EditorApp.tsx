@@ -490,8 +490,7 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
             onOpen={kept => unlessUnsaved('Opening a set-aside draft', () => replace(kept.project!, `Opened the set-aside draft ${kept.project!.name}.`))}
             onDiscard={kept => setDiscardingKept({ kept, other: false })} />}
           {others.length > 0 && <KeptList id="other-drafts-title" title="Other drafts in this browser" kept={others}
-            note={<>{others.length === 1 ? 'This draft is' : 'These drafts are'} from editor tabs since closed.
-              {' '}{others.length === 1 ? 'It stays' : 'Each stays'} in this browser until you open it here or discard it.</>}
+            note={<>{others.length === 1 ? 'This draft is from a closed browser tab' : 'These drafts are from closed browser tabs'}</>}
             label={kept => `${kept.project?.name ?? 'Draft'}${kept.changed ? `, changed ${new Date(kept.changed).toLocaleString()}` : ''}`} file="draft.json"
             onOpen={kept => unlessUnsaved('Opening another draft', () => replace(kept.project!, `Opened the draft ${kept.project!.name}.`))}
             onDiscard={shared ? undefined : kept => setDiscardingKept({ kept, other: true })} />}
