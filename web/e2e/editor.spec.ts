@@ -1434,10 +1434,12 @@ test('clears an upload result when the panel opens again', async ({ page }) => {
   // The editor exports files from its menu, not from this panel.
   await expect(brain(page).locator('.download-files')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('upload-panel.png') });
-  // The fake Brain refuses the upload.
-  await page.getByRole('button', { name: 'Upload to VEX' }).click();
+  // The fake Brain refuses the upload. Pressed from the keyboard, focus stays with the button as the bar comes and goes.
+  await page.getByRole('button', { name: 'Upload to VEX' }).focus();
+  await page.keyboard.press('Enter');
   const result = brain(page).getByRole('alert');
   await expect(result).toContainText('Upload failed.');
+  await expect(page.getByRole('button', { name: 'Upload to VEX' })).toBeFocused();
   await page.screenshot({ path: test.info().outputPath('upload-failed.png') });
   // Opening the panel again starts without the finished result, and keeps the chosen slot.
   await page.keyboard.press('Escape');
@@ -1509,6 +1511,13 @@ test('shows an upload\'s progress in place of the button until another slot, con
   await connect(panel);
   await panel.getByRole('radio', { name: /^Slot 3/ }).check();
   await expect(bar).toHaveCount(0);
+  // From the keyboard, focus moves to the bar that takes the button's place.
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel.locator('.transfer-progress')).toBeFocused();
+  await expect(panel.getByRole('status').filter({ hasText: 'Uploaded to slot 3' })).toBeVisible();
+  await panel.getByRole('radio', { name: /^Slot 4/ }).check();
+  await panel.getByRole('radio', { name: /^Slot 3/ }).check();
   await uploaded(3);
   await page.screenshot({ path: test.info().outputPath('upload-in-place.png') });
   // Another slot brings the button back.
@@ -1540,9 +1549,11 @@ test('shows a download\'s progress in place of the button until another slot or 
   const bar = panel.getByRole('progressbar', { name: 'VEX download' });
   await connect(panel);
   await panel.getByRole('radio', { name: /^Slot 3/ }).check();
-  await button.click();
+  await button.focus();
+  await page.keyboard.press('Enter');
   await expect(bar).toBeVisible();
   await expect(button).toHaveCount(0);
+  await expect(panel.locator('.transfer-progress')).toBeFocused();
   await expect(panel.getByRole('radio', { name: /^Slot 3/ })).toBeDisabled();
 });
 

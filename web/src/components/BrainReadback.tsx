@@ -4,7 +4,7 @@ import { brainConnection, readV5 } from '../transfer/v5';
 import type { SlotPayload } from '../packaging/v5';
 import { useBrainConnection } from './BrainConnection';
 import SlotPicker from './SlotPicker';
-import TransferProgress from './TransferProgress';
+import TransferProgress, { useSwapFocus } from './TransferProgress';
 
 export default function BrainReadback({ title, button, onStart, onRead, collapsible = true, opened }: {
   title: string;
@@ -22,6 +22,7 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
   const [status, setStatus] = useState<{ message: string; percent?: number } | null>(null);
   const [error, setError] = useState('');
   const brain = useBrainConnection();
+  const swap = useSwapFocus(Boolean(status));
   // A slot whose program was deleted cannot be read any more.
   const chosen = slot !== '' && brain.slots?.[Number(slot)] === null ? '' : slot;
   useEffect(() => {
@@ -73,8 +74,8 @@ export default function BrainReadback({ title, button, onStart, onRead, collapsi
       <SlotPicker legend="Slot to read" slots={brain.slots} value={chosen === '' ? null : Number(chosen)} disabled={busy || !brain.connected} requireProgram
         onChange={index => { setSlot(String(index)); setStatus(null); }} />
     </div>
-    {status ? <TransferProgress label="VEX download" message={status.message} percent={status.percent} /> :
-      <button className={grayed} onClick={read} disabled={busy || brain.busy || !brain.connected || chosen === ''}>{button}</button>}
+    {status ? <TransferProgress label="VEX download" message={status.message} percent={status.percent} holder={swap.bar} /> :
+      <button {...swap.button} className={grayed} onClick={read} disabled={busy || brain.busy || !brain.connected || chosen === ''}>{button}</button>}
   </div>;
   const results = error && <p role="alert" className="error">{error}</p>;
   return collapsible ? <details className="brain-readback"><summary>{title}</summary>{controls}{results}</details> :
