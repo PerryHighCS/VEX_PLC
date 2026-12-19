@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
 import { tagUses } from '../src/editor/edit';
+import { createAssignments } from '../src/hardware/assignments';
 import { limits } from '../src/ir/types';
 import type { Element, Leaf, Value } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
@@ -50,6 +51,37 @@ describe('compileProject', () => {
     ], ['I0', 'I9', 'M0', 'Q0', 'Q9']));
     expect(result.ok && result.program.tags.map(tag => tag.name)).toEqual(['I0', 'M0', 'Q0']);
     expect(result.ok && result.hardwareTags.map(tag => tag.name)).toEqual(['I0', 'Q0']);
+  });
+  it('keeps undrawn physical tags whose setup is finished, so the Brain shows them', () => {
+    const source = project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'I9', 'Q0', 'Q9', 'M9', 'Level'], { M9: 0 });
+    const tags = source.tags.map(tag => tag.name === 'Level' ? { name: 'Level', role: 'input' as const, comment: '', type: 'int' as const } : tag);
+    const drafts = { ...source.hardware, ...createAssignments([{ name: 'Level', role: 'input', analog: true }]) };
+    const set = (hardware: Record<string, object>) => compileProject({ ...source, tags, hardware: Object.fromEntries(Object.entries(drafts)
+      .map(([name, draft]) => [name, { ...draft, ...hardware[name] }])) });
+    const names = (result: ReturnType<typeof compileProject>) => result.ok ? result.program.tags.map(tag => tag.name) : result.diagnostics;
+    const drawn = { I0: { port: 'A' }, Q0: { device: 'motor', port: '1' } };
+    // Unfinished, as a new tag is: left out, and no port asked for.
+    expect(names(set(drawn))).toEqual(['I0', 'Q0']);
+    // Finished: a button, an output, and a reading go to the Brain, and still need no rung.
+    const finished = set({ ...drawn, I9: { port: 'B' }, Q9: { device: 'led', port: 'H' }, Level: { device: 'potentiometer', port: 'C' } });
+    expect(names(finished)).toEqual(['I0', 'I9', 'Q0', 'Q9', 'Level']);
+    // The core needs a writer for every output, so a last network, from no element, holds Q9 OFF.
+    expect(finished.ok && finished.program.networks.at(-1)).toEqual({ sourceNodeId: 0, evaluate: [['CONST', false], ['WRITE', 'Q9']],
+      instructionSourceNodeIds: [0, 0] });
+    // An unused input needs no writer, so no network is added for it.
+    const button = set({ ...drawn, I9: { port: 'B' } });
+    expect(names(button)).toEqual(['I0', 'I9', 'Q0']);
+    expect(button.ok && button.program.networks).toHaveLength(1);
+    // A setting may come from an unused tag included before it.
+    expect(names(set({ ...drawn, I9: { port: 'B' }, Q9: { device: 'motor', port: '2', direction: 'tag', directionTag: 'I9' } })))
+      .toEqual(['I0', 'I9', 'Q0', 'Q9']);
+    expect(finished.ok && finished.hardwareTags).toEqual([{ name: 'I0', role: 'input' }, { name: 'I9', role: 'input' }, { name: 'Q0', role: 'output' },
+      { name: 'Q9', role: 'output' }, { name: 'Level', role: 'input', analog: true }]);
+    // One that would clash with the program, such as on a port in use, stays out.
+    expect(names(set({ ...drawn, I9: { port: 'A' }, Q9: { device: 'motor', port: '1' } }))).toEqual(['I0', 'Q0']);
+    // So does one whose setting comes from a tag that is not in the program.
+    const speed = { device: 'motor', port: '2', velocitySource: 'tag', velocityTag: 'M9' };
+    expect(names(set({ ...drawn, Q9: speed }))).toEqual(['I0', 'Q0']);
   });
   it.each<[string, Element[][], string, number | undefined]>([
     ['an empty program', [], 'Add a rung', undefined],

@@ -1,7 +1,8 @@
 import { limits, type Compare, type Instruction, type Network, type Program, type Tag } from '../ir/types';
-import { settingSources } from '../hardware/assignments';
+import { settingSources, validateAssignments } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
+import type { ProjectTag } from '../project/types';
 import { isAnalog, hasValue2, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, storesNumber, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
   type LeafType, type Project, type TagClass, type Value } from '../project/types';
 
@@ -12,6 +13,35 @@ const mathOps = { add: 'ADD', sub: 'SUB', mul: 'MUL', div: 'DIV', mod: 'MOD' } a
 
 /** What a tag is, as diagnostics say it. */
 export const classNames: Record<TagClass, string> = { bit: 'a bit', int: 'an integer tag', timer: 'a timer', counter: 'a counter' };
+/** What each tag that is not a bit is, for motor settings, which need a bit. */
+export const notBits = (tags: readonly ProjectTag[]) =>
+  new Map(tags.flatMap(tag => tagClass(tag) === 'bit' ? [] : [[tag.name, classNames[tagClass(tag)]] as const]));
+/** Integer tags, which can set a speed, target, or servo position. */
+export const integerTags = (tags: readonly ProjectTag[]) => new Set(tags.flatMap(tag => tag.type === 'int' ? [tag.name] : []));
+
+/**
+ * Physical tags the ladder does not use, but whose setup is finished, so the Brain shows them on its tag monitor:
+ * a reading to watch, a button, or, unless `outputs` is false, an output, which the compiler holds OFF. In tag-list
+ * order, a tag is included when its setup has no problem, it makes no new problem for the tags already included
+ * (such as a shared port), and every tag its settings come from is in the program or included before it. Any other
+ * unused tag stays out, as before, and needs no port.
+ */
+export function setUpTags(project: Project, used: ReadonlySet<string>, outputs = true): string[] {
+  const names = project.tags.map(tag => tag.name);
+  const others = notBits(project.tags), integers = integerTags(project.tags);
+  const included = hardwareTags(project.tags.filter(tag => used.has(tag.name)));
+  const ready = () => validateAssignments(included, project.hardware, names, others, integers).assigned;
+  let assigned = ready();
+  const added: string[] = [];
+  for (const tag of hardwareTags(project.tags.filter(tag => !used.has(tag.name)))) {
+    if (!outputs && tag.role === 'output') continue;
+    if (settingSources([tag.name], project.hardware).some(source => !used.has(source.tag) && !added.includes(source.tag))) continue;
+    included.push(tag);
+    const next = ready();
+    if (next === assigned + 1) { assigned = next; added.push(tag.name); } else included.pop();
+  }
+  return added;
+}
 /** The tags an element needs, as diagnostics say it, and what the element is called. */
 function needs(type: LeafType): { what: string; element: string } {
   if (isCompareType(type)) return { what: 'an integer, timer, or counter tag', element: 'A compare' };
@@ -260,7 +290,17 @@ export function compileProject(project: Project): ProjectCompilation {
   }
   if (diagnostics.length) return { ok: false, diagnostics, warnings };
 
-  // Declared but undrawn tags stay in the project and need no port.
+  // Declared but undrawn tags stay in the project and need no port, unless their setup is finished. The core needs a
+  // writer for every output, so a last network holds each such output OFF; without room for it, they stay out.
+  let added = setUpTags(project, used);
+  const idle = added.filter(name => roles.get(name) === 'output');
+  if (idle.length && (networks.length >= limits.networks || total + 2 * idle.length > limits.instructions)) added = setUpTags(project, used, false);
+  else if (idle.length) {
+    // Source 0 stands for no element: these instructions belong to the setup, and cannot fail.
+    networks.push({ sourceNodeId: 0, evaluate: idle.flatMap((name): Instruction[] => [['CONST', false], ['WRITE', name]]),
+      instructionSourceNodeIds: idle.flatMap(() => [0, 0]) });
+  }
+  for (const name of added) used.add(name);
   const tags = project.tags.filter(tag => used.has(tag.name));
   const program: Omit<Program, 'hardware'> = {
     format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,
