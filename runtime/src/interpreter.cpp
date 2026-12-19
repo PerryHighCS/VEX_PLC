@@ -73,6 +73,9 @@ Result validate(const Program& program) {
         if (!value(instruction.right)) return invalid;
         [[fallthrough]];
       case Opcode::absolute:
+        // ABS has one value; its unused right side must be empty, so nothing unchecked is ever read.
+        if (instruction.opcode == Opcode::absolute && (instruction.right.tag != no_tag || instruction.right.number != 0)) return invalid;
+        [[fallthrough]];
       case Opcode::move:
         // MOVE and math store into an integer tag, or set a counter's count; a counter's own instruction still runs it.
         if (depth < 1 || !value(instruction.left)) return invalid;
@@ -261,7 +264,7 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
         const auto tag = instruction.operand;
         if (instruction.opcode == Opcode::move) numbers[tag] = value(instruction.left);
         else {
-          const std::int64_t a = value(instruction.left), b = value(instruction.right);
+          const std::int64_t a = value(instruction.left), b = instruction.opcode == Opcode::absolute ? 0 : value(instruction.right);
           if ((instruction.opcode == Opcode::divide || instruction.opcode == Opcode::modulo) && b == 0)
             return fail(Error::divide_by_zero, instruction.source_node_id);
           // In 64 bits none of these overflow; C++ division rounds toward zero, and % keeps a's sign.

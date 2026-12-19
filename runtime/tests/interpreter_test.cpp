@@ -279,6 +279,8 @@ int main() {
   rejects(typed({Role::internal}, {I}, {{Opcode::move, 0, 0, number(1)}}), "MOVE with nothing on the stack");
   rejects(typed({Role::internal}, {I}, {{Opcode::add, 0, 0, number(1), number(1)}}), "math with nothing on the stack");
   rejects(typed({Role::internal, Role::internal}, {I, B}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, Operand{1}}}), "ABS of a Boolean tag");
+  rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, number(-5), Operand{256}}}), "ABS with a right side past the tags");
+  rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, number(-5), number(3)}}), "ABS with a right-side number");
   rejects(typed({Role::internal, Role::output}, {B, B}, {{Opcode::constant, 1}, {Opcode::add, 0, 0, number(1), number(1)}, {Opcode::constant, 1}, {Opcode::write, 1}}),
     "math into a Boolean tag");
   rejects(typed({Role::internal, Role::internal}, {I, B}, {{Opcode::constant, 1}, {Opcode::subtract, 0, 0, number(1), Operand{1}}}), "math from a Boolean tag");
