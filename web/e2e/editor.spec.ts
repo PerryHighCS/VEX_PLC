@@ -713,7 +713,7 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
   await expect(page.getByRole('alert')).toContainText('could not be opened');
   expect(readFileSync(await downloaded(page, 'Download it'), 'utf8')).toBe('broken');
   // A draft this editor cannot read, such as one from a newer editor, survives another reload untouched.
-  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => /^vex-plc:ladder-draft:[^:]*$/.test(key))?.[1]);
+  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/.test(key))?.[1]);
   expect(await stored()).toBe('broken');
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('could not be opened');
@@ -739,7 +739,7 @@ test('keeps the program when a file cannot be opened, and sets aside a broken dr
 
 test('discards a draft it could not open, and waits when there is no room to set it aside', async ({ page }) => {
   await page.goto('./');
-  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  const draftName = /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/;
   await expect.poll(() => page.evaluate(source => Object.keys(localStorage).some(name => new RegExp(source).test(name)), draftName.source)).toBe(true);
   const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? null, draftName.source);
   const breakDraft = () => page.evaluate(source => localStorage.setItem(Object.keys(localStorage).find(name => new RegExp(source).test(name))!, 'broken'), draftName.source);
@@ -780,7 +780,7 @@ test('discards a draft it could not open, and waits when there is no room to set
 
 test('decides a discard by what the browser holds, not by what this tab did', async ({ page }) => {
   await page.goto('./');
-  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  const draftName = /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/;
   await expect.poll(() => page.evaluate(source => Object.keys(localStorage).some(name => new RegExp(source).test(name)), draftName.source)).toBe(true);
   const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? null, draftName.source);
   const setDraft = (text: string) => page.evaluate(([source, value]) =>
@@ -837,20 +837,22 @@ test('decides a discard by what the browser holds, not by what this tab did', as
   expect(await stored()).toBe('{"from": "another tab"}');
 });
 
-test('keeps a draft an older editor set aside, and opens it', async ({ page }) => {
-  // An older editor on this site could not open a newer draft: it copied it to the :unreadable key, then saved over it.
+// Set a draft aside as an editor does when it cannot open one, beside the draft of the tab at `page`.
+async function keepAside(page: Page, text: string) {
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(name => /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/.test(name)))).toBe(true);
+  await page.evaluate(value => {
+    const base = Object.keys(localStorage).find(name => /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/.test(name))!.replace(/:tab:[^:]+$/, '');
+    localStorage.setItem(`${base}:set-aside:1-test`, JSON.stringify({ text: value, keptAt: new Date().toISOString() }));
+  }, text);
+}
+
+test('opens a set-aside draft, which then goes', async ({ page }) => {
   await page.goto('./');
-  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(name => /^vex-plc:ladder-draft:[^:]*$/.test(name)))).toBe(true);
-  await page.evaluate(text => {
-    const key = Object.keys(localStorage).find(name => /^vex-plc:ladder-draft:[^:]*$/.test(name))!;
-    localStorage.setItem(`${key}:unreadable`, text);
-  }, JSON.stringify({ ...JSON.parse(stored), name: 'Newer work' }, null, 2) + '\n');
+  await keepAside(page, JSON.stringify({ ...JSON.parse(stored), name: 'Newer work' }, null, 2) + '\n');
   await page.reload();
   const kept = page.getByRole('region', { name: 'Drafts set aside' }).getByRole('listitem');
   await expect(kept).toHaveCount(1);
   await expect(kept).toContainText('Newer work, kept ');
-  // It moved where no editor overwrites it.
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(':unreadable')))).toEqual([]);
   await kept.getByRole('button', { name: /^Open Newer work/ }).click();
   await expect(page.getByLabel('Program name')).toHaveValue('Newer work');
   // Once the open ladder is kept as the draft, the set-aside copy adds nothing, so it goes.
@@ -861,21 +863,104 @@ test('keeps a draft an older editor set aside, and opens it', async ({ page }) =
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:')))).toEqual([]);
 });
 
-test('lists no copy an older editor left of the draft that is open', async ({ page }) => {
-  // Switching to an older editor and back left a copy of the very draft this editor reopens.
+test('lists no set-aside copy of the draft that is open', async ({ page }) => {
   await page.goto('./');
   await menu(page, 'Load example', 'Motor latch');
   await page.getByLabel('Program name').fill('Mine');
   await page.getByLabel('Program name').press('Enter');
-  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
-  const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? '', draftName.source);
+  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([name]) => /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/.test(name))?.[1] ?? '');
   await expect.poll(stored).toContain('"Mine"');
-  await page.evaluate(([source, text]) => localStorage.setItem(`${Object.keys(localStorage).find(name => new RegExp(source).test(name))!}:unreadable`, text),
-    [draftName.source, await stored()]);
+  await keepAside(page, JSON.stringify(JSON.parse(await stored())));
   await page.reload();
   await expect(page.getByLabel('Program name')).toHaveValue('Mine');
   await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:') || key.endsWith(':unreadable')))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(':set-aside:')))).toEqual([]);
+});
+
+test('keeps each tab\'s ladder in its own draft', async ({ context, page }) => {
+  const nameOf = (tab: Page) => tab.getByLabel('Program name');
+  const rename = async (tab: Page, name: string) => { await nameOf(tab).fill(name); await nameOf(tab).press('Enter'); };
+  const drafts = (tab: Page) => tab.evaluate(() => Object.entries(localStorage).filter(([name]) => /^vex-plc:ladder-draft:[^:]*:tab:[^:]+$/.test(name))
+    .map(([, text]) => JSON.parse(text).name as string).sort());
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await rename(page, 'First');
+  const second = await context.newPage();
+  await second.goto('./');
+  // The first tab's draft is in use, so the second starts its own.
+  await expect(nameOf(second)).toHaveValue('');
+  await menu(second, 'Load example', 'Motor latch');
+  await rename(second, 'Second');
+  await expect.poll(() => drafts(page)).toEqual(['First', 'Second']);
+  // Editing either keeps the other.
+  await rename(page, 'First again');
+  await expect.poll(() => drafts(page)).toEqual(['First again', 'Second']);
+  // A reload keeps each tab's own ladder.
+  await second.reload();
+  await expect(nameOf(second)).toHaveValue('Second');
+  // A closed tab's draft is taken up by the next new tab.
+  await second.close();
+  const third = await context.newPage();
+  await third.goto('./');
+  await expect(nameOf(third)).toHaveValue('Second');
+  await expect(third.getByRole('region', { name: 'Other drafts in this browser' })).toHaveCount(0);
+  await third.close();
+  await page.reload();
+  await expect(nameOf(page)).toHaveValue('First again');
+});
+
+test('starts a copied tab from a copy of its draft, leaving the original to its tab', async ({ context, page }) => {
+  const nameOf = (tab: Page) => tab.getByLabel('Program name');
+  const rename = async (tab: Page, name: string) => { await nameOf(tab).fill(name); await nameOf(tab).press('Enter'); };
+  await page.goto('./');
+  await menu(page, 'Load example', 'Motor latch');
+  await rename(page, 'Parent');
+  // A page this one opens starts with a copy of its session, as a duplicated tab does.
+  const [copy] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => { window.open(location.href); })]);
+  await expect(nameOf(copy)).toHaveValue('Parent');
+  await rename(copy, 'Child');
+  await expect.poll(() => page.evaluate(() => Object.entries(localStorage).filter(([name]) => /:tab:[^:]+$/.test(name))
+    .map(([, text]) => JSON.parse(text).name as string).sort())).toEqual(['Child', 'Parent']);
+  await page.reload();
+  await expect(nameOf(page)).toHaveValue('Parent');
+});
+
+test('lists the drafts of closed tabs, to open or discard', async ({ context, page }) => {
+  const nameOf = (tab: Page) => tab.getByLabel('Program name');
+  const rename = async (tab: Page, name: string) => { await nameOf(tab).fill(name); await nameOf(tab).press('Enter'); };
+  await page.goto('./');
+  const tabs = [page, await context.newPage(), await context.newPage()];
+  for (const [n, tab] of tabs.entries()) {
+    if (n) await tab.goto('./');
+    await menu(tab, 'Load example', 'Motor latch');
+    await rename(tab, `Tab ${n + 1}`);
+  }
+  // An unchanged example in a tab keeps nothing, so its draft is not listed.
+  const example = await context.newPage();
+  await example.goto('./');
+  await menu(example, 'Load example', 'Motor latch');
+  await expect.poll(() => example.evaluate(() => Object.keys(localStorage).filter(name => /:tab:[^:]+$/.test(name)).length)).toBe(4);
+  for (const tab of [...tabs, example]) await tab.close();
+  const next = await context.newPage();
+  await next.goto('./');
+  // The most recent is taken up; the others are listed.
+  await expect(nameOf(next)).toHaveValue('Tab 3');
+  const others = next.getByRole('region', { name: 'Other drafts in this browser' }).getByRole('listitem');
+  await expect(others).toHaveCount(2);
+  await expect(others.nth(0)).toContainText('Tab 2, changed ');
+  await expect(others.nth(1)).toContainText('Tab 1, changed ');
+  // Opening one brings it into this tab, and it leaves the list.
+  // Tab 3's ladder is in no file, so opening another asks first.
+  await others.nth(0).getByRole('button', { name: /^Open Tab 2/ }).click();
+  await next.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(nameOf(next)).toHaveValue('Tab 2');
+  await expect(others).toHaveCount(1);
+  await others.getByRole('button', { name: /^Discard Tab 1/ }).click();
+  await next.getByRole('dialog', { name: 'Discard the draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(next.getByRole('region', { name: 'Other drafts in this browser' })).toHaveCount(0);
+  await next.reload();
+  await expect(nameOf(next)).toHaveValue('Tab 2');
+  await expect(next.getByRole('region', { name: 'Other drafts in this browser' })).toHaveCount(0);
 });
 
 test('edits from the keyboard', async ({ page }) => {

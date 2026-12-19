@@ -1,38 +1,52 @@
 import { openProject, saveProject } from '../project/file';
 import type { Project } from '../project/types';
 
-export const draftKey = (base: string) => `vex-plc:ladder-draft:${base}`;
-type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 /**
- * A draft an editor could not open, kept until the student discards it. `stored` is what its key held when it was
- * read, so a discard removes only that draft, never one another tab or a later start put there. `keptAt` is null for
- * a copy an older editor left, which could not be set aside. `project` is set when this editor can open it.
+ * Drafts in this browser. Each editor tab keeps its own draft, under `<base>:tab:<id>`, and holds a lock named for
+ * that key while it is open, so no two tabs write one draft. A tab remembers its id in session storage, which keeps
+ * it through a reload. A new tab takes up the most recently changed draft no open tab holds; the rest are listed
+ * until the student opens or discards them. Drafts an editor could not open are set aside under `<base>:set-aside:`.
  */
-export interface SetAside { key: string; stored: string; text: string; keptAt: string | null; project: Project | null }
+export const draftBase = (site: string) => `vex-plc:ladder-draft:${site}`;
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
+type Session = Pick<Storage, 'getItem' | 'setItem'>;
+/** Locks held by open tabs, as navigator.locks provides them. */
+export interface Locks {
+  /** The names of the locks open tabs hold. */
+  held(): Promise<Set<string>>;
+  /** Take a lock and keep it while this tab is open, waiting up to waitMs for it. False if another tab keeps it. */
+  take(name: string, waitMs: number): Promise<boolean>;
+}
+/**
+ * A draft kept in this browser that is not this tab's own. `stored` is what its key held when it was read, so a
+ * discard removes only that draft, never one another tab put there since. `project` is set when this editor can
+ * open it. A set-aside draft has `keptAt`, when it was set aside; another tab's draft has `changed`.
+ */
+export interface Kept { key: string; stored: string; text: string; project: Project | null; keptAt?: string; changed?: string | null }
 /**
  * unsaved: the draft has changes that were never saved to a file. unreadable: the draft this editor could not open,
  * and kept: whether a copy of it is set aside. Without one, autosave must not replace it.
  */
-export type Draft = { project: Project | null; unreadable: string | null; kept: boolean; unsaved: boolean; setAside: SetAside[] };
+export type Draft = { project: Project | null; unreadable: string | null; kept: boolean; unsaved: boolean; setAside: Kept[] };
 const unsavedKey = (key: string) => `${key}:unsaved`;
-/**
- * Where editors before set-aside drafts copied a draft they could not open, replacing any copy already there. A copy
- * found there is moved aside; this editor never writes it.
- */
-const unreadableKey = (key: string) => `${key}:unreadable`;
+const changedKey = (key: string) => `${key}:changed`;
 /** Each set-aside draft has its own key, made from the time and a random part, and never reused. */
-const setAsidePrefix = (key: string) => `${key}:set-aside:`;
+const setAsidePrefix = (base: string) => `${base}:set-aside:`;
+const tabPrefix = (base: string) => `${base}:tab:`;
+const idKey = (base: string) => `${base}:tab`;
+export const tabKey = (base: string, id: string) => `${tabPrefix(base)}${id}`;
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 function keys(store: Store): string[] {
   return Array.from({ length: store.length }, (_, i) => store.key(i)).filter((name): name is string => name !== null);
 }
 const opened = (text: string) => { const result = openProject(text); return result.ok ? result.project : null; };
 
-/** Every set-aside draft, oldest first, then any copy an older editor left that could not be moved aside. */
-export function listSetAside(store: Store, key: string): SetAside[] {
-  const kept: SetAside[] = [];
+/** Every set-aside draft, oldest first. */
+export function listSetAside(store: Store, base: string): Kept[] {
+  const kept: Kept[] = [];
   for (const name of keys(store)) {
-    if (!name.startsWith(setAsidePrefix(key))) continue;
+    if (!name.startsWith(setAsidePrefix(base))) continue;
     const stored = store.getItem(name);
     if (stored === null) continue;
     try {
@@ -40,53 +54,115 @@ export function listSetAside(store: Store, key: string): SetAside[] {
       if (typeof text === 'string' && typeof keptAt === 'string') kept.push({ key: name, stored, text, keptAt, project: opened(text) });
     } catch { /* Not one of ours: leave it. */ }
   }
-  kept.sort((a, b) => a.keptAt!.localeCompare(b.keptAt!));
-  const left = store.getItem(unreadableKey(key));
-  if (left !== null) kept.push({ key: unreadableKey(key), stored: left, text: left, keptAt: null, project: opened(left) });
-  return kept;
+  return kept.sort((a, b) => a.keptAt!.localeCompare(b.keptAt!));
 }
 /** Keep a draft aside, once. False when the store has no room. */
-function setAside(store: Store, key: string, text: string, now: Date): boolean {
-  if (listSetAside(store, key).some(kept => kept.keptAt !== null && kept.text === text)) return true;
-  const name = `${setAsidePrefix(key)}${now.getTime()}-${Math.random().toString(36).slice(2, 10)}`;
+function setAside(store: Store, base: string, text: string, now: Date): boolean {
+  if (listSetAside(store, base).some(kept => kept.text === text)) return true;
+  const name = `${setAsidePrefix(base)}${now.getTime()}-${Math.random().toString(36).slice(2, 10)}`;
   try { store.setItem(name, JSON.stringify({ text, keptAt: now.toISOString() })); return true; } catch { return false; }
+}
+/** Every tab's draft, most recently changed first. */
+function tabDrafts(store: Store, base: string): Kept[] {
+  const drafts: Kept[] = [];
+  for (const name of keys(store)) {
+    if (!name.startsWith(tabPrefix(base)) || name.slice(tabPrefix(base).length).includes(':')) continue;
+    const stored = store.getItem(name);
+    if (stored !== null) drafts.push({ key: name, stored, text: stored, project: opened(stored), changed: store.getItem(changedKey(name)) });
+  }
+  return drafts.sort((a, b) => (b.changed ?? '').localeCompare(a.changed ?? ''));
 }
 
 /**
- * Read the draft. One this editor cannot open, perhaps from a newer editor, is set aside, because the next autosave
- * replaces the original; so is a copy an older editor left. Every set-aside draft is listed until it is discarded.
+ * Choose this tab's draft and take its lock. A reload keeps the tab's own draft. A tab copied from another, which
+ * keeps that one's draft, starts from a copy of it. A new tab takes up the most recently changed draft no open tab
+ * holds, or starts a new one. Drafts no open tab holds that keep nothing, being one of `untouched` such as a blank
+ * program or an unchanged example, are removed first. Returns the draft's key and the other drafts no open tab holds.
  */
-export function loadDraft(store: Store, key: string, now = new Date()): Draft {
-  const left = store.getItem(unreadableKey(key));
-  if (left !== null && setAside(store, key, left, now)) store.removeItem(unreadableKey(key));
+export async function openTab(store: Store, session: Session, locks: Locks, base: string,
+  { untouched = [], makeId = newId }: { untouched?: readonly string[]; makeId?: () => string } = {}): Promise<{ key: string; others: Kept[] }> {
+  const others = async (key: string) => {
+    const open = await locks.held();
+    const free = tabDrafts(store, base).filter(draft => draft.key !== key && !open.has(draft.key));
+    try { return pruneKept(store, free, untouched); } catch { return free; }
+  };
+  const begin = async (key: string) => {
+    try { session.setItem(idKey(base), key.slice(tabPrefix(base).length)); } catch { /* A reload starts as a new tab. */ }
+    return { key, others: await others(key) };
+  };
+  const id = session.getItem(idKey(base));
+  if (id !== null && !id.includes(':')) {
+    const own = tabKey(base, id);
+    // On a reload the page before may still be letting go of the lock.
+    if (await locks.take(own, 2000)) return begin(own);
+    const copy = tabKey(base, makeId());
+    await locks.take(copy, 0);
+    try {
+      const text = store.getItem(own);
+      if (text !== null) storeDraft(store, copy, text, store.getItem(unsavedKey(own)) === 'yes');
+    } catch { /* No room: it starts blank. */ }
+    return begin(copy);
+  }
+  for (const draft of await others('')) if (await locks.take(draft.key, 0)) return begin(draft.key);
+  const fresh = tabKey(base, makeId());
+  await locks.take(fresh, 0);
+  return begin(fresh);
+}
+
+/**
+ * Read this tab's draft. One this editor cannot open, perhaps from a newer editor, is set aside, because the next
+ * autosave replaces the original. Every set-aside draft is listed until it is discarded.
+ */
+export function loadDraft(store: Store, base: string, key: string, now = new Date()): Draft {
   const text = store.getItem(key);
   let draft: Omit<Draft, 'setAside'> = { project: null, unreadable: null, kept: true, unsaved: false };
   if (text !== null) {
     const project = opened(text);
     draft = project ? { project, unreadable: null, kept: true, unsaved: store.getItem(unsavedKey(key)) === 'yes' } :
-      { project: null, unreadable: text, kept: setAside(store, key, text, now), unsaved: false };
+      { project: null, unreadable: text, kept: setAside(store, base, text, now), unsaved: false };
   }
-  return { ...draft, setAside: listSetAside(store, key) };
+  return { ...draft, setAside: listSetAside(store, base) };
 }
-/** Remove a set-aside draft, only while its key still holds what was listed. False if it changed; throws if the store fails. */
-export function discardSetAside(store: Store, kept: SetAside): boolean {
+/** Remove a kept draft, only while its key still holds what was listed. False if it changed; throws if the store fails. */
+export function discardKept(store: Store, kept: Kept): boolean {
   if (store.getItem(kept.key) !== kept.stored) return false;
-  store.removeItem(kept.key);
+  discardDraft(store, kept.key);
   return true;
 }
 /**
- * Remove set-aside drafts that hold the same ladder as `saved`, a draft just stored: they keep nothing more. Returns
- * the drafts still set aside. A draft another tab changed meanwhile stays.
+ * Remove kept drafts whose ladder is one of `texts`, such as the draft just stored: they keep nothing more. Returns
+ * the drafts still kept. A draft another tab changed meanwhile stays.
  */
-export function pruneSetAside(store: Store, kept: readonly SetAside[], saved: string): SetAside[] {
-  return kept.filter(item => !(item.project && saveProject(item.project) === saved && discardSetAside(store, item)));
+export function pruneKept(store: Store, kept: readonly Kept[], texts: readonly string[]): Kept[] {
+  return kept.filter(item => !(item.project && texts.includes(saveProject(item.project)) && discardKept(store, item)));
 }
-/** Remove the draft itself, for an unreadable one the student discards. */
+/** Remove a draft. */
 export function discardDraft(store: Store, key: string) {
   store.removeItem(key);
   store.removeItem(unsavedKey(key));
+  store.removeItem(changedKey(key));
 }
-export function storeDraft(store: Store, key: string, text: string, unsaved: boolean) {
+export function storeDraft(store: Store, key: string, text: string, unsaved: boolean, now = new Date()) {
   store.setItem(key, text);
   store.setItem(unsavedKey(key), unsaved ? 'yes' : 'no');
+  store.setItem(changedKey(key), now.toISOString());
+}
+
+/** navigator.locks, holding each lock taken until the page closes. Without them, every draft counts as free. */
+export function browserLocks(): Locks {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) return { held: async () => new Set(), take: async () => true };
+  return {
+    held: async () => new Set(((await locks.query()).held ?? []).map(lock => lock.name).filter((name): name is string => !!name)),
+    take: (name, waitMs) => new Promise<boolean>(resolve => {
+      const stop = new AbortController();
+      const timer = waitMs > 0 ? setTimeout(() => stop.abort(), waitMs) : undefined;
+      const options: LockOptions = waitMs > 0 ? { signal: stop.signal } : { ifAvailable: true };
+      locks.request(name, options, lock => {
+        clearTimeout(timer);
+        resolve(lock !== null);
+        return lock === null ? undefined : new Promise<void>(() => { /* Held until the page closes. */ });
+      }).catch(() => resolve(false));
+    }),
+  };
 }
