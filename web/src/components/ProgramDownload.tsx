@@ -39,6 +39,11 @@ export default function ProgramDownload({ program, project, opened, description 
     setUploadStatus(null);
     setFailure(null);
   }, [brain.busy]);
+  useEffect(() => {
+    // A new connection starts over with the Upload button.
+    if (!brain.connected || busy) return;
+    setUploadStatus(null);
+  }, [brain.connected]);
   const name = fileName(program?.name ?? '');
   const json = program && programJson(program);
   // Results describe the exact program they were for, so any later change hides them,
@@ -92,14 +97,18 @@ export default function ProgramDownload({ program, project, opened, description 
   }
 
   return <div className="program-download">
-    {serialAvailable ? <div className={brain.connected ? undefined : 'needs-connection'}>
-      <SlotPicker legend="Choose a slot to save in" slots={brain.slots} value={slot} disabled={busy || !brain.connected} onChange={index => {
-        setSlot(index as ZerobaseSlotNumber);
-        setUploadStatus(null);
-      }} />
-      <button onClick={upload} disabled={busy || brain.busy || !brain.connected || slot === null || !json}>Upload to VEX</button>
+    {serialAvailable ? <div>
+      <div className={brain.connected ? undefined : 'needs-connection'}>
+        <SlotPicker legend="Choose a slot to save in" slots={brain.slots} value={slot} disabled={busy || !brain.connected} onChange={index => {
+          setSlot(index as ZerobaseSlotNumber);
+          setUploadStatus(null);
+        }} />
+      </div>
+      {/* The bar takes the button's place until another slot, a new connection, or reopening brings it back. */}
+      {shownStatus ? <TransferProgress label="VEX upload" message={shownStatus.message} percent={shownStatus.percent} /> :
+        <button className={brain.connected ? undefined : 'needs-connection'} onClick={upload}
+          disabled={busy || brain.busy || !brain.connected || slot === null || !json}>Upload to VEX</button>}
     </div> : <p>Use Chrome or Edge to upload over USB.{project !== undefined && ' Or export a VEX binary from the menu and upload it with another tool.'}</p>}
-    {shownStatus && <TransferProgress label="VEX upload" message={shownStatus.message} percent={shownStatus.percent} />}
     {error && <p role="alert" className="error">{error}</p>}
     {/* The editor exports from its menu instead. */}
     {project === undefined && <div className="download-files">
