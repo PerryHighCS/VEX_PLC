@@ -28,7 +28,7 @@ export function validName(value: unknown): value is string {
 
 const draftChoices = {
   device: ['', 'digitalInput', 'digitalOutput', 'led', 'motor', 'threeWireMotor', 'servo', 'potentiometer', 'lightSensor', 'lineTracker',
-    'motorPosition', 'motorSpeed'],
+    'motorPosition', 'motorSpeed', 'motorZero'],
   mode: ['run', 'position'],
   direction: ['forward', 'reverse', 'tag'],
   stopMode: ['coast', 'brake', 'hold', 'tag'],

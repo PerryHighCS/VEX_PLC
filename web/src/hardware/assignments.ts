@@ -1,4 +1,4 @@
-import { isAnalogSensor, isMotorReading } from './types';
+import { isAnalogSensor, isMotorLink, isMotorReading } from './types';
 import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, NumberSetting, StopMode, StopSetting, ThreeWirePort } from './types';
 
 export const digitalPorts: ThreeWirePort[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -134,13 +134,13 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     const device = draft.device;
     if (!device) { error.device = tag.analog ? 'Choose a sensor.' : 'Choose a device.'; continue; }
     if (tag.role === 'input' ? (tag.analog ? !isAnalogSensor(device) && !isMotorReading(device) : device !== 'digitalInput') :
-        !['motor', 'digitalOutput', 'led', 'threeWireMotor', 'servo'].includes(device)) {
+        !['motor', 'digitalOutput', 'led', 'threeWireMotor', 'servo', 'motorZero'].includes(device)) {
       error.device = tag.role === 'output' ? 'Choose a supported output device.' :
         tag.analog ? 'An analog input needs an analog sensor.' : 'Inputs require a digital input.';
       continue;
     }
-    if (isMotorReading(device)) {
-      // A reading shares its Smart Port with the motor's own tags and other readings, so it takes no port of its own.
+    if (isMotorLink(device)) {
+      // A reading or zero shares its Smart Port with the motor's own tags and the others, so it takes no port of its own.
       const port = draft.motorTag ? motorTagPort(draft.motorTag, tagNames, assignments) : !draft.port ? 'Choose a motor tag or a Smart Port.' :
         motorPorts.includes(draft.port) ? Number(draft.port) : 'Choose a valid port.';
       if (typeof port === 'string') error.port = port;
@@ -204,7 +204,7 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
 
 /** The port a draft's device is on: for a motor reading of a Smart Motor tag, that motor's port. */
 export function portOf(draft: AssignmentDraft, assignments: Assignments): string {
-  if (!isMotorReading(draft.device) || !draft.motorTag) return draft.port;
+  if (!isMotorLink(draft.device) || !draft.motorTag) return draft.port;
   const motor = Object.hasOwn(assignments, draft.motorTag) ? assignments[draft.motorTag] : undefined;
   return motor?.device === 'motor' ? motor.port : '';
 }

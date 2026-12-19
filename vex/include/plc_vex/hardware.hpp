@@ -14,6 +14,8 @@ public:
   // A Smart Motor's position in whole degrees since start, or speed in whole rpm, for a motor_position or
   // motor_speed tag. The driver reads it without commanding the motor.
   virtual bool feedback(std::size_t tag, std::int32_t& value) = 0;
+  // Set a motor_zero tag's motor position to 0, without moving or stopping it.
+  virtual bool zero(std::size_t tag) = 0;
   virtual bool digital(std::size_t tag, bool value) = 0;
   // Logical state: true lights the LED. The driver owns the electrical polarity.
   virtual bool led(std::size_t tag, bool lit) = 0;

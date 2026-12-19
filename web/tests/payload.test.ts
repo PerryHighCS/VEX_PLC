@@ -78,6 +78,10 @@ test('refuses motor settings the Brain application file cannot run', () => {
   const reading = { device: 'motorPosition', port: 1 };
   expect(() => checkTemplateSupports(template, motors(forward, reading, { ...reading, device: 'motorSpeed' }))).not.toThrow();
   expect(() => checkTemplateSupports(older, motors(forward, reading))).toThrow(/cannot run MOTOR_FEEDBACK\. /);
+  // Zeroing a motor's position, which also shares its port.
+  const zero = { device: 'motorZero', port: 1 };
+  expect(() => checkTemplateSupports(template, motors(forward, zero, reading))).not.toThrow();
+  expect(() => checkTemplateSupports(older, motors(forward, zero))).toThrow(/cannot run MOTOR_ZERO\. /);
   for (const binding of [{ ...forward, velocityPct: { tag: 'Speed' } }, { device: 'motor', port: 1, mode: 'position', targetPositionDeg: { tag: 'Angle' } },
     { device: 'servo', port: 'A', onPositionPct: 10, offPositionPct: { tag: 'Level' } }]) {
     expect(() => checkTemplateSupports(template, motors(binding))).not.toThrow();
