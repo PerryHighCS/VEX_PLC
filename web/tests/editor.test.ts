@@ -685,4 +685,14 @@ describe('setup problems in the tag list', () => {
     expect(problems({ name: 'I9', role: 'input' })).toEqual({});
     expect(problems({ name: 'I8', role: 'input' }).port).toMatch(/^Port is also assigned to I9\./);
   });
+  it('follows the compiled choice when the network limit leaves out an unused output', () => {
+    let source = project(Array.from({ length: 256 }, (_, index) => [leaf('no', 2 * index + 1, 'I0'), leaf('set', 2 * index + 2, 'Q0')]), ['I0', 'Q0']);
+    source = addTag(addTag(source, 'Lamp', 'output'), 'Watch', 'input');
+    source = setHardware(setHardware(source, 'Lamp', { ...source.hardware.Lamp, device: 'led', port: 'H' }), 'Watch', { ...source.hardware.Watch, port: 'H' });
+    const compiled = compileProject(source);
+    expect(compiled.ok && compiled.hardwareTags.map(tag => tag.name)).toEqual(['I0', 'Q0', 'Watch']);
+    const problems = hardwareErrors(source);
+    expect(problems({ name: 'Watch', role: 'input' })).toEqual({});
+    expect(problems({ name: 'Lamp', role: 'output' }).port).toMatch(/^Port is also assigned to Watch\./);
+  });
 });

@@ -15,7 +15,7 @@ import { integerRange, type ProjectTag as Tag } from '../project/types';
 export const kindNames: Record<TagKind, string> = {
   input: 'Input', analog: 'Analog input', output: 'Output', internal: 'Internal bit', integer: 'Integer', timer: 'Timer', counter: 'Counter',
 };
-import { integerTags, notBits, setUpTags } from '../compiler/ladder';
+import { compileProject, integerTags, notBits, setUpTags } from '../compiler/ladder';
 export { integerTags, notBits };
 
 /** A whole number an integer tag can hold, typed with an optional minus sign; null for anything else. */
@@ -66,7 +66,8 @@ export const deviceNames: Record<AssignmentDraft['device'], string> = {
 /**
  * Tags on the ladder are checked together. A tag that is not on it yet is checked against them and against the other
  * unused tags the program takes to the Brain, so a tag left out for a conflict, such as a port another one has, says why.
- * Its problems never block export.
+ * Its problems never block export. A program that compiles says which tags it takes, which at the network or
+ * instruction limit leaves out unused outputs; an unfinished one is checked as the compiler would choose.
  */
 export function hardwareErrors(project: Project) {
   const uses = tagUses(project);
@@ -74,7 +75,9 @@ export function hardwareErrors(project: Project) {
   const names = project.tags.map(tag => tag.name);
   const others = notBits(project.tags), integers = integerTags(project.tags);
   const onLadder = validateAssignments(used, project.hardware, names, others, integers);
-  const added = new Set(setUpTags(project, new Set(uses.keys())));
+  const compiled = compileProject(project);
+  const added = new Set(compiled.ok ? compiled.hardwareTags.map(tag => tag.name).filter(name => !uses.has(name)) :
+    setUpTags(project, new Set(uses.keys())));
   const taken = hardwareTags(project.tags.filter(tag => added.has(tag.name)));
   return (tag: HardwareTag) => uses.has(tag.name) ? onLadder.errors[tag.name] :
     validateAssignments([...used, ...taken.filter(other => other.name !== tag.name), tag], project.hardware, names, others, integers).errors[tag.name];
