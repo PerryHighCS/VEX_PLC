@@ -60,7 +60,7 @@ export const deviceNames: Record<AssignmentDraft['device'], string> = {
   '': '', digitalInput: 'Digital input', digitalOutput: 'Digital output', led: 'VEX LED',
   motor: 'Smart motor', threeWireMotor: '3-wire motor', servo: '3-wire servo',
   potentiometer: 'Potentiometer', lightSensor: 'Light sensor', lineTracker: 'Line tracker',
-  motorPosition: 'Smart motor position', motorSpeed: 'Smart motor speed',
+  motorPosition: 'Smart motor position', motorSpeed: 'Smart motor speed', motorZero: 'Zero motor position',
 };
 
 /** Tags on the ladder are checked together. A tag that is not on it yet is checked against them. */

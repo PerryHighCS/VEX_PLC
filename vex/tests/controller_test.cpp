@@ -35,6 +35,7 @@ struct Driver : DeviceDriver {
   bool analog(std::size_t tag, std::int32_t& percent) override { ++reads; percent = analogs[tag]; return tag != fail_read; }
   Integers feedbacks{};
   bool feedback(std::size_t tag, std::int32_t& value) override { ++reads; value = feedbacks[tag]; return tag != fail_read; }
+  bool zero(std::size_t tag) override { events.push_back({"zero",tag,0}); return tag != fail_write; }
   bool digital(std::size_t tag, bool value) override { events.push_back({"digital",tag,double(value)}); return tag != fail_write; }
   bool led(std::size_t tag, bool lit) override { events.push_back({"led",tag,double(lit)}); return tag != fail_write; }
   bool run(std::size_t tag, Direction dir, double speed) override { events.push_back({"run",tag,dir == Direction::reverse ? -speed : speed}); return tag != fail_write; }
@@ -355,6 +356,52 @@ int main(int argc, char** argv) {
     check(!hardware.configure(paired), "pair with the same direction rejected");
     paired.hardware[1].direction=Direction::reverse; paired.hardware[1].partner=no_tag;
     check(!hardware.configure(paired), "shared port without a partner rejected");
+
+    // Zeroing a Smart Motor's position: Move, in position mode on port 5, Home zeroing it, and Dial on port 6, which
+    // nothing drives.
+    LoadedProgram homing;
+    homing.program.tags = {Role::output, Role::output, Role::output};
+    homing.program.networks = {{{{Opcode::constant,0,1},{Opcode::write,0,1}},1}, {{{Opcode::constant,0,2},{Opcode::write,1,2}},2},
+      {{{Opcode::constant,0,3},{Opcode::write,2,3}},3}};
+    homing.hardware.resize(3);
+    auto& move = homing.hardware[0];
+    move.device = Device::motor; move.port = 5; move.mode = MotorMode::position; move.target_position_deg = 90; move.velocity_pct = 50;
+    move.stop_mode = StopMode::hold;
+    homing.hardware[1].device = Device::motor_zero; homing.hardware[1].port = 5;
+    homing.hardware[2].device = Device::motor_zero; homing.hardware[2].port = 6;
+    check(bool(hardware.configure(homing)), "a zero shares its motor's port, or names one nothing drives");
+    Values out{};
+    const auto zeroing = [&](bool moving, bool home, bool dial) {
+      out[0] = moving; out[1] = home; out[2] = dial; driver.events.clear();
+      check(bool(hardware.write(out, ints)), "zero write");
+      std::string ops;
+      for (const auto& event : driver.events) ops += event.op + std::to_string(event.tag) + " ";
+      return ops;
+    };
+    check(zeroing(true, false, false) == "move0 ", "turning ON starts a move");
+    check(zeroing(true, false, false).empty(), "an unchanged move is not sent again");
+    check(zeroing(true, true, false) == "zero1 move0 ", "a zero comes first, and the move that is ON starts again from it");
+    check(zeroing(true, true, false).empty(), "a zero staying ON does nothing more");
+    check(zeroing(true, false, false).empty(), "a zero turning OFF does nothing");
+    check(zeroing(true, false, true) == "zero2 ", "a zero on another port leaves the move alone");
+    check(zeroing(false, true, false) == "zero1 stop0 ", "a zero never starts a motor that is OFF");
+    driver.events.clear(); hardware.shutdown();
+    check(driver.events.size() == 1 && driver.events[0].op == "stop", "a fault commands no zero");
+    check(bool(hardware.configure(homing)), "reconfigure");
+    driver.fail_write = 1; out = {}; out[1] = true;
+    check(hardware.write(out, ints).error == IoError::write_failed && hardware.write(out, ints).error == IoError::unavailable,
+      "a failed zero stops the controller");
+    driver.fail_write = max_tags;
+    check(bool(hardware.configure(homing)), "reconfigure");
+    driver.missing = 2; out = {};
+    check(hardware.write(out, ints).error == IoError::unavailable, "a missing motor that is only zeroed is a fault");
+    driver.missing = max_tags;
+    homing.program.tags[1] = Role::input;
+    check(!hardware.configure(homing), "an input on a motor zero is rejected");
+    homing.program.tags[1] = Role::output; homing.hardware[1].port = 22;
+    check(!hardware.configure(homing), "a motor zero past Smart Port 21 is rejected");
+    homing.hardware[1].port = 5; homing.hardware[1].partner = 0;
+    check(!hardware.configure(homing), "a motor zero with a partner is rejected");
     paired.hardware[1].partner=0; paired.hardware[1].stop_mode=StopMode::hold;
     check(!hardware.configure(paired), "pair with different stop modes rejected");
   }
