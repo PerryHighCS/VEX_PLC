@@ -240,7 +240,7 @@ These were not discussed individually and can be changed during review.
 - Analog readings support `>`, `>=`, `<`, and `<=`, but not "equals", because readings fluctuate.
 - Timers, counters, latches, and integer tags reset when the program starts.
 - Integer results that go past the 32-bit range stop at the largest or smallest value instead of wrapping around.
-- DIV or MOD by zero stops the program like other faults: outputs go to their safe state, and the rung is named in the diagnostics.
+- DIV or MOD by zero, or SCALE over an input range with both ends equal, stops the program like other faults: outputs go to their safe state, and the rung is named in the diagnostics.
 - A speed or position from a tag that is out of range for the device is limited to the nearest allowed value, such as 100% speed.
 
 ## Testing
