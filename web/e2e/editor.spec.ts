@@ -300,7 +300,7 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
   await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Move' }).click();
   await tagField.fill('Count');
   await tagField.press('Enter');
-  await page.getByLabel('Value to move: a number or a tag').selectOption('A tag');
+  await page.getByRole('group', { name: 'Value to move', exact: true }).getByRole('radio', { name: 'A tag' }).check();
   const valueTag = page.getByRole('combobox', { name: 'Value to move tag' });
   await valueTag.fill('Limit');
   await page.getByRole('option', { name: 'New integer “Limit”' }).click();
@@ -311,7 +311,7 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
 
   // The tag picker refuses the integer for a bit contact.
   await rungs(page).getByRole('button', { name: /^Normally open contact, Lamp/ }).click();
-  await page.getByLabel('Contact type', { exact: true }).selectOption('Normally closed (on when the tag is off)');
+  await page.getByLabel('Contact type', { exact: true }).selectOption('Normally closed');
   await tagField.fill('Count');
   await expect(page.getByRole('alert').filter({ hasText: 'Count is an integer tag.' })).toBeVisible();
   await tagField.press('Escape');
@@ -379,11 +379,11 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
   await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'Reset timer or counter' }).click();
   await useTag(page, 'Hits');
-  await page.getByLabel('Coil type', { exact: true }).selectOption('ctu');
+  await page.getByLabel('Timer and counter type', { exact: true }).selectOption('ctu');
   await expect(rungs(page).getByRole('button', { name: /^Count up coil, Hits, preset 0\. Problem: Another counter coil already counts Hits/ })).toBeVisible();
-  await page.getByLabel('Coil type', { exact: true }).selectOption('ton');
+  await page.getByLabel('Timer and counter type', { exact: true }).selectOption('ton');
   await expect(rungs(page).getByRole('button', { name: /^On-delay timer coil, Hits, 0 ms\. Problem: Hits is a counter\./ })).toBeVisible();
-  await page.getByLabel('Coil type', { exact: true }).selectOption('res');
+  await page.getByLabel('Timer and counter type', { exact: true }).selectOption('res');
   await expect(rungs(page).getByRole('button', { name: /^Reset timer or counter coil, Hits$/ })).toBeVisible();
 
   // Rung 4: Light shows the counter's done bit.
@@ -430,7 +430,7 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(toolbar(page).getByRole('button', { name: 'Add', exact: true })).toHaveAttribute('title', 'Add an add coil');
   await useTag(page, 'Total', 'integer');
-  await page.getByLabel('Add: a number or a tag').selectOption('A tag');
+  await page.getByRole('group', { name: 'Add', exact: true }).getByRole('radio', { name: 'A tag' }).check();
   const first = page.getByRole('combobox', { name: 'Add tag' });
   await first.fill('Total');
   await first.press('Enter');
@@ -438,10 +438,18 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await second.fill('5');
   await second.press('Enter');
   await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
-  await expect(page.getByText('Results stop at the limits, -2,147,483,648 and 2,147,483,647.')).toBeVisible();
+  // What the type does, with the limits, sits behind the information button.
+  await page.getByRole('button', { name: 'About Add (ADD)' }).click();
+  await expect(page.getByRole('dialog', { name: 'About Add (ADD)' }))
+    .toHaveText('Stores a + b while the rung is on. Results stop at the limits, -2,147,483,648 and 2,147,483,647.');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'About Add (ADD)' })).toBeHidden();
 
   // Other math types keep both values; ABS has one, so its second field goes away.
-  const type = page.getByLabel('Coil type', { exact: true });
+  // The type list keeps to the math group, and a note says what the chosen type does.
+  const type = page.getByLabel('Math type', { exact: true });
+  await expect(type.getByRole('option')).toHaveText(['Add (ADD)', 'Subtract (SUB)', 'Multiply (MUL)', 'Divide (DIV)', 'Modulo (MOD)', 'Absolute value (ABS)']);
+  await expect(type).toHaveAccessibleDescription(/^Stores a \+ b while the rung is on\. Results stop/);
   await type.selectOption('div');
   await expect(rungs(page).getByRole('button', { name: /^Divide coil, Total ÷ 5 → Total/ })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'by, number' })).toHaveValue('5');
@@ -454,11 +462,19 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
 
   // A bit is refused as a value.
-  await page.getByLabel('and: a number or a tag').selectOption('A tag');
+  await page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A tag' }).check();
   await page.getByRole('combobox', { name: 'and tag' }).fill('Go');
   await expect(page.getByRole('alert').filter({ hasText: 'Go is a bit. This needs an integer, timer, or counter tag.' })).toBeVisible();
   await page.getByRole('combobox', { name: 'and tag' }).press('Escape');
-  await page.getByLabel('and: a number or a tag').selectOption('A number');
+  // The switch works from the keyboard: an arrow key moves from the tag to #.
+  await page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A tag' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A number' })).toBeChecked();
+  // Undo and redo still work while the switch has focus, since it has no text of its own to undo.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A tag' })).toBeChecked();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A number' })).toBeChecked();
   await page.getByRole('textbox', { name: 'and, number' }).fill('5');
   await page.getByRole('textbox', { name: 'and, number' }).press('Enter');
 

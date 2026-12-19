@@ -75,10 +75,11 @@ const letters: Partial<Record<LeafType, string>> = {
 };
 export function LeafSymbol({ type }: { type: LeafType }) {
   return <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">
-    {/* A timer, counter, or Reset coil spreads its arcs to fit its name between them. */}
+    {/* A math, timer, counter, or Reset coil spreads its arcs to fit its name between them. */}
     {blockNames[type] ? <path d="M0 16H11M53 16H64M17 4C9 11 9 21 17 28M47 4C55 11 55 21 47 28" /> :
       isCoilType(type) ? <path d="M0 16H21M43 16H64M27 4C19 11 19 21 27 28M37 4C45 11 45 21 37 28" /> :
-      <path d="M0 16H24M40 16H64M24 4V28M40 4V28" />}
+      // A contact with a letter or sign inside spreads its plates, so the mark has room on both sides.
+      letters[type] ? <path d="M0 16H20M44 16H64M20 4V28M44 4V28" /> : <path d="M0 16H24M40 16H64M24 4V28M40 4V28" />}
     {type === 'nc' && <path d="M20 28L44 4" />}
     {letters[type] && <path className="leaf-letter" d={letters[type]} />}
     {blockNames[type] && <text className="leaf-name" x="32" y="20" textAnchor="middle">{blockNames[type]}</text>}

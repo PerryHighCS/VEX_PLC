@@ -1,9 +1,10 @@
-import type { RefObject } from 'react';
-import { hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
+import { useId, type RefObject } from 'react';
+import { groupOf, hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
 import { LeafSymbol, leafNames } from './LadderCanvas';
+import SetupPopup from './SetupPopup';
 import TagPicker from './TagPicker';
 import { readWhole, wholeProblem } from './Tags';
 
@@ -13,6 +14,34 @@ type Change = (change: (project: Project, sel: Selection) => Edit | Project, mer
 const kindsFor = (type: LeafType): TagKind[] =>
   kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && kind === 'input'));
 
+/** Each type as the Inspector lists it: its name, and its IEC name where that differs. */
+const typeNames: Record<LeafType, string> = {
+  no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge (P)', falling: 'Falling edge (N)',
+  eq: 'Equal (=)', ne: 'Not equal (≠)', gt: 'Greater than (>)', ge: 'Greater or equal (≥)', lt: 'Less than (<)', le: 'Less or equal (≤)',
+  coil: 'Coil', set: 'Set (S)', reset: 'Reset (R)', move: 'Move',
+  add: 'Add (ADD)', sub: 'Subtract (SUB)', mul: 'Multiply (MUL)', div: 'Divide (DIV)', mod: 'Modulo (MOD)', abs: 'Absolute value (ABS)',
+  ton: 'On-delay timer (TON)', tof: 'Off-delay timer (TOF)', tp: 'Pulse timer (TP)', ctu: 'Count up (CTU)', ctd: 'Count down (CTD)',
+  res: 'Reset timer or counter (RES)',
+};
+/** What the selected type does, shown below the list. */
+const typeHelp: Record<LeafType, string> = {
+  no: 'On when the tag is on.', nc: 'On when the tag is off.',
+  rising: 'On for one scan when the tag turns on.', falling: 'On for one scan when the tag turns off.',
+  eq: 'On while the tag equals the value.', ne: 'On while the tag does not equal the value.',
+  gt: 'On while the tag is greater than the value.', ge: 'On while the tag is greater than or equal to the value.',
+  lt: 'On while the tag is less than the value.', le: 'On while the tag is less than or equal to the value.',
+  coil: 'On while the rung is on.', set: 'Turns the tag on and leaves it on.', reset: 'Turns the tag off and leaves it off.',
+  move: "Copies the value into an integer tag or a counter's count while the rung is on.",
+  add: 'Stores a + b while the rung is on.', sub: 'Stores a − b while the rung is on.', mul: 'Stores a × b while the rung is on.',
+  div: 'Stores a ÷ b, rounded toward zero, while the rung is on. Dividing by 0 stops the program.',
+  mod: "Stores the remainder of a ÷ b, with a's sign, while the rung is on. Dividing by 0 stops the program.",
+  abs: 'Stores a without its minus sign while the rung is on.',
+  ton: 'Done once the rung has been on for the preset.', tof: 'Done while the rung is on, and for the preset after it turns off.',
+  tp: 'Turning the rung on starts a pulse, done for the preset. Turning it on again during a pulse does nothing.',
+  ctu: 'Counts up each time the rung turns on. Done once the count reaches the preset.',
+  ctd: 'Counts down each time the rung turns on. Done once the count reaches 0.',
+  res: 'While the rung is on, resets a timer, sets an up counter to 0, or loads a down counter\'s preset.',
+};
 /** What each value of a math coil is called. */
 const mathLabels: Record<string, [string, string]> = {
   add: ['Add', 'and'], sub: ['Start with', 'Subtract'], mul: ['Multiply', 'by'], div: ['Divide', 'by'], mod: ['Remainder of', 'divided by'],
@@ -27,21 +56,28 @@ function ValueField({ project, leaf, field = 'value', onChange }: { project: Pro
     isCounterType(leaf.type) ? 'Preset' : 'Compared with';
   const current = leaf[field];
   const fromTag = typeof current === 'string';
+  const id = useId();
   const set = (value: number | string) => onChange(project => updateLeaf(project, leaf.id, { [field]: value }));
+  // A two-way switch, # or a tag, then the number or the tag. Native radios give arrow-key switching.
   return <fieldset className="value-field">
     <legend>{label}</legend>
-    <select aria-label={`${label}: a number or a tag`} value={fromTag ? 'tag' : 'number'} onChange={event => set(event.target.value === 'tag' ? '' : 0)}>
-      <option value="number">A number</option>
-      <option value="tag">A tag</option>
-    </select>
-    {fromTag ? <TagPicker key={`${leaf.id}:${field}`} project={project} value={current} kinds={kindsOf(valueClasses)} label={`${label} tag`}
-      onPick={set} onCreate={(name, kind) => onChange(project => updateLeaf(addTag(project, name, kind), leaf.id, { [field]: name }))} /> :
-      <CommitField key={`${leaf.id}:${field}:number`} label={`${label}, number`} value={String(current ?? 0)} onCommit={text => {
-        const number = readWhole(text);
-        if (number === null) return wholeProblem;
-        set(number);
-        return null;
-      }} />}
+    <div className="value-row">
+      <span className="value-kind">
+        <label title="A number"><input type="radio" name={id} checked={!fromTag} onChange={() => set(0)} />
+          <span aria-hidden="true">#</span><span className="visually-hidden">A number</span></label>
+        <label title="A tag"><input type="radio" name={id} checked={fromTag} onChange={() => set('')} />
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.5 11.5V3.5H11.5L20.5 12.5L12.5 20.5Z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg>
+          <span className="visually-hidden">A tag</span></label>
+      </span>
+      {fromTag ? <TagPicker key={`${leaf.id}:${field}`} project={project} value={current} kinds={kindsOf(valueClasses)} label={`${label} tag`} hideLabel
+        onPick={set} onCreate={(name, kind) => onChange(project => updateLeaf(addTag(project, name, kind), leaf.id, { [field]: name }))} /> :
+        <CommitField key={`${leaf.id}:${field}:number`} label={`${label}, number`} hideLabel value={String(current ?? 0)} onCommit={text => {
+          const number = readWhole(text);
+          if (number === null) return wholeProblem;
+          set(number);
+          return null;
+        }} />}
+    </div>
   </fieldset>;
 }
 
@@ -65,7 +101,16 @@ export default function Inspector({ project, sel, problems, warnings, editField,
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={(side === 'left') === (by === 1) ? 'M19 12H5M11 6L5 12L11 18' : 'M5 12H19M13 6L19 12L13 18'} /></svg></button>;
 
   return <div className="inspector">
-    <h3>{leaf ? <><LeafSymbol type={leaf.type} /> {leafNames[leaf.type]}</> : whole ? `Rung ${sel.rung + 1}` : 'Branch'}</h3>
+    {/* What the type does sits behind an information button by the title; the type select still reads it as its description. */}
+    <div className="inspector-head">
+      <h3>{leaf ? <><LeafSymbol type={leaf.type} /> {leafNames[leaf.type]}</> : whole ? `Rung ${sel.rung + 1}` : 'Branch'}</h3>
+      {leaf && <SetupPopup label={`About ${typeNames[leaf.type]}`} className="info-button"
+        button={<><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11V17M12 7.5V7.6" /></svg>
+          <span className="visually-hidden">About {typeNames[leaf.type]}</span></>}>
+        <p id="element-type-help">{typeHelp[leaf.type]}{isMathType(leaf.type) &&
+          ` Results stop at the limits, ${integerRange.min.toLocaleString('en-US')} and ${integerRange.max.toLocaleString('en-US')}.`}</p>
+      </SetupPopup>}
+    </div>
     {trouble.map(message => <p key={message} className="field-error">{message}</p>)}
     {caution.map(message => <p key={message} className="field-warning"><span className="problem-kind">Warning: </span>{message}</p>)}
     {leaf && <>
@@ -73,49 +118,13 @@ export default function Inspector({ project, sel, problems, warnings, editField,
         kinds={kindsFor(leaf.type)}
         onPick={tag => onChange(current => updateLeaf(current, leaf.id, { tag }))}
         onCreate={(name, role) => onChange(current => updateLeaf(addTag(current, name, role), leaf.id, { tag: name }))} />
-      <label htmlFor="element-type">{isCoilType(leaf.type) ? 'Coil type' : 'Contact type'}</label>
-      <select id="element-type" value={leaf.type} onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
-        {isCoilType(leaf.type) ? <>
-          <option value="coil">Coil (on while the rung is on)</option>
-          <option value="set">Set (turns the tag on and leaves it on)</option>
-          <option value="reset">Reset (turns the tag off and leaves it off)</option>
-          <option value="move">Move (copies a value into an integer tag or a counter's count while the rung is on)</option>
-          <optgroup label="Math (stores the result while the rung is on)">
-            <option value="add">Add, ADD (a + b)</option>
-            <option value="sub">Subtract, SUB (a − b)</option>
-            <option value="mul">Multiply, MUL (a × b)</option>
-            <option value="div">Divide, DIV (a ÷ b, rounded toward zero; dividing by 0 stops the program)</option>
-            <option value="mod">Modulo, MOD (the remainder of a ÷ b, with a's sign; dividing by 0 stops the program)</option>
-            <option value="abs">Absolute value, ABS (a without its minus sign)</option>
-          </optgroup>
-          <optgroup label="Timers (the rung is the timer's input)">
-            <option value="ton">On-delay, TON (on once the rung has been on for the preset)</option>
-            <option value="tof">Off-delay, TOF (stays on for the preset after the rung turns off)</option>
-            <option value="tp">Pulse, TP (on for the preset when the rung turns on)</option>
-          </optgroup>
-          <optgroup label="Counters (count each time the rung turns on)">
-            <option value="ctu">Count up, CTU (done once the count reaches the preset)</option>
-            <option value="ctd">Count down, CTD (done once the count reaches 0)</option>
-          </optgroup>
-          <option value="res">Reset, RES (resets a timer, or a counter to 0, or a down counter to its preset)</option>
-        </> : <>
-          <option value="no">Normally open (on when the tag is on)</option>
-          <option value="nc">Normally closed (on when the tag is off)</option>
-          <option value="rising">Rising edge (on for one scan when the tag turns on)</option>
-          <option value="falling">Falling edge (on for one scan when the tag turns off)</option>
-          <optgroup label="Compare a number">
-            <option value="eq">Equal (=)</option>
-            <option value="ne">Not equal (≠)</option>
-            <option value="gt">Greater than (&gt;)</option>
-            <option value="ge">Greater or equal (≥)</option>
-            <option value="lt">Less than (&lt;)</option>
-            <option value="le">Less or equal (≤)</option>
-          </optgroup>
-        </>}
+      <label htmlFor="element-type">{groupOf(leaf.type).label} type</label>
+      <select id="element-type" aria-describedby="element-type-help" value={leaf.type}
+        onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
+        {groupOf(leaf.type).types.map(type => <option key={type} value={type}>{typeNames[type]}</option>)}
       </select>
       {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
       {hasValue2(leaf.type) && <ValueField project={project} leaf={leaf} field="value2" onChange={onChange} />}
-      {isMathType(leaf.type) && <p className="note">Results stop at the limits, {integerRange.min.toLocaleString('en-US')} and {integerRange.max.toLocaleString('en-US')}.</p>}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

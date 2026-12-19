@@ -87,8 +87,28 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .branch-tools legend { font-size: .85rem; font-weight: 600; }
 .branch-tools.is-plain { border: 0; margin: 0; padding: 0; }
 /* A compare's other side, or a Move's value: a number or an integer tag. */
-.value-field { border: 1px solid #d9dfd7; border-radius: 8px; margin: 20px 0 0; padding: 0 12px 12px; min-width: 0; }
-.value-field legend { font-size: .85rem; font-weight: 600; }
+/* The Inspector's title, with the type's information button at the right edge. */
+.inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.inspector-head h3 { margin: 0; }
+/* `.editor` here outranks the editor's own button padding, which pushed the icon off centre. */
+.editor .info-button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: #245f43; }
+.editor .info-button:hover, .editor .info-button[aria-expanded="true"] { background: #edf5ee; }
+.info-button svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.setup-popup > p:only-child { margin: 0; }
+/* A value: the # or tag switch, then the number or tag, on one row under its name. */
+.value-field { border: 0; margin: 16px 0 0; padding: 0; min-width: 0; }
+.value-field legend { padding: 0; font-weight: 600; }
+.value-row { display: flex; align-items: flex-start; gap: 8px; }
+.value-row > :last-child { flex: 1; min-width: 0; }
+.value-kind { display: flex; flex: none; margin-top: 6px; border: 1px solid #c3cdc4; border-radius: 6px; overflow: hidden; }
+.value-kind label { position: relative; display: flex; align-items: center; justify-content: center; width: 36px; height: 40px; margin: 0; font-weight: 700; color: #53625a; cursor: pointer; }
+.value-kind label + label { border-left: 1px solid #c3cdc4; }
+.value-kind input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.value-kind svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.value-kind label:has(input:checked) { background: #245f43; color: white; }
+.value-kind label:has(input:focus-visible) { outline: 3px solid #c27c2c; outline-offset: -3px; }
+/* Orange is too faint on the checked green, so a checked switch shows white. */
+.value-kind label:has(input:checked:focus-visible) { outline-color: white; }
 /* A short visible prefix before a field, such as an integer tag's "Starts at". */
 .commit-field:has(> .commit-prefix) { display: flex; align-items: baseline; gap: 6px; }
 .commit-prefix { white-space: nowrap; }

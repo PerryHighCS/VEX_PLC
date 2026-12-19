@@ -34,6 +34,18 @@ export type MathType = typeof mathTypes[number];
 /** The coils that the toolbar groups together: bit coils and Move, math, and timers and counters with Reset. */
 export const plainCoilTypes = ['coil', 'set', 'reset', 'move'] as const;
 export const blockCoilTypes = [...timerTypes, ...counterTypes, 'res'] as const;
+/**
+ * The element groups the toolbar shows as split buttons. The Inspector changes an element's type only within its
+ * group, since elements in different groups take different tags and values.
+ */
+export const leafGroups = [
+  { label: 'Contact', types: bitContactTypes },
+  { label: 'Compare', types: compareTypes },
+  { label: 'Coil', types: plainCoilTypes },
+  { label: 'Math', types: mathTypes },
+  { label: 'Timer and counter', types: blockCoilTypes },
+] as const satisfies readonly { label: string; types: readonly LeafType[] }[];
+export const groupOf = (type: LeafType) => leafGroups.find(group => (group.types as readonly LeafType[]).includes(type))!;
 export type TimerType = typeof timerTypes[number];
 export type CounterType = typeof counterTypes[number];
 export type CompareType = typeof compareTypes[number];

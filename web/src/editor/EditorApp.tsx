@@ -8,7 +8,7 @@ import { fitsSlot, isV5Binary, programJson, readV5File } from '../packaging/v5';
 import { buildV5Binary, disconnectBrain } from '../transfer/v5';
 import { decodeUtf8, NotUtf8Error } from '../ir/strict';
 import { hardwareTags, openProject, saveProject } from '../project/file';
-import { bitContactTypes, blockCoilTypes, compareTypes, mathTypes, plainCoilTypes, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
+import { leafGroups, projectLimits, type CoilType, type ContactType, type Project } from '../project/types';
 import AddSplit from './AddSplit';
 import BrainPanel, { type BrainTask } from './BrainPanel';
 import { useBrainConnection } from '../components/BrainConnection';
@@ -38,6 +38,9 @@ const saveShortcut = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? { shown: 'â
 function firstDraft(): Draft {
   try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
 }
+
+/** Input types with no text to undo. */
+const noTyping = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
 
 export default function EditorApp() {
   const [draft] = useState(firstDraft);
@@ -209,7 +212,8 @@ export default function EditorApp() {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return;
       const letter = event.key.toLowerCase();
-      const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+      // Only text fields have their own undo; a radio, checkbox, or button leaves it to the editor.
+      const typing = (event.target instanceof HTMLInputElement && !noTyping.has(event.target.type)) || event.target instanceof HTMLTextAreaElement;
       if (letter === 's') { event.preventDefault(); saveFromKeyboard(); }
       else if (!typing && (letter === 'y' || (letter === 'z' && event.shiftKey))) { event.preventDefault(); dispatch({ type: 'redo' }); }
       else if (!typing && letter === 'z') { event.preventDefault(); dispatch({ type: 'undo' }); }
@@ -331,12 +335,12 @@ export default function EditorApp() {
         <div className="toolbar" hidden={tab !== 'ladder'} role="group" aria-label="Add to ladder">
           <button type="button" className="secondary" title="Add a rung below the selected one, or at the end" onClick={addRung}>
             <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M4 2V30M60 2V30M4 16H14M50 16H60M32 9V23M25 16H39" /></svg>Add rung</button>
-          {([['Contact', bitContactTypes, contactType, setContactType], ['Compare', compareTypes, compareType, setCompareType]] as const).map(
-            ([label, types, current, choose]) => <AddSplit key={label} kind="contact" label={label} types={types as readonly ContactType[]} current={current}
+          {([[leafGroups[0], contactType, setContactType], [leafGroups[1], compareType, setCompareType]] as const).map(
+            ([{ label, types }, current, choose]) => <AddSplit key={label} kind="contact" label={label} types={types as readonly ContactType[]} current={current}
               onAdd={type => change((project, at) => insertContact(project, at, type))}
               onChoose={type => { choose(type); change((project, at) => insertContact(project, at, type)); }} />)}
-          {([['Coil', plainCoilTypes, coilType, setCoilType], ['Math', mathTypes, mathType, setMathType],
-            ['Timer and counter', blockCoilTypes, blockType, setBlockType]] as const).map(([label, types, current, choose]) =>
+          {([[leafGroups[2], coilType, setCoilType], [leafGroups[3], mathType, setMathType],
+            [leafGroups[4], blockType, setBlockType]] as const).map(([{ label, types }, current, choose]) =>
             <AddSplit key={label} kind="coil" label={label} types={types as readonly CoilType[]} current={current}
               onAdd={type => change((project, at) => insertCoil(project, at, '', type))}
               onChoose={type => { choose(type); change((project, at) => insertCoil(project, at, '', type)); }} />)}
