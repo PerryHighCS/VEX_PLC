@@ -436,7 +436,7 @@ export function motorFeedbackExample(): Project {
   }
   return buildRungs(project, [
     [[['no', 'Run']], [['Motor', 'coil']], 'Run turns Motor on. Turned and Spin read it.'],
-    [[['gt', 'Turned', 360]], [['TurnedPast', 'coil']], 'TurnedPast comes on once Motor has turned forward more than once around since start.'],
+    [[['gt', 'Turned', 360]], [['TurnedPast', 'coil']], 'TurnedPast is on while Motor has turned forward more than once around since start, or since Reset last zeroed it.'],
     [[['gt', 'Spin', 150]], [['Fast', 'coil']], 'Fast is on while Motor turns forward faster than 150 rpm. At 50%, the motor turns at about 100 rpm.'],
     [[['gt', 'Dial', 90]], [['DialPast', 'coil']], 'DialPast is on while the hand-turned motor is past a quarter turn forward. Nothing drives it.'],
     [[['no', 'Reset']], [['Zero', 'coil']], "Reset turns Zero on, which sets Motor's position to 0 once. Turned counts up from there."],

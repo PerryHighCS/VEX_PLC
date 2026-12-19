@@ -140,7 +140,7 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, mo
     </>}
     {smartMotor && draft.mode === 'position' && <>
       {numeric('targetPositionDeg', 'Target position (°)', undefined, undefined, 'Read each scan, in degrees. A new target starts a new move.')}
-      <p className="note">Absolute position from startup zero. ON moves to the target; OFF stops.</p>
+      <p className="note">Absolute position from the most recent zero: program start, or a Zero motor position tag turning ON. ON moves to the target; OFF stops.</p>
     </>}
     {smartMotor && <>
       <label htmlFor={`${id}-stop`}>When OFF</label>
