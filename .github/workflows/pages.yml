@@ -12,6 +12,10 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # The site is served at the root of its custom domain, plc.mycode.run, so it is built and tested there.
+    # Checks on branches keep the project subpath, /VEX_PLC/.
+    env:
+      VITE_BASE_PATH: /
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
