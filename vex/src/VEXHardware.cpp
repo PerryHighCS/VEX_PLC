@@ -186,7 +186,8 @@ IoStatus VEXHardware::write(const Values& values, const Integers& integers) {
     case Device::optical_brightness: case Device::optical_hue: {
       // The port's light, sent when it changes. Readings of one sensor agree on it, so the first sends it.
       const bool lit = b.light_tag == no_tag ? b.light : values[b.light_tag];
-      if (lit_[b.port] != lit) { ok = driver_.light(i, lit); lit_[b.port] = lit; }
+      // A failed command leaves the light unknown, so the fault shutdown that follows still turns it off.
+      if (lit_[b.port] != lit) { ok = driver_.light(i, lit); lit_[b.port] = ok ? lit : -1; }
       break;
     }
     case Device::servo: {
@@ -213,7 +214,8 @@ void VEXHardware::shutdown() {
     case Device::led: driver_.led(i, false); break;
     case Device::servo: driver_.disable_servo(i); break;
     case Device::optical_brightness: case Device::optical_hue:
-      if (lit_[bindings_[i].port] != 0) { driver_.light(i, false); lit_[bindings_[i].port] = 0; }
+      // Only a light known to be off is skipped; after a failure, the port's other readings, and later shutdowns, try again.
+      if (lit_[bindings_[i].port] != 0 && driver_.light(i, false)) lit_[bindings_[i].port] = 0;
       break;
     default: break;
     }

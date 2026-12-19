@@ -71,12 +71,21 @@ const runs = (draft: AssignmentDraft | undefined) =>
 
 /**
  * Tags that set the given tags' devices: bits for a motor's direction or stop mode or an Optical Sensor's light, and
- * integer tags for a speed, target, or servo position. They are in use as much as the tags they set are.
+ * integer tags for a speed, target, or servo position. They are in use as much as the tags they set are. A source may
+ * have settings of its own, such as an Optical reading that sets a motor's speed and takes its light from a bit, so the
+ * sources' sources are listed too, unless `direct` asks for the given tags' own settings only.
  */
-export function settingSources(names: Iterable<string>, assignments: Assignments): { tag: string; integer: boolean }[] {
+export function settingSources(names: Iterable<string>, assignments: Assignments, direct = false): { tag: string; integer: boolean }[] {
   const found = new Map<string, { tag: string; integer: boolean }>();
-  const add = (tag: string, integer: boolean) => { if (tag) found.set(`${integer}:${tag}`, { tag, integer }); };
-  for (const name of names) {
+  const pending = [...names];
+  const visited = new Set(pending);
+  const add = (tag: string, integer: boolean) => {
+    if (!tag) return;
+    found.set(`${integer}:${tag}`, { tag, integer });
+    if (!direct && !visited.has(tag)) { visited.add(tag); pending.push(tag); }
+  };
+  for (let index = 0; index < pending.length; index++) {
+    const name = pending[index];
     const draft = Object.hasOwn(assignments, name) ? assignments[name] : undefined;
     if (!draft) continue;
     for (const setting of numbersOf(draft)) if (draft[setting.source] === 'tag') add(draft[setting.tag], true);

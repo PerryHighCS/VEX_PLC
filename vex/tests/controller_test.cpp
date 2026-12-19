@@ -456,6 +456,18 @@ int main(int argc, char** argv) {
     driver.fail_write = 1;
     check(bool(hardware.configure(seeing)) && hardware.write(seen, sensed).error == IoError::write_failed, "a failed light stops the controller");
     driver.fail_write = max_tags;
+    // A failed OFF leaves the light unknown, so shutdown sends OFF again; a failed shutdown OFF is tried by the port's
+    // other reading, and again by the next shutdown, until one succeeds.
+    auto tagged = seeing;
+    tagged.hardware[1].light = tagged.hardware[2].light = false; tagged.hardware[1].light_tag = tagged.hardware[2].light_tag = 0;
+    check(bool(hardware.configure(tagged)) && lighting(true) == "light1=1 ", "light on");
+    driver.fail_write = 1; seen = {}; driver.events.clear();
+    check(hardware.write(seen, sensed).error == IoError::write_failed, "a failed OFF stops the controller");
+    std::string offs;
+    for (const auto& event : driver.events) if (event.op == "light") offs += std::to_string(event.tag) + "=" + std::to_string(int(event.value)) + " ";
+    check(offs == "1=0 1=0 2=0 ", "after a failed OFF, shutdown turns the light off, through the other reading when the first fails");
+    driver.fail_write = max_tags; driver.events.clear(); hardware.shutdown();
+    check(driver.count("light") == 0, "a light known to be off is not sent again");
     const auto rejects = [&](const char* label, const std::function<void(LoadedProgram&)>& change) {
       auto changed = seeing; change(changed);
       check(!hardware.configure(changed), label);

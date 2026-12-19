@@ -261,4 +261,4 @@ These were not discussed individually and can be changed during review.
 
 1. **Live view:** highlight powered rungs and show timer, counter, and sensor values while the program runs on the Brain. This needs a serial protocol in the Brain application and testing over direct USB and a linked Controller. Stable element IDs and the interpreter's read-only state inspection are the groundwork.
 2. **Browser simulation:** compile the same C++ interpreter to WebAssembly so students can toggle inputs without a Brain.
-3. **Further instructions:** decimal numbers, and functions such as limit, scale, and absolute value.
+3. **Further instructions:** decimal numbers, and functions such as limit and scale. Absolute value exists as the ABS math coil.

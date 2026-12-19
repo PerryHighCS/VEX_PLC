@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
+import { tagUses } from '../src/editor/edit';
 import { limits } from '../src/ir/types';
 import type { Element, Leaf, Value } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
@@ -231,10 +232,24 @@ describe('integer tags, compares, and Move', () => {
     // Its reading can be moved into an integer tag.
     expect(withRungs([[valued('gt', 1, 'Count', 1), leaf('coil', 2, 'Q0')], [valued('move', 3, 'Count', 'Level')]]).ok).toBe(true);
   });
+  it("declares the bit lighting an Optical reading that sets a motor's speed, though nothing else uses either", () => {
+    const source = project([[leaf('no', 1, 'I0'), leaf('coil', 2, 'Q0')]], ['I0', 'Q0', 'Shine', 'Bright']);
+    const tags = source.tags.map(tag => tag.name === 'Bright' ? { name: 'Bright', role: 'input' as const, comment: '', type: 'int' as const } :
+      tag.name === 'Shine' ? { ...tag, role: 'input' as const } : tag);
+    const hardware = { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor' as const, velocitySource: 'tag' as const, velocityTag: 'Bright' },
+      Bright: { ...source.hardware.Q0, device: 'opticalBrightness' as const, light: 'tag' as const, lightTag: 'Shine' } };
+    const compiled = compileProject({ ...source, tags, hardware });
+    expect(compiled.ok && compiled.hardwareTags.map(tag => tag.name)).toEqual(['I0', 'Q0', 'Shine', 'Bright']);
+    // Each setting is one use: Q0's speed uses Bright, and Bright's light uses Shine, once each.
+    expect([tagUses({ ...source, tags, hardware }).get('Bright'), tagUses({ ...source, tags, hardware }).get('Shine')]).toEqual([1, 1]);
+    // The light needs a bit, even this far from the ladder.
+    const counted = compileProject({ ...source, tags: tags.map(tag => tag.name === 'Shine' ? { ...tag, role: 'internal' as const, type: 'counter' as const } : tag), hardware });
+    expect(counted.ok ? [] : counted.diagnostics).toContainEqual({ message: 'Shine is a counter. A direction, stop mode, or Optical light needs a bit.' });
+  });
   it('refuses an integer tag as a motor direction', () => {
     const source = project([[valued('gt', 1, 'Count', 0), leaf('coil', 2, 'Q0')]], [...names, 'Count'], integers);
     const result = compileProject({ ...source, hardware: { ...source.hardware, Q0: { ...source.hardware.Q0, device: 'motor', direction: 'tag', directionTag: 'Count' } } });
-    expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: "Count is an integer tag. A motor's direction or stop mode needs a bit." });
+    expect(result.ok ? [] : result.diagnostics).toContainEqual({ message: "Count is an integer tag. A direction, stop mode, or Optical light needs a bit." });
   });
 });
 
@@ -319,9 +334,9 @@ describe('timers, counters, and Reset coils', () => {
   it('refuses a timer or counter as a motor direction or stop mode', () => {
     const motor = (setting: object) => ({ Q0: { ...project([], ['Q0']).hardware.Q0, device: 'motor', ...setting } });
     const direction = compile([...running, [leaf('no', 5, 'Delay'), leaf('coil', 6, 'Q0')]], motor({ direction: 'tag', directionTag: 'Delay' }));
-    expect(direction.ok ? [] : direction.diagnostics).toContainEqual({ message: "Delay is a timer. A motor's direction or stop mode needs a bit." });
+    expect(direction.ok ? [] : direction.diagnostics).toContainEqual({ message: "Delay is a timer. A direction, stop mode, or Optical light needs a bit." });
     const stop = compile([...running, [leaf('no', 5, 'Hits'), leaf('coil', 6, 'Q0')]], motor({ stopMode: 'tag', stopTag: 'Hits' }));
-    expect(stop.ok ? [] : stop.diagnostics).toContainEqual({ message: "Hits is a counter. A motor's direction or stop mode needs a bit." });
+    expect(stop.ok ? [] : stop.diagnostics).toContainEqual({ message: "Hits is a counter. A direction, stop mode, or Optical light needs a bit." });
   });
 });
 

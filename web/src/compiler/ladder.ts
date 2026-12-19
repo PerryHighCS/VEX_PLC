@@ -235,7 +235,7 @@ export function compileProject(project: Project): ProjectCompilation {
       else used.add(source);
       continue;
     }
-    if (kind !== 'bit') { report(`${source} is ${classNames[kind]}. A motor's direction or stop mode needs a bit.`); continue; }
+    if (kind !== 'bit') { report(`${source} is ${classNames[kind]}. A direction, stop mode, or Optical light needs a bit.`); continue; }
     used.add(source);
     if (roles.get(source) !== 'input' && !writers.has(source) && !readers.has(source)) {
       report(`No coil controls ${source}, which a motor's setup reads.`);
