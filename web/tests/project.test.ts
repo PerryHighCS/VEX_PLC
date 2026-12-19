@@ -141,6 +141,29 @@ describe('project files', () => {
   });
 });
 
+describe('math coils in project files', () => {
+  const math = () => project([
+    [leaf('no', 1, 'I0'), branch([{ type: 'mod', id: 2, tag: 'Rest', value: 'Total', value2: -7 }], [{ type: 'abs', id: 3, tag: 'Rest', value: -2147483648 }])],
+  ], ['I0', 'Rest', 'Total'], { Rest: 0, Total: 5 });
+  const broken = (edit: (data: any) => void) => {
+    const data = JSON.parse(saveProject(math()));
+    edit(data);
+    return rejected(data);
+  };
+  it('saves and opens math coils, with a second value for all but ABS', () => {
+    const saved = JSON.parse(saveProject(math()));
+    expect(saved.rungs[0].elements[1].paths).toEqual([[{ type: 'mod', id: 2, tag: 'Rest', value: 'Total', value2: -7 }],
+      [{ type: 'abs', id: 3, tag: 'Rest', value: -2147483648 }]]);
+    expect(openProject(saveProject(math()))).toEqual({ ok: true, project: math() });
+  });
+  it('refuses broken math coils', () => {
+    expect(broken(data => { delete data.rungs[0].elements[1].paths[0][0].value2; })).toContain('missing value2');
+    expect(broken(data => { data.rungs[0].elements[1].paths[1][0].value2 = 1; })).toContain('unknown field value2');
+    expect(broken(data => { data.rungs[0].elements[1].paths[0][0].value2 = 1.5; })).toContain('the second value must be a whole number');
+    expect(broken(data => { data.rungs[0].elements[1].paths[0][0].value2 = 'Gone'; })).toContain('the second value must be a whole number');
+  });
+});
+
 describe('timer and counter tags in project files', () => {
   const timing = () => project([
     [leaf('no', 1, 'I0'), valued('ton', 2, 'Delay', 1500)],

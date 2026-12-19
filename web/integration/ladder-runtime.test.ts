@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -333,4 +333,28 @@ it('runs ADD, SUB, MUL, DIV, and MOD in the production runtime', () => {
     { Sum: 2147483647, Diff: -9, Product: -2147483648, Quotient: -3, Rest: -1, Big: 2147483647, Size: 7 },
   ]);
   expect(() => runNative(`${JSON.stringify(program)}\n`, [{}, { Go: true, I0: true }])).toThrow('scan 1 failed: error 5 (source 10)');
+});
+
+// The editor's own math output, run in the production runtime.
+it('runs the Boxes of six example', () => {
+  const presses = Array.from({ length: 13 }, (): Record<string, boolean>[] => [{ Part: true }, {}]).flat();
+  const scans = run(boxesExample(), [{}, ...presses, { Clear: true }]);
+  const at = (parts: number) => scans[parts * 2];
+  expect([0, 5, 6, 7, 12, 13].map(parts => [at(parts).Parts, at(parts).Boxes, at(parts).Left, at(parts).Full])).toEqual([
+    [0, 0, 0, false], [5, 0, 5, false], [6, 1, 0, true], [7, 1, 1, false], [12, 2, 0, true], [13, 2, 1, false]]);
+  expect([scans.at(-1)!.Parts, scans.at(-1)!.Boxes, scans.at(-1)!.Left, scans.at(-1)!.Full]).toEqual([0, 0, 0, false]);
+});
+
+it('runs the Math test example, up to the limit and then dividing by zero', () => {
+  const scans = run(mathTestExample(), [{}, { Press: true }, {}, { Press: true }, {}, { Press: true }, {}]);
+  const results = ({ Total, Negative, Double, Quotient, Rest, Size, AtLimit, Running }: Record<string, unknown>) =>
+    [Total, Negative, Double, Quotient, Rest, Size, AtLimit, Running];
+  expect([0, 2, 4, 6].map(i => results(scans[i]))).toEqual([
+    [0, 0, 0, 0, 0, 0, false, true],
+    [1_000_000_000, -1_000_000_000, -2_000_000_000, 142_857_142, 6, 1_000_000_000, false, true],
+    [2_000_000_000, -2_000_000_000, -2_147_483_648, 285_714_285, 5, 2_000_000_000, false, true],
+    [2_147_483_647, -2_147_483_647, -2_147_483_648, 306_783_378, 1, 2_147_483_647, true, true],
+  ]);
+  const hold = mathTestExample().rungs[4].elements[1] as { id: number };
+  expect(() => run(mathTestExample(), [{}, { Hold: true }])).toThrow(`scan 1 failed: error 5 (source ${hold.id})`);
 });

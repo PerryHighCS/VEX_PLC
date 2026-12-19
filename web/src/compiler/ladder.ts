@@ -2,12 +2,13 @@ import { limits, type Compare, type Instruction, type Network, type Program, typ
 import { settingSources } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
-import { isCoilType, isCompareType, isCounterType, isTimerType, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
-  type LeafType, type Project, type TagClass } from '../project/types';
+import { hasValue2, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, storesNumber, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
+  type LeafType, type Project, type TagClass, type Value } from '../project/types';
 
 const compareOps: Record<CompareType, Compare> = { eq: 'EQ', ne: 'NE', gt: 'GT', ge: 'GE', lt: 'LT', le: 'LE' };
 const compareNames = new Set<string>(Object.values(compareOps));
 const blockOps = { ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD' } as const;
+const mathOps = { add: 'ADD', sub: 'SUB', mul: 'MUL', div: 'DIV', mod: 'MOD' } as const;
 
 /** What a tag is, as diagnostics say it. */
 export const classNames: Record<TagClass, string> = { bit: 'a bit', int: 'an integer tag', timer: 'a timer', counter: 'a counter' };
@@ -15,6 +16,7 @@ export const classNames: Record<TagClass, string> = { bit: 'a bit', int: 'an int
 function needs(type: LeafType): { what: string; element: string } {
   if (isCompareType(type)) return { what: 'an integer, timer, or counter tag', element: 'A compare' };
   if (type === 'move') return { what: 'an integer or counter tag', element: 'A Move coil' };
+  if (isMathType(type)) return { what: 'an integer or counter tag', element: 'A math coil' };
   if (isTimerType(type)) return { what: 'a timer tag', element: 'A timer coil' };
   if (isCounterType(type)) return { what: 'a counter tag', element: 'A counter coil' };
   if (type === 'res') return { what: 'a timer or counter tag', element: 'A Reset coil' };
@@ -23,7 +25,7 @@ function needs(type: LeafType): { what: string; element: string } {
 /** Why a tag cannot be an element's own tag. */
 function wrongTag(tag: string, kind: TagClass, type: LeafType): string {
   // Bits' contacts and coils: say how the tag is used instead.
-  if (!isCompareType(type) && type !== 'move' && !isTimerType(type) && !isCounterType(type) && type !== 'res') {
+  if (!isCompareType(type) && !storesNumber(type) && !isTimerType(type) && !isCounterType(type) && type !== 'res') {
     if (kind === 'int') return `${tag} is an integer tag. Test it with a compare contact, or set it with a Move coil.`;
     if (kind === 'timer') return `${tag} is a timer. Run it with a timer coil, or reset it with a Reset coil.`;
     if (kind === 'counter') return `${tag} is a counter. Run it with a counter coil, reset it with a Reset coil, or set its count with a Move coil.`;
@@ -97,9 +99,10 @@ export function compileProject(project: Project): ProjectCompilation {
       else if (!kind) report(`Tag ${element.tag} does not exist.`, element.id);
       else if (!tagClassesFor(element.type).includes(kind)) report(wrongTag(element.tag, kind, element.type), element.id);
       else { used.add(element.tag); noteBlock(element.tag, element.id); ok = true; }
-      if (typeof element.value === 'string') {
-        const value = element.value;
-        const label = isTimerType(element.type) || isCounterType(element.type) ? 'preset' : 'value';
+      const values: [Value | undefined, string][] = hasValue2(element.type) ? [[element.value, 'first value'], [element.value2, 'second value']] :
+        [[element.value, isTimerType(element.type) || isCounterType(element.type) ? 'preset' : 'value']];
+      for (const [value, label] of values) {
+        if (typeof value !== 'string') continue;
         const valueKind = classes.get(value);
         if (!value) report(`Choose an integer, timer, or counter tag for the ${label}, or use a number.`, element.id);
         else if (!valueKind) report(`Tag ${value} does not exist.`, element.id);
@@ -167,11 +170,12 @@ export function compileProject(project: Project): ProjectCompilation {
         });
         return;
       }
-      if (last.type === 'move' || last.type === 'res') {
-        // Any number of Moves may set an integer tag or a counter's count, and any number of Reset coils may
-        // reset a timer or counter; the last to run wins.
+      if (storesNumber(last.type) || last.type === 'res') {
+        // Any number of Move and math coils may set an integer tag or a counter's count, and any number of Reset
+        // coils may reset a timer or counter; the last to run wins.
         if (resolve(last) && !firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
-        emit(last.type === 'move' ? ['MOVE', last.value ?? 0, last.tag] : ['RES', last.tag], last.id);
+        emit(last.type === 'move' ? ['MOVE', last.value ?? 0, last.tag] : last.type === 'abs' ? ['ABS', last.value ?? 0, last.tag] :
+          isMathType(last.type) ? [mathOps[last.type], last.value ?? 0, last.value2 ?? 0, last.tag] : ['RES', last.tag], last.id);
         return;
       }
       if (isTimerType(last.type) || isCounterType(last.type)) {

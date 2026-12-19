@@ -4,7 +4,7 @@ An educational PLC for the VEX V5 Brain. Students draw ladder logic in the brows
 
 ## Ladder editor
 
-1. Add contacts, coils, and branches from the toolbar. New elements go next to the selected one, and **Add rung** puts a rung below it.
+1. Add contacts, compares, coils, math, timers and counters, and branches from the toolbar. Each split button adds the type last chosen from its list. New elements go next to the selected one, and **Add rung** puts a rung below it.
 2. Give each element a tag: an input, an output, or an internal bit. The **Tag** field finds an existing tag or creates the name you type.
 3. The status beside the program name says whether anything needs fixing. Point at it, or at a warning icon on a tab, to list the problems, and choose one to go to it. Pressing the status also opens its list. On the **Tags** tab, open **Set up** on each input and output and choose its device and port. A checkmark shows it is ready. A warning icon on the **Ladder** or **Tags** tab means something there still needs fixing.
 4. Once nothing needs fixing, select **Upload to Brain** in the program menu (☰), then **Connect** and choose the Brain's port. This needs Chrome or Edge. A Brain connected directly by USB shows two ports; choose the first (on Windows, the Communications Port). The panel lists the program in each slot; pick one and select **Upload to VEX**. The trash can beside a program deletes it from the Brain after asking. An up arrow marks a VEX PLC program packaged with an older Brain application: it packages the same program and diagram again with the current application, in the same slot. Programs from other tools, such as VEXcode, never show it. Each upload marks the program's type on the Brain as `VEXPLC` with the application's version, such as `VEXPLC 3`, and writes the description typed under the program name. The connection lasts for later uploads and downloads until you choose **Disconnect**, unplug the cable, or reload the page.
@@ -13,13 +13,13 @@ Rungs run top to bottom, and later rungs see new values in the same scan. The ed
 
 Use the browser's Print command for a paper copy with the logo and program name, the whole ladder, and a list of the tags. Rungs wider than the page are shrunk to fit.
 
-The browser keeps one draft automatically. It asks before you leave the page, or before **New**, **Open**, **Load example**, **Import VEX binary**, or **Download from Brain** replaces the program, while it has changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. **Export VEX binary** saves a file to upload to a Brain yourself, and **Import VEX binary** restores the diagram from it. The [plan](docs/ladder-editor-plan.md) lists what comes next: math, sensors, and motor settings taken from integer tags.
+The browser keeps one draft automatically. It asks before you leave the page, or before **New**, **Open**, **Load example**, **Import VEX binary**, or **Download from Brain** replaces the program, while it has changes that are not saved to a file. **Save** in the program menu writes a project file, and **Download from Brain** restores the diagram from a slot. **Export VEX binary** saves a file to upload to a Brain yourself, and **Import VEX binary** restores the diagram from it. The [plan](docs/ladder-editor-plan.md) lists what comes next: motor settings taken from integer tags, then sensors.
 
 ## Current status
 
 The editor and Brain application are implemented and tested on desktop. Hardware checks done so far are recorded in [physical acceptance](docs/hardware-acceptance.md).
 
-- Ladder editor with contacts, coils, branches, internal bits, integer tags with compares and Move, timers and counters, tags, comments, undo, printing, and examples, saved in a versioned [project format](docs/project-format.md).
+- Ladder editor with contacts, coils, branches, internal bits, integer tags with compares, Move, and math, timers and counters, tags, comments, undo, printing, and examples, saved in a versioned [project format](docs/project-format.md).
 - Device setup for digital inputs, digital outputs, VEX LEDs, MC29 motors, and servos on A–H, and Smart Motors on ports 1–21, with port conflicts and invalid settings shown next to each tag.
 - [IR v2](docs/ir-v2.md), which runs rungs in order, compiled in TypeScript and run by a portable C++ interpreter, bounded JSON loader, and controller with native tests.
 - V5 device adapter. The Brain application runs the program packaged into it and shows its tags live on the Brain screen, with a **Test fault** button for bench checks. See [VEX setup](vex/README.md).

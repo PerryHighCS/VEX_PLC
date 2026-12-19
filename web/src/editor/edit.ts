@@ -3,7 +3,7 @@ import { flattenBranches } from '../project/branches';
 import { createAssignments, settingSources } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags, settingTags, validName } from '../project/file';
-import { hasValue, isCoilType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
+import { hasValue, hasValue2, isCoilType, projectLimits, type Branch, type CoilType, type ContactType, type Element, type Leaf, type LeafType, type Project, type ProjectTag,
   type Rung, type TagClass, type Value } from '../project/types';
 import { addPath, addRung, branchOf, elementAt, insertItem, isBranch, moveElement, moveRung, moveRungTo, removeSelected,
   resizeBranch, selKind, type DropSlot, type LadderEdit, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
@@ -81,7 +81,7 @@ export function insertContact(source: Project, selection: Selection, type: Conta
 }
 /** A new element. Compares, MOVE, and timer and counter coils start with the value 0. */
 export function makeLeaf(type: LeafType, tag: string): Leaf {
-  return hasValue(type) ? { type, id: 0, tag, value: 0 } : { type, id: 0, tag };
+  return hasValue2(type) ? { type, id: 0, tag, value: 0, value2: 0 } : hasValue(type) ? { type, id: 0, tag, value: 0 } : { type, id: 0, tag };
 }
 
 /** Coils end a path. A second coil goes on its own branch path. */
@@ -205,12 +205,13 @@ function mapLeaves(project: Project, change: (leaf: Leaf) => Leaf): Project {
     isBranch(element) ? { ...element, paths: element.paths.map(path => path.map(visit)) } : change(element);
   return { ...project, rungs: project.rungs.map(rung => ({ ...rung, elements: rung.elements.map(visit) })) };
 }
-/** Change an element. An element with a value keeps it, starting at 0; other types have none. */
-export function updateLeaf(project: Project, id: number, patch: { type?: LeafType; tag?: string; value?: Value }): Project {
+/** Change an element. An element with a value or second value keeps it, starting at 0; other types have none. */
+export function updateLeaf(project: Project, id: number, patch: { type?: LeafType; tag?: string; value?: Value; value2?: Value }): Project {
   return mapLeaves(project, leaf => {
     if (leaf.id !== id) return leaf;
-    const { value, ...next } = { ...leaf, ...patch };
-    return hasValue(next.type) ? { ...next, value: value ?? 0 } : next;
+    const { value, value2, ...next } = { ...leaf, ...patch };
+    if (!hasValue(next.type)) return next;
+    return hasValue2(next.type) ? { ...next, value: value ?? 0, value2: value2 ?? 0 } : { ...next, value: value ?? 0 };
   });
 }
 export function selectedLeaf(project: Project, sel: Selection): Leaf | null {
@@ -243,6 +244,7 @@ export function tagUses(project: Project): Map<string, number> {
   mapLeaves(project, leaf => {
     if (leaf.tag) add(leaf.tag);
     if (typeof leaf.value === 'string' && leaf.value) add(leaf.value);
+    if (typeof leaf.value2 === 'string' && leaf.value2) add(leaf.value2);
     return leaf;
   });
   for (const name of [...uses.keys()]) {
@@ -300,7 +302,8 @@ function redirect(project: Project, from: string, to: string): Project {
 }
 export function renameTag(project: Project, from: string, to: string): Project {
   const next = withTags(project, project.tags.map(tag => tag.name === from ? { ...tag, name: to } : tag), { from, to });
-  return redirect(mapLeaves(next, leaf => ({ ...leaf, ...(leaf.tag === from ? { tag: to } : {}), ...(leaf.value === from ? { value: to } : {}) })), from, to);
+  return redirect(mapLeaves(next, leaf => ({ ...leaf, ...(leaf.tag === from ? { tag: to } : {}), ...(leaf.value === from ? { value: to } : {}),
+    ...(leaf.value2 === from ? { value2: to } : {}) })), from, to);
 }
 export function updateTag(project: Project, name: string, patch: Partial<Pick<ProjectTag, 'comment'>>): Project {
   return withTags(project, project.tags.map(tag => tag.name === name ? { ...tag, ...patch } : tag));
@@ -308,7 +311,8 @@ export function updateTag(project: Project, name: string, patch: Partial<Pick<Pr
 /** Elements that used the tag stay on the ladder, unassigned. */
 export function deleteTag(project: Project, name: string): Project {
   const next = withTags(project, project.tags.filter(tag => tag.name !== name));
-  return redirect(mapLeaves(next, leaf => ({ ...leaf, ...(leaf.tag === name ? { tag: '' } : {}), ...(leaf.value === name ? { value: '' } : {}) })), name, '');
+  return redirect(mapLeaves(next, leaf => ({ ...leaf, ...(leaf.tag === name ? { tag: '' } : {}), ...(leaf.value === name ? { value: '' } : {}),
+    ...(leaf.value2 === name ? { value2: '' } : {}) })), name, '');
 }
 export function setHardware(project: Project, name: string, draft: AssignmentDraft): Project {
   // Setting tags are tag names, chosen from a list, so they keep their full length.

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { hasValue, isCoilType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
+import { hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
@@ -13,21 +13,30 @@ type Change = (change: (project: Project, sel: Selection) => Edit | Project, mer
 const kindsFor = (type: LeafType): TagKind[] =>
   kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && kind === 'input'));
 
-/** A compare's other side, what a Move copies, or a timer's or counter's preset: a whole number, or a tag with one. */
-function ValueField({ project, leaf, onChange }: { project: Project; leaf: Leaf; onChange: Change }) {
-  const label = leaf.type === 'move' ? 'Value to move' : isTimerType(leaf.type) ? 'Preset (milliseconds)' :
+/** What each value of a math coil is called. */
+const mathLabels: Record<string, [string, string]> = {
+  add: ['Add', 'and'], sub: ['Start with', 'Subtract'], mul: ['Multiply', 'by'], div: ['Divide', 'by'], mod: ['Remainder of', 'divided by'],
+};
+/**
+ * A compare's other side, what a Move copies, a math coil's values, or a timer's or counter's preset: a whole number,
+ * or a tag with one. `field` is the value, or a math coil's second value.
+ */
+function ValueField({ project, leaf, field = 'value', onChange }: { project: Project; leaf: Leaf; field?: 'value' | 'value2'; onChange: Change }) {
+  const label = leaf.type === 'move' ? 'Value to move' : leaf.type === 'abs' ? 'Absolute value of' :
+    isMathType(leaf.type) ? mathLabels[leaf.type][field === 'value' ? 0 : 1] : isTimerType(leaf.type) ? 'Preset (milliseconds)' :
     isCounterType(leaf.type) ? 'Preset' : 'Compared with';
-  const fromTag = typeof leaf.value === 'string';
-  const set = (value: number | string) => onChange(current => updateLeaf(current, leaf.id, { value }));
+  const current = leaf[field];
+  const fromTag = typeof current === 'string';
+  const set = (value: number | string) => onChange(project => updateLeaf(project, leaf.id, { [field]: value }));
   return <fieldset className="value-field">
     <legend>{label}</legend>
     <select aria-label={`${label}: a number or a tag`} value={fromTag ? 'tag' : 'number'} onChange={event => set(event.target.value === 'tag' ? '' : 0)}>
       <option value="number">A number</option>
       <option value="tag">A tag</option>
     </select>
-    {fromTag ? <TagPicker key={`${leaf.id}:value`} project={project} value={leaf.value as string} kinds={kindsOf(valueClasses)} label={`${label} tag`}
-      onPick={set} onCreate={(name, kind) => onChange(current => updateLeaf(addTag(current, name, kind), leaf.id, { value: name }))} /> :
-      <CommitField key={`${leaf.id}:number`} label={`${label}, number`} value={String(leaf.value ?? 0)} onCommit={text => {
+    {fromTag ? <TagPicker key={`${leaf.id}:${field}`} project={project} value={current} kinds={kindsOf(valueClasses)} label={`${label} tag`}
+      onPick={set} onCreate={(name, kind) => onChange(project => updateLeaf(addTag(project, name, kind), leaf.id, { [field]: name }))} /> :
+      <CommitField key={`${leaf.id}:${field}:number`} label={`${label}, number`} value={String(current ?? 0)} onCommit={text => {
         const number = readWhole(text);
         if (number === null) return wholeProblem;
         set(number);
@@ -71,6 +80,14 @@ export default function Inspector({ project, sel, problems, warnings, editField,
           <option value="set">Set (turns the tag on and leaves it on)</option>
           <option value="reset">Reset (turns the tag off and leaves it off)</option>
           <option value="move">Move (copies a value into an integer tag or a counter's count while the rung is on)</option>
+          <optgroup label="Math (stores the result while the rung is on)">
+            <option value="add">Add, ADD (a + b)</option>
+            <option value="sub">Subtract, SUB (a − b)</option>
+            <option value="mul">Multiply, MUL (a × b)</option>
+            <option value="div">Divide, DIV (a ÷ b, rounded toward zero; dividing by 0 stops the program)</option>
+            <option value="mod">Modulo, MOD (the remainder of a ÷ b, with a's sign; dividing by 0 stops the program)</option>
+            <option value="abs">Absolute value, ABS (a without its minus sign)</option>
+          </optgroup>
           <optgroup label="Timers (the rung is the timer's input)">
             <option value="ton">On-delay, TON (on once the rung has been on for the preset)</option>
             <option value="tof">Off-delay, TOF (stays on for the preset after the rung turns off)</option>
@@ -97,6 +114,8 @@ export default function Inspector({ project, sel, problems, warnings, editField,
         </>}
       </select>
       {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
+      {hasValue2(leaf.type) && <ValueField project={project} leaf={leaf} field="value2" onChange={onChange} />}
+      {isMathType(leaf.type) && <p className="note">Results stop at the limits, {integerRange.min.toLocaleString('en-US')} and {integerRange.max.toLocaleString('en-US')}.</p>}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

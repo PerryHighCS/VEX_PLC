@@ -190,7 +190,7 @@ test('adds edge contacts and set and reset coils from the split buttons', async 
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(contacts).toBeHidden();
   // Rendered boxes, with the real padding and border: pin the button near the window's edge.
-  const pinned = await page.addStyleTag({ content: '.toolbar .split { position: fixed; top: 30px; left: 10px; z-index: 9; }' });
+  const pinned = await page.addStyleTag({ content: '.toolbar .split[aria-label="Contact"] { position: fixed; top: 30px; left: 10px; z-index: 9; }' });
   const button = (await arrow.boundingBox())!;
   for (const [height, opens] of [[Math.ceil(button.y + button.height) + 90, true], [Math.ceil(button.y + button.height) + 20, false]] as const) {
     await resize(height);
@@ -268,8 +268,8 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
   await tab(page, 'Ladder').click();
 
   // Rung 1: Count > 5 lights Lamp. The compare and its tag come from the toolbar and the Inspector.
-  await page.getByRole('button', { name: 'Choose contact type' }).click();
-  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Greater than' }).click();
+  await page.getByRole('button', { name: 'Choose compare type' }).click();
+  await page.getByRole('list', { name: 'Compare types' }).getByRole('button', { name: 'Greater than' }).click();
   const compare = rungs(page).getByRole('button', { name: /^Greater than compare contact, \? > 0/ });
   await expect(compare).toBeVisible();
   const tagField = page.getByRole('combobox', { name: 'Tag', exact: true });
@@ -291,9 +291,9 @@ test('builds compares and a Move on integer tags, names wrong types, and saves t
 
   // Rung 2: Lamp moves the tag Limit, a new integer, into Count.
   await page.getByRole('button', { name: 'Add rung' }).click();
-  // The toolbar's contact button shows the last type chosen, Greater than.
-  await page.getByRole('button', { name: 'Choose contact type' }).click();
-  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Normally open' }).click();
+  // Compares have their own button, so the contact button still adds a normally open contact.
+  await expect(toolbar(page).getByRole('button', { name: 'Greater than' })).toBeVisible();
+  await add(page, 'Normally open');
   await tagField.fill('Lamp');
   await tagField.press('Enter');
   await page.getByRole('button', { name: 'Choose coil type' }).click();
@@ -349,8 +349,10 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
 
   // Rung 1: Go runs Delay, an on-delay timer with a 1500 ms preset. A bit is refused for the timer.
   await add(page, 'Normally open'); await useTag(page, 'Go', 'input');
-  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'On-delay timer' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
+  await expect(page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button')).toHaveText(
+    [/On-delay timer$/, /Off-delay timer$/, /Pulse timer$/, /Count up$/, /Count down$/, /Reset timer or counter$/]);
+  await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'On-delay timer' }).click();
   await expect(toolbar(page).getByRole('button', { name: 'On-delay timer' })).toHaveAttribute('title', 'Add an on-delay timer coil');
   await tagField(page).fill('Go');
   await expect(page.getByRole('alert').filter({ hasText: 'Go is a bit. This needs a timer tag.' })).toBeVisible();
@@ -363,8 +365,8 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   // Rung 2: each time Delay finishes, Hits, a new counter, counts up toward 2.
   await page.getByRole('button', { name: 'Add rung' }).click();
   await add(page, 'Normally open'); await useTag(page, 'Delay');
-  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Count up' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
+  await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'Count up' }).click();
   await useTag(page, 'Hits', 'counter');
   const count = page.getByRole('textbox', { name: 'Preset, number' });
   await count.fill('2');
@@ -374,8 +376,8 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   // Rung 3: Clear resets Hits. A timer coil cannot use the counter, and a second runner is named.
   await page.getByRole('button', { name: 'Add rung' }).click();
   await add(page, 'Normally open'); await useTag(page, 'Clear', 'input');
-  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
-  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Reset timer or counter' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose timer and counter type' }).click();
+  await page.getByRole('list', { name: 'Timer and counter types' }).getByRole('button', { name: 'Reset timer or counter' }).click();
   await useTag(page, 'Hits');
   await page.getByLabel('Coil type', { exact: true }).selectOption('ctu');
   await expect(rungs(page).getByRole('button', { name: /^Count up coil, Hits, preset 0\. Problem: Another counter coil already counts Hits/ })).toBeVisible();
@@ -413,6 +415,74 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   expect(scans.map(scan => scan.Light)).toEqual([false, false, false, false, true, false]);
 });
 
+test('builds a math coil from the toolbar and Inspector, and runs it in the C++ runtime', async ({ page }) => {
+  await page.goto('./');
+  await page.getByLabel('Program name').fill('Adding');
+  // Go adds 5 to Total, a new integer, on every scan it is held.
+  await add(page, 'Normally open'); await useTag(page, 'Go', 'input');
+  // Math coils have their own button; the Coil list keeps coils and Move.
+  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
+  await expect(page.getByRole('list', { name: 'Coil types' }).getByRole('button')).toHaveText([/Coil$/, /Set$/, /Reset$/, /Move$/]);
+  await page.keyboard.press('Escape');
+  await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
+  await expect(page.getByRole('list', { name: 'Math types' }).getByRole('button')).toHaveText(
+    [/Add$/, /Subtract$/, /Multiply$/, /Divide$/, /Modulo$/, /Absolute value$/]);
+  await page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(toolbar(page).getByRole('button', { name: 'Add', exact: true })).toHaveAttribute('title', 'Add an add coil');
+  await useTag(page, 'Total', 'integer');
+  await page.getByLabel('Add: a number or a tag').selectOption('A tag');
+  const first = page.getByRole('combobox', { name: 'Add tag' });
+  await first.fill('Total');
+  await first.press('Enter');
+  const second = page.getByRole('textbox', { name: 'and, number' });
+  await second.fill('5');
+  await second.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
+  await expect(page.getByText('Results stop at the limits, -2,147,483,648 and 2,147,483,647.')).toBeVisible();
+
+  // Other math types keep both values; ABS has one, so its second field goes away.
+  const type = page.getByLabel('Coil type', { exact: true });
+  await type.selectOption('div');
+  await expect(rungs(page).getByRole('button', { name: /^Divide coil, Total ÷ 5 → Total/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'by, number' })).toHaveValue('5');
+  await type.selectOption('abs');
+  await expect(rungs(page).getByRole('button', { name: /^Absolute value coil, \|Total\| → Total/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /number$/ })).toHaveCount(0);
+  await type.selectOption('add');
+  await second.fill('5');
+  await second.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
+
+  // A bit is refused as a value.
+  await page.getByLabel('and: a number or a tag').selectOption('A tag');
+  await page.getByRole('combobox', { name: 'and tag' }).fill('Go');
+  await expect(page.getByRole('alert').filter({ hasText: 'Go is a bit. This needs an integer, timer, or counter tag.' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'and tag' }).press('Escape');
+  await page.getByLabel('and: a number or a tag').selectOption('A number');
+  await page.getByRole('textbox', { name: 'and, number' }).fill('5');
+  await page.getByRole('textbox', { name: 'and, number' }).press('Enter');
+
+  // Light shows Total > 10.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose compare type' }).click();
+  await page.getByRole('list', { name: 'Compare types' }).getByRole('button', { name: 'Greater than' }).click();
+  await useTag(page, 'Total');
+  await page.getByRole('textbox', { name: 'Compared with, number' }).fill('10');
+  await page.getByRole('textbox', { name: 'Compared with, number' }).press('Enter');
+  await add(page, 'Coil'); await useTag(page, 'Light', 'output');
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('math.png') });
+
+  const saved = JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
+  expect(saved.rungs[0].elements[1]).toEqual({ type: 'add', id: expect.any(Number), tag: 'Total', value: 'Total', value2: 5 });
+  await setUp(page, 'Go', 'A');
+  await setUp(page, 'Light', 'H', 'led');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).networks[0].evaluate.at(-1)).toEqual(['ADD', 'Total', 5, 'Total']);
+  const scans = runNative(program, [{ Go: true }, { Go: true }, { Go: true }, {}]);
+  expect(scans.map(scan => [scan.Total, scan.Light])).toEqual([[5, false], [10, false], [15, true], [15, true]]);
+});
+
 test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Program menu' }).click();
@@ -420,8 +490,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(12);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(14);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -440,7 +510,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(5);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(6);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();

@@ -1,6 +1,6 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
-import type { CoilType, Project } from '../project/types';
+import type { CoilType, ContactType, Project, Value } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
 export function latchExample(): Project {
@@ -311,6 +311,81 @@ export function timerTestExample(): Project {
   return project;
 }
 
+/** A contact: its type, tag, and, for a compare, its value. */
+type ContactSpec = [ContactType, string, Value?];
+/** A coil: its tag, type, and any values. */
+type CoilSpec = [string, CoilType, Value?, Value?];
+/** Rungs built from their contacts in series and their coils, each coil after the first on its own branch path. */
+function buildRungs(project: Project, rungs: [ContactSpec[], CoilSpec[], string][]): Project {
+  for (const [index, [contacts, coils, comment]] of rungs.entries()) {
+    if (index || project.rungs[0].elements.length) project = insertRung(project, { rung: project.rungs.length - 1, trail: [] }).project;
+    const rung = project.rungs.length - 1;
+    let edit: Edit = { project, sel: { rung, trail: [] } };
+    for (const [type, tag, value] of contacts) {
+      edit = insertContact(edit.project, edit.sel, type, tag);
+      if (value !== undefined) edit = withValue(edit, value);
+    }
+    const last = edit.sel;
+    for (const [tag, type, value, value2] of coils) {
+      edit = insertCoil(edit.project, last, tag, type);
+      if (value !== undefined) edit = { ...edit, project: updateLeaf(edit.project, selectedLeaf(edit.project, edit.sel)!.id, { value, value2 }) };
+    }
+    project = setRungComment(edit.project, rung, comment);
+  }
+  return project;
+}
+
+/** Counts parts with ADD, and splits them into full boxes of 6 and the parts left over with DIV and MOD. */
+export function boxesExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Boxes of six' };
+  for (const [name, kind, comment] of [
+    ['Part', 'input', 'Press once for each part'],
+    ['Clear', 'input', 'Starts the count again'],
+    ['Full', 'output', 'Lights when the last box is full'],
+    ['Parts', 'integer', 'How many parts so far'],
+    ['Boxes', 'integer', 'Full boxes of 6'],
+    ['Left', 'integer', 'Parts in the box being filled'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  return buildRungs(project, [
+    [[['rising', 'Part']], [['Parts', 'add', 'Parts', 1]], 'Each press of Part adds 1 to Parts.'],
+    [[['no', 'Clear']], [['Parts', 'move', 0]], 'Clear moves 0 into Parts.'],
+    [[], [['Boxes', 'div', 'Parts', 6], ['Left', 'mod', 'Parts', 6]],
+      'Parts DIV 6 is the number of full boxes, rounded down. Parts MOD 6 is what is left over.'],
+    [[['eq', 'Left', 0], ['gt', 'Parts', 0]], [['Full', 'coil']], 'Full lights when nothing is left over: the last box is full.'],
+  ]);
+}
+
+/**
+ * Every math coil on the Brain, for 2 buttons and 2 LEDs. Each press of Press adds 1,000,000,000 to Total, so the
+ * third press reaches the limit; the tag monitor shows every result. Holding Hold divides by zero on purpose.
+ */
+export function mathTestExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Math test' };
+  for (const [name, kind, comment] of [
+    ['Press', 'input', 'Adds 1,000,000,000 to Total'],
+    ['Hold', 'input', 'Divides by zero, which stops the program'],
+    ['Running', 'output', 'On until the program stops'],
+    ['AtLimit', 'output', 'Lights when Total reaches 2,147,483,647'],
+    ['Total', 'integer', 'Stops at 2,147,483,647 on the third press'],
+    ['Negative', 'integer', '0 − Total'],
+    ['Double', 'integer', 'Negative × 2, which stops at the lower limit'],
+    ['Quotient', 'integer', 'Total ÷ 7, rounded toward zero'],
+    ['Rest', 'integer', 'Total MOD 7'],
+    ['Size', 'integer', 'The absolute value of Negative'],
+    ['Zero', 'integer', 'Always 0'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  return buildRungs(project, [
+    [[], [['Running', 'coil']], 'Running stays on until the program stops.'],
+    [[['rising', 'Press']], [['Total', 'add', 'Total', 1_000_000_000]],
+      'Each press adds 1,000,000,000. The third would pass 2,147,483,647, the largest integer, so Total stops there.'],
+    [[], [['Negative', 'sub', 0, 'Total'], ['Double', 'mul', 'Negative', 2], ['Quotient', 'div', 'Total', 7], ['Rest', 'mod', 'Total', 7],
+      ['Size', 'abs', 'Negative']], 'Check each result on the Brain screen.'],
+    [[['eq', 'Total', 2_147_483_647]], [['AtLimit', 'coil']], 'AtLimit lights once Total stops at the limit.'],
+    [[['no', 'Hold']], [['Quotient', 'div', 'Total', 'Zero']],
+      'Holding Hold divides by zero on purpose. The program stops, both lights go off, and the Brain shows Division by zero.'],
+  ]);
+}
+
 /** Every example, grouped as the Examples dialog lists them. */
 export interface ExampleInfo {
   name: string;
@@ -340,11 +415,15 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Timers and counters', examples: [
     { name: 'Timed runs', summary: 'Start runs a motor for 3 seconds, up to 3 times, until Stop clears the count.', description: 'Start runs 3 s, up to 3 times.', output: 'motor', build: timedRunsExample },
   ] },
+  { title: 'Math', examples: [
+    { name: 'Boxes of six', summary: 'A button counts parts, and DIV and MOD split them into boxes of 6 and leftovers.', description: 'Counts parts into boxes of 6.', output: 'led', build: boxesExample },
+  ] },
   { title: 'Hardware checks', examples: [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', description: 'A button held at start fires no edge.', output: 'led', build: edgeExample },
     { name: 'Integer display test', summary: 'Three buttons move numbers into an integer tag, to read on the Brain screen.', description: 'Buttons move numbers into an integer.', output: 'led', build: integerExample },
     { name: 'Timer and counter test', summary: 'Two buttons run every timer and counter, to time and count on the Brain.', description: 'Checks timers and counters.', output: 'led', build: timerTestExample },
+    { name: 'Math test', summary: 'Two buttons check every math coil, the integer limits, and dividing by zero.', description: 'Checks math and divide by zero.', output: 'led', build: mathTestExample },
   ] },
 ];
 /** Each example comes with its description, which an upload shows on the Brain. */

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { hasValue, isCoilType, isCompareType, isCounterType, isTimerType, projectLimits, type CompareType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
+import { hasValue, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, projectLimits, type CompareType, type MathType, type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
 import { branchOf, isBranch, type DropSlot, type LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import ConfirmDialog from './ConfirmDialog';
 import { dropSlotAt, rungSlotAt, stretchBy, stretchCells, type StretchCells } from './drag';
@@ -13,6 +13,7 @@ export const leafNames: Record<LeafType, string> = {
   eq: 'Equal compare contact', ne: 'Not equal compare contact', gt: 'Greater than compare contact',
   ge: 'Greater or equal compare contact', lt: 'Less than compare contact', le: 'Less or equal compare contact',
   coil: 'Coil', set: 'Set coil', reset: 'Reset coil', move: 'Move coil',
+  add: 'Add coil', sub: 'Subtract coil', mul: 'Multiply coil', div: 'Divide coil', mod: 'Modulo coil', abs: 'Absolute value coil',
   ton: 'On-delay timer coil', tof: 'Off-delay timer coil', tp: 'Pulse timer coil',
   ctu: 'Count up coil', ctd: 'Count down coil', res: 'Reset timer or counter coil',
 };
@@ -20,19 +21,28 @@ export const shortNames: Record<LeafType, string> = {
   no: 'Normally open', nc: 'Normally closed', rising: 'Rising edge', falling: 'Falling edge',
   eq: 'Equal', ne: 'Not equal', gt: 'Greater than', ge: 'Greater or equal', lt: 'Less than', le: 'Less or equal',
   coil: 'Coil', set: 'Set', reset: 'Reset', move: 'Move',
+  add: 'Add', sub: 'Subtract', mul: 'Multiply', div: 'Divide', mod: 'Modulo', abs: 'Absolute value',
   ton: 'On-delay timer', tof: 'Off-delay timer', tp: 'Pulse timer', ctu: 'Count up', ctd: 'Count down', res: 'Reset timer or counter',
 };
 /** The IEC 61131-3 name written inside a timer, counter, or Reset coil. */
-export const blockNames: Partial<Record<LeafType, string>> = { ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD', res: 'RES' };
+export const blockNames: Partial<Record<LeafType, string>> = {
+  add: 'ADD', sub: 'SUB', mul: 'MUL', div: 'DIV', mod: 'MOD', abs: 'ABS', ton: 'TON', tof: 'TOF', tp: 'TP', ctu: 'CTU', ctd: 'CTD', res: 'RES',
+};
+/** How each math coil reads between its two values. */
+export const mathSigns: Record<Exclude<MathType, 'abs'>, string> = { add: '+', sub: '−', mul: '×', div: '÷', mod: 'mod' };
 /** How each compare reads between its two sides. */
 export const compareSigns: Record<CompareType, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' };
 const valueText = (value: Value | undefined) => typeof value === 'number' ? String(value) : value || '?';
+/** What a math coil works out: "A + B", or "|A|" for abs. */
+const mathText = (leaf: Leaf & { type: MathType }) => leaf.type === 'abs' ? `|${valueText(leaf.value)}|` :
+  `${valueText(leaf.value)} ${mathSigns[leaf.type]} ${valueText(leaf.value2)}`;
 /** A timer's preset in milliseconds, or a counter's preset. */
 const presetText = (leaf: Leaf) => isTimerType(leaf.type) ? `${valueText(leaf.value)} ms` : `preset ${valueText(leaf.value)}`;
 /** The whole statement an element with a value makes, for screen readers and tooltips. */
 export function leafLabel(leaf: Leaf): string {
   const tag = leaf.tag || '?';
   if (leaf.type === 'move') return `${valueText(leaf.value)} → ${tag}`;
+  if (isMathType(leaf.type)) return `${mathText(leaf as Leaf & { type: MathType })} → ${tag}`;
   if (isCompareType(leaf.type)) return `${tag} ${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
   if (isTimerType(leaf.type) || isCounterType(leaf.type)) return `${tag}, ${presetText(leaf)}`;
   return tag;
@@ -43,6 +53,7 @@ export function leafLabel(leaf: Leaf): string {
  */
 export function leafDetail(leaf: Leaf): string | null {
   if (leaf.type === 'move') return `from ${valueText(leaf.value)}`;
+  if (isMathType(leaf.type)) return mathText(leaf as Leaf & { type: MathType });
   if (isCompareType(leaf.type)) return `${compareSigns[leaf.type]} ${valueText(leaf.value)}`;
   if (isTimerType(leaf.type) || isCounterType(leaf.type)) return presetText(leaf);
   return null;
