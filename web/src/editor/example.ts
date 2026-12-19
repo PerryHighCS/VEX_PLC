@@ -269,43 +269,44 @@ export function timedRunsExample(): Project {
 }
 
 /**
- * Every timer and counter, with lights to check them on the Brain. Holding Hold runs three 5-second timers; each
- * press of Press counts once on an up and a down counter; Clear resets both counters, loading the down counter's preset.
+ * Every timer and counter, for 2 buttons and 2 lights. Holding Hold runs three 5-second timers; each press of Press
+ * counts once on an up and a down counter; holding both resets the counters, loading the down counter's preset. The
+ * lights show the on-delay and pulse timers for a stopwatch; the Brain's tag monitor shows every value and done bit.
  */
 export function timerTestExample(): Project {
   let project: Project = { ...blankProject(), name: 'Timer and counter test' };
   for (const [name, kind, comment] of [
-    ['Hold', 'input', 'Hold to run the timers'],
+    ['Hold', 'input', 'Hold to run the timers. Hold with Press to reset the counters.'],
     ['Press', 'input', 'Each press counts once'],
-    ['Clear', 'input', 'Resets Up to 0 and Down to 5'],
     ['OnDelay', 'timer', 'Done 5 s after Hold is pressed'],
     ['OffDelay', 'timer', 'Done until 5 s after Hold is let go'],
     ['Pulse', 'timer', 'Done for 5 s from each press of Hold'],
     ['Up', 'counter', 'Counts presses. Done at 5.'],
-    ['Down', 'counter', 'Starts at 0. Clear sets it to 5, and each press counts down. Done at 0 or below.'],
+    ['Down', 'counter', 'Starts at 0. Holding both buttons sets it to 5, and each press counts down. Done at 0 or below.'],
     ['OnLight', 'output', 'Lights while OnDelay is done'],
-    ['OffLight', 'output', 'Lights while OffDelay is done'],
     ['PulseLight', 'output', 'Lights while Pulse is done'],
-    ['CountLight', 'output', 'Lights while Up is done'],
   ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
-  const rungs: [string, string, CoilType, number | null, string][] = [
-    ['Hold', 'OnDelay', 'ton', 5000, 'OnDelay is done once Hold has been held for 5 s.'],
-    ['Hold', 'OffDelay', 'tof', 5000, 'OffDelay is done while Hold is held, and for 5 s after it is let go.'],
-    ['Hold', 'Pulse', 'tp', 5000, 'Pulse is done for 5 s from each press of Hold, however long it is held.'],
-    ['Press', 'Up', 'ctu', 5, 'Up counts each press of Press, and is done at 5.'],
-    ['Press', 'Down', 'ctd', 5, 'Down counts each press down, and is done at 0 or below. It starts at 0: press Clear first to load 5.'],
-    ['Clear', 'Up', 'res', null, 'Clear resets Up to 0.'],
-    ['Clear', 'Down', 'res', null, 'Clear resets Down to its preset, 5.'],
-    ['OnDelay', 'OnLight', 'coil', null, 'Each light shows a timer or counter done bit.'],
-    ['OffDelay', 'OffLight', 'coil', null, ''],
-    ['Pulse', 'PulseLight', 'coil', null, ''],
-    ['Up', 'CountLight', 'coil', null, ''],
+  const rungs: [string[], [string, CoilType, number | null][], string][] = [
+    [['Hold'], [['OnDelay', 'ton', 5000]], 'OnDelay is done once Hold has been held for 5 s.'],
+    [['Hold'], [['OffDelay', 'tof', 5000]], 'OffDelay is done while Hold is held, and for 5 s after it is let go. Watch it on the Brain screen.'],
+    [['Hold'], [['Pulse', 'tp', 5000]], 'Pulse is done for 5 s from each press of Hold, however long it is held.'],
+    [['Press'], [['Up', 'ctu', 5]], 'Up counts each press of Press, and is done at 5.'],
+    [['Press'], [['Down', 'ctd', 5]], 'Down counts each press down, and is done at 0 or below. It starts at 0: hold both buttons first to load 5.'],
+    [['Hold', 'Press'], [['Up', 'res', null], ['Down', 'res', null]],
+      'Holding both buttons resets Up to 0 and Down to its preset, 5. This rung comes after the counters, so it wins.'],
+    [['OnDelay'], [['OnLight', 'coil', null]], 'The lights show the on-delay and pulse timers, to time with a stopwatch.'],
+    [['Pulse'], [['PulseLight', 'coil', null]], ''],
   ];
-  for (const [index, [contact, tag, type, value, comment]] of rungs.entries()) {
+  for (const [index, [contacts, coils, comment]] of rungs.entries()) {
     if (index) project = insertRung(project, { rung: index - 1, trail: [] }).project;
-    const start = insertContact(project, { rung: index, trail: [] }, 'no', contact);
-    const coil = insertCoil(start.project, start.sel, tag, type);
-    project = setRungComment((value === null ? coil : withValue(coil, value)).project, index, comment);
+    let edit: Edit = { project, sel: { rung: index, trail: [] } };
+    for (const contact of contacts) edit = insertContact(edit.project, edit.sel, 'no', contact);
+    const last = edit.sel;
+    for (const [tag, type, value] of coils) {
+      const coil = insertCoil(edit.project, last, tag, type);
+      edit = value === null ? coil : withValue(coil, value);
+    }
+    project = setRungComment(edit.project, index, comment);
   }
   return project;
 }
@@ -343,7 +344,7 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', description: 'A button held at start fires no edge.', output: 'led', build: edgeExample },
     { name: 'Integer display test', summary: 'Three buttons move numbers into an integer tag, to read on the Brain screen.', description: 'Buttons move numbers into an integer.', output: 'led', build: integerExample },
-    { name: 'Timer and counter test', summary: 'Lights show every timer and counter, to time and count on the Brain.', description: 'Lights show timers and counters.', output: 'led', build: timerTestExample },
+    { name: 'Timer and counter test', summary: 'Two buttons run every timer and counter, to time and count on the Brain.', description: 'Checks timers and counters.', output: 'led', build: timerTestExample },
   ] },
 ];
 /** Each example comes with its description, which an upload shows on the Brain. */

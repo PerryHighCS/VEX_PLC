@@ -286,18 +286,21 @@ it('runs the Timed runs example: 3 seconds a run, 3 runs until Stop', () => {
 
 it('runs the Timer and counter test example', () => {
   const steps: [Record<string, boolean>, number][] = [
-    [{}, 0], [{ Hold: true }, 20], [{ Hold: true }, 5000], [{ Hold: true }, 5020], [{}, 5040], [{}, 10020], [{}, 10060],
-    [{ Clear: true }, 10900],
+    [{}, 0], [{ Hold: true }, 20], [{ Hold: true }, 5000], [{ Hold: true }, 5020], [{}, 5040], [{}, 10020], [{}, 10040],
+    // Both buttons load Down's preset first; the Reset rung comes after the counters, so it wins.
+    [{ Hold: true, Press: true }, 10900], [{}, 10920],
     ...Array.from({ length: 5 }, (_, i): [Record<string, boolean>, number][] => [[{ Press: true }, 11000 + i * 40], [{}, 11020 + i * 40]]).flat(),
-    [{ Clear: true }, 12000],
+    [{ Hold: true }, 12000], [{ Hold: true, Press: true }, 12020],
   ];
   const scans = run(timerTestExample(), steps.map(([inputs]) => inputs), { device: 'led' }, steps.map(([, time]) => time));
-  const lights = scans.map(({ OnLight, OffLight, PulseLight, CountLight }) => [OnLight, OffLight, PulseLight, CountLight].map(Number).join(''));
-  expect(lights.slice(0, 7)).toEqual(['0000', '0110', '0110', '1100', '0100', '0100', '0000']);
-  expect(scans.slice(7).map(scan => [(scan.Up as { value: number }).value, (scan.Down as { value: number }).value, scan.CountLight])).toEqual([
-    // Down starts at 0, so Clear loads its preset before it counts.
-    [0, 5, false], [1, 4, false], [1, 4, false], [2, 3, false], [2, 3, false], [3, 2, false], [3, 2, false], [4, 1, false], [4, 1, false],
-    // The lights' rungs come after the counters' and Clear's, so CountLight follows Up in the same scan.
-    [5, 0, true], [5, 0, true], [0, 5, false],
+  const block = (scan: (typeof scans)[number], name: string) => scan[name] as { value: number; done: boolean };
+  expect(scans.slice(0, 7).map(scan => [scan.OnLight, block(scan, 'OffDelay').done, scan.PulseLight].map(Number).join(''))).toEqual(
+    ['000', '011', '011', '110', '010', '010', '000']);
+  expect(scans.slice(7).map(scan => [block(scan, 'Up').value, block(scan, 'Down').value, block(scan, 'Up').done])).toEqual([
+    [0, 5, false], [0, 5, false],
+    [1, 4, false], [1, 4, false], [2, 3, false], [2, 3, false], [3, 2, false], [3, 2, false], [4, 1, false], [4, 1, false],
+    [5, 0, true], [5, 0, true],
+    // Hold alone counts nothing; Press added to it is a press, but the Reset rung after the counters wins.
+    [5, 0, true], [0, 5, false],
   ]);
 });

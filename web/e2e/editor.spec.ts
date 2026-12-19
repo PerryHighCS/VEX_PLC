@@ -427,7 +427,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
   await expect(dialog.getByRole('button', { name: 'Rung order test' })).toHaveAccessibleDescription(/Needs a button and 2 LEDs\.$/);
   await expect(dialog.getByRole('button', { name: 'Motor latch' })).toHaveAccessibleDescription(/Needs 2 buttons and a motor\.$/);
-  await expect(dialog.getByRole('button', { name: 'Timer and counter test' })).toHaveAccessibleDescription(/Needs 3 buttons and 4 LEDs\.$/);
+  await expect(dialog.getByRole('button', { name: 'Timer and counter test' })).toHaveAccessibleDescription(/Needs 2 buttons and 2 LEDs\.$/);
   await page.screenshot({ path: test.info().outputPath('examples-dialog.png') });
   const section = dialog.getByLabel('Section');
   await expect(section).toHaveValue('');

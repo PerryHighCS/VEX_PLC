@@ -102,12 +102,12 @@ describe('inserting', () => {
     expect(needs['Motor direction']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Brake or coast']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Timed runs']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
-    expect(needs['Timer and counter test']).toEqual([{ device: 'button', count: 3 }, { device: 'led', count: 4 }]);
+    expect(needs['Timer and counter test']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 2 }]);
   });
   it('builds the timer and counter examples, and they compile', () => {
     expect(text(timedRunsExample())).toEqual(['[Start, Motor] /Stop /RunTime /Runs (Motor)', 'Motor (TON RunTime)', 'RunTime (CTU Runs)', 'Stop (RES Runs)']);
     expect(text(timerTestExample())).toEqual(['Hold (TON OnDelay)', 'Hold (TOF OffDelay)', 'Hold (TP Pulse)', 'Press (CTU Up)', 'Press (CTD Down)',
-      'Clear (RES Up)', 'Clear (RES Down)', 'OnDelay (OnLight)', 'OffDelay (OffLight)', 'Pulse (PulseLight)', 'Up (CountLight)']);
+      'Hold Press [(RES Up), (RES Down)]', 'OnDelay (OnLight)', 'Pulse (PulseLight)']);
     for (const example of [timedRunsExample(), timerTestExample()]) expect(compileProject(example)).toMatchObject({ ok: true, warnings: [] });
   });
   it('builds the set, reset, and edge examples, and they compile', () => {
