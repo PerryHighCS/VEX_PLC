@@ -247,7 +247,7 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
         const auto tag = instruction.operand;
         numbers[tag] = value(instruction.left);
         // A counter's done bit follows its new count.
-        if (blocks_[tag] == Opcode::count_up) next[tag] = numbers[tag] >= value(presets_[tag]);
+        if (blocks_[tag] == Opcode::count_up) next[tag] = numbers[tag] >= preset(presets_[tag]);
         else if (blocks_[tag] == Opcode::count_down) next[tag] = numbers[tag] <= 0;
         break;
       }
@@ -271,6 +271,8 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
           elapse(tag, limit);
           if (!timing_[tag]) next[tag] = false;
         }
+        // A finished timer keeps its value, but never above a preset lowered since.
+        if (numbers[tag] > limit) numbers[tag] = limit;
         break;
       }
       case Opcode::pulse: {
@@ -279,12 +281,14 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
         // The first scan only records the input, so nothing pulses at start.
         const bool rising = scans_ != 0 && in && !before_[tag];
         before_[tag] = in;
+        const auto limit = preset(instruction.left);
         if (rising && !timing_[tag]) { timing_[tag] = true; started_[tag] = now_ms; next[tag] = true; }
         if (timing_[tag]) {
-          elapse(tag, preset(instruction.left));
+          elapse(tag, limit);
           if (!timing_[tag]) next[tag] = false;
         }
         if (!timing_[tag] && !in) numbers[tag] = 0;
+        if (numbers[tag] > limit) numbers[tag] = limit;
         break;
       }
       case Opcode::count_up:
@@ -296,7 +300,7 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
         auto& count = numbers[tag];
         if (instruction.opcode == Opcode::count_up) {
           if (rising && count < std::numeric_limits<std::int32_t>::max()) ++count;
-          next[tag] = count >= value(instruction.left);
+          next[tag] = count >= preset(instruction.left);
         } else {
           if (rising && count > std::numeric_limits<std::int32_t>::min()) --count;
           next[tag] = count <= 0;
@@ -308,8 +312,8 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
         const auto tag = instruction.operand;
         timing_[tag] = false;
         switch (blocks_[tag]) {
-        case Opcode::count_up: numbers[tag] = 0; next[tag] = 0 >= value(presets_[tag]); break;
-        case Opcode::count_down: numbers[tag] = value(presets_[tag]); next[tag] = numbers[tag] <= 0; break;
+        case Opcode::count_up: numbers[tag] = 0; next[tag] = 0 >= preset(presets_[tag]); break;
+        case Opcode::count_down: numbers[tag] = preset(presets_[tag]); next[tag] = numbers[tag] <= 0; break;
         default: numbers[tag] = 0; next[tag] = false; break;
         }
         break;

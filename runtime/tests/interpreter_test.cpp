@@ -352,14 +352,52 @@ int main() {
     {false, false, 100, true, 0, "CTD: off"},
     {true, false, 120, true, -1, "CTD: counts below 0"},
   });
-  // RES loads a down counter's preset, so a preset just above the smallest 32-bit number reaches the limit
-  // in one press: counting stops there.
-  run(block(Opcode::count_down, C, number(-2147483647)), {
-    {false, true, 0, true, -2147483647, "CTD at the limit: RES loads the preset"},
-    {true, false, 20, true, -2147483647 - 1, "CTD at the limit: counts down to the smallest number"},
-    {false, false, 40, true, -2147483647 - 1, "CTD at the limit: off"},
-    {true, false, 60, true, -2147483647 - 1, "CTD at the limit: counting stops there"},
-  });
+  {
+    // MOVE preloads a down counter next to the smallest 32-bit number: counting stops there.
+    auto lowest = block(Opcode::count_down, C, number(5));
+    lowest.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(-2147483647)};
+    run(lowest, {
+      {false, true, 0, true, -2147483647, "CTD at the limit: MOVE preloads the count"},
+      {true, false, 20, true, -2147483647 - 1, "CTD at the limit: counts down to the smallest number"},
+      {false, false, 40, true, -2147483647 - 1, "CTD at the limit: off"},
+      {true, false, 60, true, -2147483647 - 1, "CTD at the limit: counting stops there"},
+    });
+  }
+  // A negative preset counts as 0 for counters too: RES loads a down counter with 0, and an up counter
+  // is done at 0 or more.
+  run(block(Opcode::count_down, C, number(-5)), {{false, true, 0, true, 0, "CTD: RES loads a negative preset as 0"}});
+  {
+    auto negative = block(Opcode::count_up, C, number(-5));
+    negative.networks[1].evaluate[1] = {Opcode::move, 2, 3, number(-1)};
+    run(negative, {
+      {false, false, 0, true, 0, "CTU: a negative preset counts as 0"},
+      {false, true, 20, false, -1, "CTU: a count below 0 is not done against a negative preset"},
+    });
+  }
+  {
+    // A finished timer's value never stays above a preset lowered since: here the second input moves 10
+    // into the preset tag, on a later rung, so the timer sees it the next scan. Its done bit is unchanged.
+    const auto lowered = [&](Opcode opcode) {
+      auto program = block(opcode, T, Operand{4}, 100);
+      program.networks[1].evaluate[1] = {Opcode::move, 4, 3, number(10)};
+      return program;
+    };
+    run(lowered(Opcode::off_delay), {
+      {false, false, 0, false, 0, "TOF lowered: off"},
+      {true, false, 20, true, 0, "TOF lowered: on"},
+      {false, false, 40, true, 0, "TOF lowered: times"},
+      {false, false, 140, false, 100, "TOF lowered: finished at 100"},
+      {false, true, 160, false, 100, "TOF lowered: the preset drops to 10 after it runs"},
+      {false, false, 180, false, 10, "TOF lowered: its value follows the lower preset"},
+    });
+    run(lowered(Opcode::pulse), {
+      {false, false, 0, false, 0, "TP lowered: off"},
+      {true, false, 20, true, 0, "TP lowered: pulses"},
+      {true, false, 120, false, 100, "TP lowered: finished at 100 with its input on"},
+      {true, true, 140, false, 100, "TP lowered: the preset drops to 10 after it runs"},
+      {true, false, 160, false, 10, "TP lowered: its value follows the lower preset, with no new pulse"},
+    });
+  }
   {
     // Reset, and a fault, return timers and counters to rest; the first scan after them records the input again.
     auto machine = run(block(Opcode::count_up, C, number(1)), {
