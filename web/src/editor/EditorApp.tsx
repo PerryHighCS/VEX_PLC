@@ -39,6 +39,9 @@ function firstDraft(): Draft {
   try { return loadDraft(localStorage, key); } catch { return { project: null, unreadable: null, unsaved: false }; }
 }
 
+/** Input types with no text to undo. */
+const noTyping = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
+
 export default function EditorApp() {
   const [draft] = useState(firstDraft);
   const [state, dispatch] = useReducer(editorReducer, draft.project, project => startEditor(project ?? blankProject()));
@@ -209,7 +212,8 @@ export default function EditorApp() {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return;
       const letter = event.key.toLowerCase();
-      const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+      // Only text fields have their own undo; a radio, checkbox, or button leaves it to the editor.
+      const typing = (event.target instanceof HTMLInputElement && !noTyping.has(event.target.type)) || event.target instanceof HTMLTextAreaElement;
       if (letter === 's') { event.preventDefault(); saveFromKeyboard(); }
       else if (!typing && (letter === 'y' || (letter === 'z' && event.shiftKey))) { event.preventDefault(); dispatch({ type: 'redo' }); }
       else if (!typing && letter === 'z') { event.preventDefault(); dispatch({ type: 'undo' }); }

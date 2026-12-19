@@ -470,6 +470,11 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A tag' }).focus();
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A number' })).toBeChecked();
+  // Undo and redo still work while the switch has focus, since it has no text of its own to undo.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A tag' })).toBeChecked();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.getByRole('group', { name: 'and', exact: true }).getByRole('radio', { name: 'A number' })).toBeChecked();
   await page.getByRole('textbox', { name: 'and, number' }).fill('5');
   await page.getByRole('textbox', { name: 'and, number' }).press('Enter');
 
