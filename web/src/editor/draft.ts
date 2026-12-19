@@ -196,6 +196,8 @@ export function discardDraft(store: Store, key: string) {
 export function storeDraft(store: Store, key: string, text: string, unsaved: boolean, now = new Date()) {
   const existed = store.getItem(key) !== null;
   store.setItem(changedKey(key), now.toISOString());
+  // Until the new mark is stored, the draft has none, and counts as unsaved: an old "no" never vouches for new text.
+  store.removeItem(unsavedKey(key));
   try { store.setItem(key, text); } catch (cause) {
     // A new draft the browser would not take leaves no time behind it.
     if (!existed) try { store.removeItem(changedKey(key)); } catch { /* Removed at a later start. */ }

@@ -478,6 +478,14 @@ describe('browser draft', () => {
     storeDraft(tight, 'base:tab:b', '{}', false, now);
     expect(() => storeDraft(tight, 'base:tab:b', mine, true, later)).toThrow();
     expect(tight.data.get('base:tab:b')).toBe('{}');
+    // New text stored without room left for its mark counts as unsaved, whatever the old mark said.
+    const roomy = store();
+    storeDraft(roomy, 'base:tab:c', mine, false, now);
+    const setRoomy = roomy.setItem;
+    roomy.setItem = (key: string, value: string) => { if (key.endsWith(':unsaved')) throw new DOMException('full', 'QuotaExceededError'); setRoomy(key, value); };
+    const edited = saveProject({ ...latchProject(), name: 'Edited' });
+    expect(() => storeDraft(roomy, 'base:tab:c', edited, true, later)).toThrow();
+    expect(loadDraft(roomy, 'base', 'base:tab:c')).toMatchObject({ project: { name: 'Edited' }, unsaved: true });
     // Marks left without a draft go when a tab starts, unless a tab holds that draft.
     const drafts = store([['base:tab:gone:changed', now.toISOString()], ['base:tab:gone:unsaved', 'yes'], ['base:tab:held:changed', now.toISOString()]]);
     await openTab(drafts, session(), locks(['base:tab:held']).tab(), 'base', { makeId: ids('x') });
