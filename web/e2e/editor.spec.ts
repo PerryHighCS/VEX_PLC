@@ -778,6 +778,54 @@ test('discards a draft it could not open, and waits when there is no room to set
   await expect.poll(stored).toContain('"vex-plc-project"');
 });
 
+test('decides a discard by what the browser holds, not by what this tab did', async ({ page }) => {
+  await page.goto('./');
+  const draftName = /^vex-plc:ladder-draft:[^:]*$/;
+  await expect.poll(() => page.evaluate(source => Object.keys(localStorage).some(name => new RegExp(source).test(name)), draftName.source)).toBe(true);
+  const stored = () => page.evaluate(source => Object.entries(localStorage).find(([name]) => new RegExp(source).test(name))?.[1] ?? null, draftName.source);
+  const setDraft = (text: string) => page.evaluate(([source, value]) =>
+    localStorage.setItem(Object.keys(localStorage).find(name => new RegExp(source).test(name))!, value), [draftName.source, text]);
+  const fill = () => page.evaluate(() => {
+    let filler = 'x'.repeat(1 << 20);
+    for (let n = 0; filler.length > 0; ++n) {
+      try { localStorage.setItem(`filler:${n}`, filler); } catch { filler = filler.slice(filler.length / 2); --n; if (filler.length < 16) break; }
+    }
+  });
+  const empty = () => page.evaluate(() => { for (const name of Object.keys(localStorage)) if (name.startsWith('filler:')) localStorage.removeItem(name); });
+
+  // An edit could not autosave over the unreadable draft, for want of room: discarding its copy still discards it,
+  // and autosave tries again.
+  await setDraft('broken');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('It is kept below');
+  await fill();
+  await add(page, 'Normally open');
+  await expect(page.getByRole('status').filter({ hasText: 'could not keep a draft' })).toBeVisible();
+  expect(await stored()).toBe('broken');
+  await empty();
+  await page.getByRole('region', { name: 'Drafts set aside' }).getByRole('button', { name: /^Discard / }).click();
+  await page.getByRole('dialog', { name: 'Discard the set-aside draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await expect.poll(stored).toContain('"vex-plc-project"');
+  await page.reload();
+  await expect(page.getByText('could not be opened')).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Drafts set aside' })).toHaveCount(0);
+
+  // Waiting for room, this tab finds another tab's draft in place of the unreadable one: it keeps waiting.
+  await setDraft('broken');
+  await fill();
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('no room to set it aside');
+  await empty();
+  await setDraft('{"from": "another tab"}');
+  await page.getByRole('button', { name: 'Discard it' }).click();
+  await page.getByRole('dialog', { name: 'Discard the draft that could not be opened?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Another tab has put a different draft' })).toBeVisible();
+  await add(page, 'Normally open');
+  await expect(page.getByRole('status').filter({ hasText: 'not keeping a draft' })).toBeVisible();
+  expect(await stored()).toBe('{"from": "another tab"}');
+});
+
 test('keeps a draft an older editor set aside, and opens it', async ({ page }) => {
   // An older editor on this site could not open a newer draft: it copied it to the :unreadable key, then saved over it.
   await page.goto('./');

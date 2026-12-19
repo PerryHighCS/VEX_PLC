@@ -136,6 +136,8 @@ export default function EditorApp() {
 
   // A draft this editor cannot read, perhaps from a newer one, stays in place until the student changes something.
   const unreadKept = useRef(draft.unreadable === null ? null : text);
+  // Counts discards of the unreadable draft, so autosave tries again once one frees its place.
+  const [freed, setFreed] = useState(0);
   useEffect(() => {
     if (held) return;
     if (unreadKept.current !== null) {
@@ -143,13 +145,21 @@ export default function EditorApp() {
       unreadKept.current = null;
     }
     try { storeDraft(localStorage, key, text, unsaved); setAutosave('saved'); } catch { setAutosave('failed'); }
-  }, [text, unsaved, held]);
-  /** Remove the unreadable draft itself, while it is still the one this editor read, and let autosave resume. */
+  }, [text, unsaved, held, freed]);
+  /**
+   * Remove the unreadable draft itself, while it is still the one this editor read, and let autosave resume. False
+   * when another tab has put a different draft there: autosave stays held, so it cannot replace that one unkept.
+   */
   function dropUnreadable() {
-    if (localStorage.getItem(key) === unreadable) discardDraft(localStorage, key);
+    const stored = localStorage.getItem(key);
+    if (stored !== null && stored !== unreadable) return false;
+    if (stored !== null) discardDraft(localStorage, key);
     unreadKept.current = null;
     setUnreadable(null);
+    setFreed(count => count + 1);
+    return true;
   }
+  const replacedElsewhere = 'Another tab has put a different draft in this browser, so this tab is not keeping a draft. Reload to see it, or use Save to keep your work.';
   useEffect(() => {
     if (!unsaved) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -508,7 +518,8 @@ export default function EditorApp() {
             return;
           }
           // The copy of the draft this editor could not open: discarding it discards that draft too.
-          if (unreadKept.current !== null && kept.text === unreadable) dropUnreadable();
+          // An edit here may not have replaced it, if autosave failed: what the store holds decides.
+          if (kept.text === unreadable && localStorage.getItem(key) === unreadable) dropUnreadable();
         } catch { setError('The draft could not be discarded. Try again.'); return; }
         setSetAside(list => list.filter(item => item.key !== kept.key));
       }}>
@@ -517,7 +528,7 @@ export default function EditorApp() {
       onCancel={() => setDiscardingUnreadable(false)} onConfirm={() => {
         setDiscardingUnreadable(false);
         setError('');
-        try { dropUnreadable(); } catch { setError('The draft could not be discarded. Try again.'); }
+        try { if (!dropUnreadable()) setError(replacedElsewhere); } catch { setError('The draft could not be discarded. Try again.'); }
       }}>
       This removes it from this browser, and the editor keeps a draft of your changes again. Download it first to keep a copy.</ConfirmDialog>
     <Toast notice={notice} onDone={dismiss} />
