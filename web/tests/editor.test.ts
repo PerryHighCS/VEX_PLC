@@ -3,14 +3,14 @@ import { compileProject } from '../src/compiler/ladder';
 import { loadDraft, storeDraft } from '../src/editor/draft';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
 const marks = { no: '', nc: '/', rising: 'P ', falling: 'N ', eq: '= ', ne: '≠ ', gt: '> ', ge: '≥ ', lt: '< ', le: '≤ ',
-  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ', ton: '(TON ', tof: '(TOF ', tp: '(TP ', ctu: '(CTU ', ctd: '(CTD ', res: '(RES ' } as const;
+  coil: '(', set: '(S ', reset: '(R ', move: '(MOVE ', add: '(ADD ', sub: '(SUB ', mul: '(MUL ', div: '(DIV ', mod: '(MOD ', abs: '(ABS ', ton: '(TON ', tof: '(TOF ', tp: '(TP ', ctu: '(CTU ', ctd: '(CTD ', res: '(RES ' } as const;
 const draw = (series: Element[]): string => series.map(element => element.type === 'branch' ?
   `[${element.paths.map(draw).join(', ')}]` : `${marks[element.type]}${element.tag}${marks[element.type].startsWith('(') ? ')' : ''}`).join(' ');
 const text = (edit: Edit | Project) => ('project' in edit ? edit.project : edit).rungs.map(rung => draw(rung.elements));
@@ -103,6 +103,14 @@ describe('inserting', () => {
     expect(needs['Brake or coast']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Timed runs']).toEqual([{ device: 'button', count: 2 }, { device: 'motor', count: 1 }]);
     expect(needs['Timer and counter test']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 2 }]);
+    expect(needs['Boxes of six']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 1 }]);
+    expect(needs['Math test']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 2 }]);
+  });
+  it('builds the math examples, and they compile', () => {
+    expect(text(boxesExample())).toEqual(['P Part (ADD Parts)', 'Clear (MOVE Parts)', '[(DIV Boxes), (MOD Left)]', '= Left > Parts (Full)']);
+    expect(text(mathTestExample())).toEqual(['(Running)', 'P Press (ADD Total)',
+      '[(SUB Negative), (MUL Double), (DIV Quotient), (MOD Rest), (ABS Size)]', '= Total (AtLimit)', 'Hold (DIV Quotient)']);
+    for (const example of [boxesExample(), mathTestExample()]) expect(compileProject(example)).toMatchObject({ ok: true, warnings: [] });
   });
   it('builds the timer and counter examples, and they compile', () => {
     expect(text(timedRunsExample())).toEqual(['[Start, Motor] /Stop /RunTime /Runs (Motor)', 'Motor (TON RunTime)', 'RunTime (CTU Runs)', 'Stop (RES Runs)']);
@@ -387,5 +395,28 @@ describe('timer and counter tags', () => {
     expect(selectedLeaf(timer.project, timer.sel)).toMatchObject({ type: 'ton', tag: 'Delay', value: 0 });
     const reset = updateLeaf(timer.project, selectedLeaf(timer.project, timer.sel)!.id, { type: 'res' });
     expect(selectedLeaf(reset, timer.sel)).toEqual({ type: 'res', id: selectedLeaf(timer.project, timer.sel)!.id, tag: 'Delay' });
+  });
+});
+
+describe('math coils', () => {
+  const math = () => project([[leaf('no', 1, 'A'), { type: 'sub', id: 2, tag: 'Total', value: 'Limit', value2: 'Limit' }],
+    [leaf('no', 3, 'B'), { type: 'abs', id: 4, tag: 'Total', value: 'Limit' }]], ['A', 'B', 'Total', 'Limit'], { Total: 0, Limit: 9 });
+  it('starts math coils at 0, with a second value for all but ABS, and keeps values across types', () => {
+    const coil = insertCoil(one(A()), at(0), 'Total', 'add');
+    expect(selectedLeaf(coil.project, coil.sel)).toMatchObject({ type: 'add', value: 0, value2: 0 });
+    const abs = insertCoil(one(A()), at(0), 'Total', 'abs');
+    expect(selectedLeaf(abs.project, abs.sel)).toEqual({ type: 'abs', id: expect.any(Number), tag: 'Total', value: 0 });
+    expect(selectedLeaf(updateLeaf(math(), 2, { type: 'div' }), at(1))).toMatchObject({ type: 'div', value: 'Limit', value2: 'Limit' });
+    expect(selectedLeaf(updateLeaf(math(), 2, { type: 'abs' }), at(1))).toEqual({ type: 'abs', id: 2, tag: 'Total', value: 'Limit' });
+    expect(selectedLeaf(updateLeaf(math(), 2, { type: 'move' }), at(1))).toEqual({ type: 'move', id: 2, tag: 'Total', value: 'Limit' });
+    expect(selectedLeaf(updateLeaf(math(), 4, { type: 'mul' }), { rung: 1, trail: [1] })).toMatchObject({ value: 'Limit', value2: 0 });
+    expect(selectedLeaf(updateLeaf(math(), 2, { value2: 4 }), at(1))).toMatchObject({ value: 'Limit', value2: 4 });
+  });
+  it('renames, deletes, and counts tags used as second values', () => {
+    expect(tagUses(math()).get('Limit')).toBe(3);
+    expect(selectedLeaf(renameTag(math(), 'Limit', 'Most'), at(1))).toMatchObject({ value: 'Most', value2: 'Most' });
+    const deleted = deleteTag(math(), 'Limit');
+    expect(selectedLeaf(deleted, at(1))).toMatchObject({ value: '', value2: '' });
+    expect(openProject(saveProject(deleted)).ok).toBe(true);
   });
 });

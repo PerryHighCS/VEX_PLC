@@ -19,10 +19,16 @@ export const timerTypes = ['ton', 'tof', 'tp'] as const;
 /** Counter coils run their counter tag, counting when the rung turns on, with their value as the preset. */
 export const counterTypes = ['ctu', 'ctd'] as const;
 /**
+ * Math coils store their value combined with their second value (value2), or the absolute value of their value for
+ * abs, into their integer tag or a counter's count while the rung is on, as MOVE does.
+ */
+export const mathTypes = ['add', 'sub', 'mul', 'div', 'mod', 'abs'] as const;
+/**
  * MOVE copies its value into its integer tag, or a counter's count, while the rung is on. RES resets a timer or
  * counter while the rung is on.
  */
-export const coilTypes = ['coil', 'set', 'reset', 'move', ...timerTypes, ...counterTypes, 'res'] as const;
+export const coilTypes = ['coil', 'set', 'reset', 'move', ...mathTypes, ...timerTypes, ...counterTypes, 'res'] as const;
+export type MathType = typeof mathTypes[number];
 export type TimerType = typeof timerTypes[number];
 export type CounterType = typeof counterTypes[number];
 export type CompareType = typeof compareTypes[number];
@@ -33,9 +39,14 @@ export const isCoilType = (type: LeafType): type is CoilType => (coilTypes as re
 export const isCompareType = (type: LeafType): type is CompareType => (compareTypes as readonly string[]).includes(type);
 export const isTimerType = (type: LeafType): type is TimerType => (timerTypes as readonly string[]).includes(type);
 export const isCounterType = (type: LeafType): type is CounterType => (counterTypes as readonly string[]).includes(type);
-/** Elements with a value: a compare's other side, what MOVE copies, or a timer's or counter's preset. */
-export const hasValue = (type: LeafType): type is CompareType | 'move' | TimerType | CounterType =>
-  type === 'move' || isCompareType(type) || isTimerType(type) || isCounterType(type);
+export const isMathType = (type: LeafType): type is MathType => (mathTypes as readonly string[]).includes(type);
+/** Elements with a value: a compare's other side, what MOVE copies, math's first value, or a timer's or counter's preset. */
+export const hasValue = (type: LeafType): type is CompareType | 'move' | MathType | TimerType | CounterType =>
+  type === 'move' || isCompareType(type) || isMathType(type) || isTimerType(type) || isCounterType(type);
+/** Elements with a second value: math with two values, all but abs. */
+export const hasValue2 = (type: LeafType): type is Exclude<MathType, 'abs'> => isMathType(type) && type !== 'abs';
+/** Coils that store a number where MOVE does: MOVE and math. */
+export const storesNumber = (type: LeafType): type is 'move' | MathType => type === 'move' || isMathType(type);
 /**
  * What a tag holds. A bit is ON or OFF; an integer a whole number; a timer or counter has a done bit, read like a
  * bit by contacts, and a value (elapsed milliseconds, or a count), read like an integer.
@@ -44,7 +55,7 @@ export type TagClass = 'bit' | 'int' | 'timer' | 'counter';
 /** The classes of tag an element's own tag may be. */
 export function tagClassesFor(type: LeafType): readonly TagClass[] {
   if (isCompareType(type)) return ['int', 'timer', 'counter'];
-  if (type === 'move') return ['int', 'counter'];
+  if (storesNumber(type)) return ['int', 'counter'];
   if (isTimerType(type)) return ['timer'];
   if (isCounterType(type)) return ['counter'];
   if (type === 'res') return ['timer', 'counter'];
@@ -65,6 +76,8 @@ export interface Leaf {
   id: number;
   tag: string;
   value?: Value;
+  /** Math's second value, for every math type but abs. */
+  value2?: Value;
 }
 export interface Branch {
   type: 'branch';

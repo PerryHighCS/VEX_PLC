@@ -413,6 +413,68 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   expect(scans.map(scan => scan.Light)).toEqual([false, false, false, false, true, false]);
 });
 
+test('builds a math coil from the toolbar and Inspector, and runs it in the C++ runtime', async ({ page }) => {
+  await page.goto('./');
+  await page.getByLabel('Program name').fill('Adding');
+  // Go adds 5 to Total, a new integer, on every scan it is held.
+  await add(page, 'Normally open'); await useTag(page, 'Go', 'input');
+  await toolbar(page).getByRole('button', { name: 'Choose coil type' }).click();
+  await page.getByRole('list', { name: 'Coil types' }).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(toolbar(page).getByRole('button', { name: 'Add', exact: true })).toHaveAttribute('title', 'Add an add coil');
+  await useTag(page, 'Total', 'integer');
+  await page.getByLabel('Add: a number or a tag').selectOption('A tag');
+  const first = page.getByRole('combobox', { name: 'Add tag' });
+  await first.fill('Total');
+  await first.press('Enter');
+  const second = page.getByRole('textbox', { name: 'and, number' });
+  await second.fill('5');
+  await second.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
+  await expect(page.getByText('Results past ±2,147,483,647 stop at the limit.')).toBeVisible();
+
+  // Other math types keep both values; ABS has one, so its second field goes away.
+  const type = page.getByLabel('Coil type', { exact: true });
+  await type.selectOption('div');
+  await expect(rungs(page).getByRole('button', { name: /^Divide coil, Total ÷ 5 → Total/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'by, number' })).toHaveValue('5');
+  await type.selectOption('abs');
+  await expect(rungs(page).getByRole('button', { name: /^Absolute value coil, \|Total\| → Total/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /number$/ })).toHaveCount(0);
+  await type.selectOption('add');
+  await second.fill('5');
+  await second.press('Enter');
+  await expect(rungs(page).getByRole('button', { name: /^Add coil, Total \+ 5 → Total/ })).toBeVisible();
+
+  // A bit is refused as a value.
+  await page.getByLabel('and: a number or a tag').selectOption('A tag');
+  await page.getByRole('combobox', { name: 'and tag' }).fill('Go');
+  await expect(page.getByRole('alert').filter({ hasText: 'Go is a bit. This needs an integer, timer, or counter tag.' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'and tag' }).press('Escape');
+  await page.getByLabel('and: a number or a tag').selectOption('A number');
+  await page.getByRole('textbox', { name: 'and, number' }).fill('5');
+  await page.getByRole('textbox', { name: 'and, number' }).press('Enter');
+
+  // Light shows Total > 10.
+  await page.getByRole('button', { name: 'Add rung' }).click();
+  await toolbar(page).getByRole('button', { name: 'Choose contact type' }).click();
+  await page.getByRole('list', { name: 'Contact types' }).getByRole('button', { name: 'Greater than' }).click();
+  await useTag(page, 'Total');
+  await page.getByRole('textbox', { name: 'Compared with, number' }).fill('10');
+  await page.getByRole('textbox', { name: 'Compared with, number' }).press('Enter');
+  await add(page, 'Coil'); await useTag(page, 'Light', 'output');
+  await expect(page.getByText('No errors. Next, set up')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('math.png') });
+
+  const saved = JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')) as Project;
+  expect(saved.rungs[0].elements[1]).toEqual({ type: 'add', id: expect.any(Number), tag: 'Total', value: 'Total', value2: 5 });
+  await setUp(page, 'Go', 'A');
+  await setUp(page, 'Light', 'H', 'led');
+  const { program } = await downloadBinary(page);
+  expect(JSON.parse(program).networks[0].evaluate.at(-1)).toEqual(['ADD', 'Total', 5, 'Total']);
+  const scans = runNative(program, [{ Go: true }, { Go: true }, { Go: true }, {}]);
+  expect(scans.map(scan => [scan.Total, scan.Light])).toEqual([[5, false], [10, false], [15, true], [15, true]]);
+});
+
 test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Program menu' }).click();
@@ -420,8 +482,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(12);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(14);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -440,7 +502,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(5);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(6);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();

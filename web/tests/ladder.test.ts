@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileProject } from '../src/compiler/ladder';
 import { limits } from '../src/ir/types';
-import type { Element } from '../src/project/types';
+import type { Element, Leaf, Value } from '../src/project/types';
 import { branch, latchProject, leaf, project, valued } from '../test-support/project';
 
 const problems = (rungs: Element[][], names: string[]) => {
@@ -294,5 +294,48 @@ describe('timers, counters, and Reset coils', () => {
     expect(direction.ok ? [] : direction.diagnostics).toContainEqual({ message: "Delay is a timer. A motor's direction or stop mode needs a bit." });
     const stop = compile([...running, [leaf('no', 5, 'Hits'), leaf('coil', 6, 'Q0')]], motor({ stopMode: 'tag', stopTag: 'Hits' }));
     expect(stop.ok ? [] : stop.diagnostics).toContainEqual({ message: "Hits is a counter. A motor's direction or stop mode needs a bit." });
+  });
+});
+
+describe('math coils', () => {
+  const names = ['I0', 'Q0', 'M0', 'Total', 'Limit', 'Delay', 'Hits'];
+  const types = { Total: 0, Limit: 9, Delay: 'timer', Hits: 'counter' } as const;
+  const compile = (rungs: Element[][]) => compileProject(project(rungs, names, types));
+  const diagnostics = (rungs: Element[][]) => {
+    const result = compile(rungs);
+    return result.ok ? [] : result.diagnostics;
+  };
+  const math = (type: Leaf['type'], id: number, tag: string, value: Value, value2?: Value): Leaf =>
+    value2 === undefined ? { type, id, tag, value } : { type, id, tag, value, value2 };
+  const running = [[leaf('no', 90, 'I0'), valued('ton', 91, 'Delay', 100)], [leaf('no', 92, 'I0'), valued('ctu', 93, 'Hits', 3)]];
+  it('emits each math coil with its values and destination', () => {
+    const result = compile([
+      ...running,
+      [leaf('no', 1, 'I0'), branch([math('add', 2, 'Total', 'Total', 1)], [math('sub', 3, 'Total', 0, 'Limit')], [math('mul', 4, 'Total', 'Delay', -2)],
+        [math('div', 5, 'Total', 'Hits', 'Limit')], [math('mod', 6, 'Hits', 'Total', 7)], [math('abs', 7, 'Total', 'Total')])],
+      [valued('gt', 8, 'Total', 'Limit'), leaf('coil', 9, 'Q0')],
+    ]);
+    expect(result.ok ? [] : result.diagnostics).toEqual([]);
+    if (!result.ok) return;
+    expect(result.program.networks[2].evaluate.filter(instruction => !['CONST', 'READ', 'AND', 'DUP'].includes(instruction[0]))).toEqual([
+      ['ADD', 'Total', 1, 'Total'], ['SUB', 0, 'Limit', 'Total'], ['MUL', 'Delay', -2, 'Total'], ['DIV', 'Hits', 'Limit', 'Total'],
+      ['MOD', 'Total', 7, 'Hits'], ['ABS', 'Total', 'Total']]);
+    expect(result.warnings).toEqual([]);
+  });
+  it('names tags of the wrong type and unfinished values', () => {
+    const wrong = (rungs: Element[][], message: string) => expect(diagnostics([...running, ...rungs])).toContainEqual({ message, sourceId: 2 });
+    wrong([[leaf('no', 1, 'I0'), math('add', 2, 'M0', 1, 1)]], 'M0 is a bit. A math coil needs an integer or counter tag.');
+    wrong([[leaf('no', 1, 'I0'), math('add', 2, 'Delay', 1, 1)]], 'Delay is a timer. A math coil needs an integer or counter tag.');
+    wrong([[leaf('no', 1, 'I0'), math('div', 2, 'Total', 1, 'M0')]], 'M0 is a bit. The second value needs an integer, timer, or counter tag, or a number.');
+    wrong([[leaf('no', 1, 'I0'), math('sub', 2, 'Total', '', 1)]], 'Choose an integer, timer, or counter tag for the first value, or use a number.');
+    wrong([[leaf('no', 1, 'I0'), math('mul', 2, 'Total', 1, 'Gone')]], 'Tag Gone does not exist.');
+    wrong([[leaf('no', 1, 'I0'), math('abs', 2, 'Total', 'M0')]], 'M0 is a bit. The value needs an integer, timer, or counter tag, or a number.');
+    wrong([[leaf('no', 1, 'I0'), math('add', 2, '', 1, 1)]], 'Choose an integer or counter tag for this coil.');
+    expect(diagnostics([[leaf('no', 1, 'Total'), leaf('coil', 2, 'Q0')]])).toContainEqual(
+      { message: 'Total is an integer tag. Test it with a compare contact, or set it with a Move coil.', sourceId: 1 });
+  });
+  it('warns when a compare reads a tag before a later rung does math into it', () => {
+    const result = compile([[valued('gt', 1, 'Total', 0), leaf('coil', 2, 'Q0')], [leaf('no', 3, 'I0'), math('add', 4, 'Total', 'Total', 1)]]);
+    expect(result.warnings.map(warning => warning.sourceId)).toEqual([1]);
   });
 });
