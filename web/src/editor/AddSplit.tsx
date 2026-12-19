@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { LeafType } from '../project/types';
 import { LeafSymbol, shortNames } from './LadderCanvas';
 import { placeList } from './placement';
+import { describeType } from './typeHelp';
 
 /**
  * A split button: the main part adds the type it shows, and the arrow lists
@@ -20,6 +21,16 @@ export default function AddSplit<T extends LeafType>({ kind, label, types, curre
   const main = useRef<HTMLButtonElement>(null);
   const arrow = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  /** What the choice pointed at or focused does, beside the list. */
+  const [hint, setHint] = useState<{ type: T; top: number; left: number } | null>(null);
+  function showHint(type: T, item: HTMLElement) {
+    const width = Math.min(260, window.innerWidth - 16), gap = 6;
+    const at = item.getBoundingClientRect(), box = list.current!.getBoundingClientRect();
+    // To the right of the list if it fits, else to its left, and always on screen.
+    const right = box.right + gap;
+    const left = right + width <= window.innerWidth - 8 ? right : Math.max(8, box.left - gap - width);
+    setHint({ type, top: at.top, left });
+  }
   useEffect(() => {
     const panel = list.current!;
     // The list sits in the top layer, so it follows the arrow and closes when anything scrolls.
@@ -29,6 +40,7 @@ export default function AddSplit<T extends LeafType>({ kind, label, types, curre
     const hide = (event: Event) => { if ((event as ToggleEvent).newState === 'open') delete panel.dataset.placed; };
     const place = (event: Event) => {
       if ((event as ToggleEvent).newState !== 'open') {
+        setHint(null);
         window.removeEventListener('scroll', close, true);
         window.removeEventListener('resize', close);
         return;
@@ -68,13 +80,19 @@ export default function AddSplit<T extends LeafType>({ kind, label, types, curre
     <div ref={list} id={id} popover="auto" className="split-list">
       <ul aria-label={`${name} types`}>
         {types.map(type => <li key={type}>
-          <button type="button" aria-current={type === current || undefined} onClick={() => {
-            list.current!.hidePopover();
-            main.current!.focus();
-            onChoose(type);
-          }}><LeafSymbol type={type} />{shortNames[type]}</button>
+          <button type="button" aria-current={type === current || undefined} aria-describedby={`${id}-${type}`}
+            onPointerEnter={event => showHint(type, event.currentTarget)} onPointerLeave={() => setHint(null)}
+            onFocus={event => showHint(type, event.currentTarget)} onBlur={() => setHint(null)}
+            onClick={() => {
+              list.current!.hidePopover();
+              main.current!.focus();
+              onChoose(type);
+            }}><LeafSymbol type={type} />{shortNames[type]}</button>
+          <span id={`${id}-${type}`} hidden>{describeType(type)}</span>
         </li>)}
       </ul>
+      {/* Fixed, so the list's scrolling does not clip it. Screen readers hear it as each choice's description. */}
+      {hint && <p className="split-hint" aria-hidden="true" style={{ top: hint.top, left: hint.left }}>{describeType(hint.type)}</p>}
     </div>
   </div>;
 }

@@ -26,9 +26,8 @@ import ProgramMenu from './ProgramMenu';
 import LadderCanvas from './LadderCanvas';
 import type { LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import StatusBar from './StatusBar';
-import TabBar from './TabBar';
 import Toast, { type Notice } from './Toast';
-import { notBits, TagTable } from './Tags';
+import { notBits, TagSidebar } from './Tags';
 import './editor.css';
 
 const key = draftKey(import.meta.env.BASE_URL);
@@ -58,7 +57,9 @@ export default function EditorApp() {
   const dismiss = useCallback(() => setNotice(null), []);
   const [error, setError] = useState('');
   const [autosave, setAutosave] = useState<'saved' | 'failed'>('saved');
-  const [tab, setTab] = useState<'ladder' | 'tags'>('ladder');
+  // The tag list starts open where there is room for it beside the ladder.
+  const [tagsOpen, setTagsOpen] = useState(() => !window.matchMedia('(max-width: 900px)').matches);
+  const [openTag, setOpenTag] = useState<string | null>(null);
   const [brainOpen, setBrainOpen] = useState(false);
   const [brainTask, setBrainTask] = useState<BrainTask>('upload');
   const [examplesOpen, setExamplesOpen] = useState(false);
@@ -72,7 +73,7 @@ export default function EditorApp() {
   const editField = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 
   useFitToPage();
-  // The side panel sticks just below the block at the top, whose height changes with the tab and with errors.
+  // The side panels stick just below the block at the top, whose height changes with errors.
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const measure = new ResizeObserver(() => {
@@ -119,7 +120,7 @@ export default function EditorApp() {
   function replace(next: Project, what: string) {
     ++opening.current;
     change(() => ({ project: next, sel: next.rungs.length ? { rung: 0, trail: [] } : null }));
-    setTab('ladder');
+    setOpenTag(null);
     setNotice({ text: what });
   }
 
@@ -223,9 +224,8 @@ export default function EditorApp() {
   });
 
   const problemCount = compiled.ok ? 0 : compiled.diagnostics.length;
-  /** Select a ladder item and bring it into view, from either tab. */
+  /** Select a ladder item and bring it into view. */
   function goTo(at: LadderSel) {
-    setTab('ladder');
     dispatch({ type: 'select', sel: at });
     setTimeout(() => {
       const item = document.querySelector<HTMLElement>(`[data-stop="${at.rung}/${at.trail.join('.')}"]`) ??
@@ -239,11 +239,14 @@ export default function EditorApp() {
     change(insertRung);
     setTimeout(() => document.querySelector(`[data-stop="${at}/"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 0);
   }
-  /** Open the Tags tab at a tag's setup button. */
+  /** Open a tag in the tag list at its first field that needs attention. */
   function goToTag(name: string) {
-    setTab('tags');
-    const row = project.tags.findIndex(tag => tag.name === name);
-    setTimeout(() => document.querySelectorAll('#tags-panel tbody tr')[row]?.querySelector<HTMLElement>('.setup-button')?.focus(), 0);
+    setTagsOpen(true);
+    setOpenTag(name);
+    setTimeout(() => {
+      const body = document.querySelector<HTMLElement>('.tag-sidebar .tag-body');
+      (body?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? body?.querySelector<HTMLElement>('.assignment select'))?.focus();
+    }, 0);
   }
   const listed = (warning: boolean) => ({ message, sourceId }: { message: string; sourceId?: number }) => {
     const at = sourceId === undefined ? null : locate(project, sourceId);
@@ -318,40 +321,41 @@ export default function EditorApp() {
                   return null;
                 }} />
             </div>
-            <StatusBar status={status} problems={ladderProblems} />
+            <StatusBar status={status} problems={[...ladderProblems, ...tagProblems]} />
           </div>
           <p className="note file-status" role="status">{autosave === 'failed' && 'This browser could not keep a draft. Use Save to keep your work.'}</p>
           {(error || state.refused) && <p role="alert" className="error">{error || `That change was not made. ${state.refused}`}</p>}
           {draft.unreadable && <p role="alert" className="error">The draft saved in this browser could not be opened.{' '}
             <button type="button" className="secondary" onClick={() => save(new Blob([draft.unreadable!], { type: 'application/json' }), 'unreadable-draft.json')}>Download it</button></p>}
         </section>
-        <TabBar label="Program parts" current={tab} onSelect={setTab} tabs={[
-          { id: 'ladder', label: 'Ladder', warning: problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix` : warned, problems: ladderProblems },
-          { id: 'tags', label: 'Tags', warning: unready.length ? `${unready.length} to set up` : '', problems: tagProblems },
-        ]}>
-          <button type="button" className="secondary" disabled={!state.past.length} onClick={() => dispatch({ type: 'undo' })}>Undo</button>
-          <button type="button" className="secondary" disabled={!state.future.length} onClick={() => dispatch({ type: 'redo' })}>Redo</button>
-        </TabBar>
-        <div className="toolbar" hidden={tab !== 'ladder'} role="group" aria-label="Add to ladder">
-          <button type="button" className="secondary" title="Add a rung below the selected one, or at the end" onClick={addRung}>
-            <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M4 2V30M60 2V30M4 16H14M50 16H60M32 9V23M25 16H39" /></svg>Add rung</button>
-          {([[leafGroups[0], contactType, setContactType], [leafGroups[1], compareType, setCompareType]] as const).map(
-            ([{ label, types }, current, choose]) => <AddSplit key={label} kind="contact" label={label} types={types as readonly ContactType[]} current={current}
-              onAdd={type => change((project, at) => insertContact(project, at, type))}
-              onChoose={type => { choose(type); change((project, at) => insertContact(project, at, type)); }} />)}
-          {([[leafGroups[2], coilType, setCoilType], [leafGroups[3], mathType, setMathType],
-            [leafGroups[4], blockType, setBlockType]] as const).map(([{ label, types }, current, choose]) =>
-            <AddSplit key={label} kind="coil" label={label} types={types as readonly CoilType[]} current={current}
-              onAdd={type => change((project, at) => insertCoil(project, at, '', type))}
-              onChoose={type => { choose(type); change((project, at) => insertCoil(project, at, '', type)); }} />)}
-          <button type="button" className="secondary" disabled={!canBranch(project, sel)} title="Select an element, then add a path in parallel with it"
-            onClick={() => change(branchSelected)}>
-            <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M0 8H64M14 8V26H50V8" /></svg>Branch</button>
+        <div className="edit-bar">
+          <div className="toolbar" role="group" aria-label="Add to ladder">
+            <button type="button" className="secondary" title="Add a rung below the selected one, or at the end" onClick={addRung}>
+              <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M4 2V30M60 2V30M4 16H14M50 16H60M32 9V23M25 16H39" /></svg>Add rung</button>
+            {([[leafGroups[0], contactType, setContactType], [leafGroups[1], compareType, setCompareType]] as const).map(
+              ([{ label, types }, current, choose]) => <AddSplit key={label} kind="contact" label={label} types={types as readonly ContactType[]} current={current}
+                onAdd={type => change((project, at) => insertContact(project, at, type))}
+                onChoose={type => { choose(type); change((project, at) => insertContact(project, at, type)); }} />)}
+            {([[leafGroups[2], coilType, setCoilType], [leafGroups[3], mathType, setMathType],
+              [leafGroups[4], blockType, setBlockType]] as const).map(([{ label, types }, current, choose]) =>
+              <AddSplit key={label} kind="coil" label={label} types={types as readonly CoilType[]} current={current}
+                onAdd={type => change((project, at) => insertCoil(project, at, '', type))}
+                onChoose={type => { choose(type); change((project, at) => insertCoil(project, at, '', type)); }} />)}
+            <button type="button" className="secondary" disabled={!canBranch(project, sel)} title="Select an element, then add a path in parallel with it"
+              onClick={() => change(branchSelected)}>
+              <svg className="leaf-symbol" viewBox="0 0 64 32" width="64" height="32" aria-hidden="true"><path d="M0 8H64M14 8V26H50V8" /></svg>Branch</button>
+          </div>
+          <div className="button-row">
+            <button type="button" className="secondary" disabled={!state.past.length} onClick={() => dispatch({ type: 'undo' })}>Undo</button>
+            <button type="button" className="secondary" disabled={!state.future.length} onClick={() => dispatch({ type: 'redo' })}>Redo</button>
+          </div>
         </div>
       </div>
-      <div id="ladder-panel" role="tabpanel" aria-labelledby="ladder-tab" hidden={tab !== 'ladder'}>
+      <div id="ladder-panel">
         <h2 className="visually-hidden">Ladder</h2>
-        <div className="workspace">
+        <div className={`workspace${tagsOpen ? '' : ' tags-closed'}`}>
+          <TagSidebar project={project} open={tagsOpen} expanded={openTag} unready={unready} onToggle={() => setTagsOpen(!tagsOpen)}
+            onExpand={setOpenTag} onChange={change} />
           <div className="canvas-column">
             <LadderCanvas project={project} sel={sel} problems={problems} warnings={warnings} onSelect={next => dispatch({ type: 'select', sel: next })}
               onChange={edit => change(edit)} onMove={(from, slot) => change(current => moveTo(current, from, slot))}
@@ -361,10 +365,6 @@ export default function EditorApp() {
           </div>
           <aside aria-label="Selected item"><Inspector project={project} sel={sel} problems={problems} warnings={warnings} editField={editField} onChange={change} /></aside>
         </div>
-      </div>
-      <div id="tags-panel" role="tabpanel" aria-labelledby="tags-tab" hidden={tab !== 'tags'}>
-        <h2 className="visually-hidden">Tags</h2>
-        <TagTable project={project} onChange={change} />
       </div>
     </div>
     <PrintedTags project={project} />

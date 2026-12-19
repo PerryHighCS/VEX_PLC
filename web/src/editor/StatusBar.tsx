@@ -41,6 +41,6 @@ export default function StatusBar({ status, problems }: { status: string; proble
       <button type="button" aria-expanded={open} aria-controls="problem-list" onClick={() => pinned ? close() : setPinned(true)}>
         <span aria-hidden="true">⚠ </span>{status}</button> :
       <span><span aria-hidden="true">✓ </span>{status}</span>}</div>
-    <ProblemList id="problem-list" aria-label="Ladder problems" hidden={!open} problems={problems} onClose={close} />
+    <ProblemList id="problem-list" aria-label="Problems" hidden={!open} problems={problems} onClose={close} />
   </div>;
 }

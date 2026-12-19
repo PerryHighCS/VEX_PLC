@@ -4,10 +4,10 @@ import { validateAssignments } from '../hardware/assignments';
 import type { AssignmentDraft, HardwareTag } from '../hardware/types';
 import { hardwareTags } from '../project/file';
 import type { Project, ProjectTag } from '../project/types';
+import AutoTextarea from './AutoTextarea';
 import CommitField from './CommitField';
 import ConfirmDialog from './ConfirmDialog';
 import { icons } from './LadderCanvas';
-import SetupPopup from './SetupPopup';
 import { addTag, deleteTag, kindOf, renameTag, setHardware, setInitial, setTagKind, tagNameProblem, tagUses, updateTag, type TagKind } from './edit';
 import { integerRange, tagClass, type ProjectTag as Tag } from '../project/types';
 import { classNames } from '../compiler/ladder';
@@ -74,60 +74,143 @@ export function hardwareErrors(project: Project) {
     (uses.has(tag.name) ? onLadder : validateAssignments([...used, tag], project.hardware, names, others)).errors[tag.name];
 }
 
-export function TagTable({ project, onChange }: {
+/** The sidebar's groups, in order. Empty groups are left out. */
+const groups: { kind: TagKind; label: string }[] = [
+  { kind: 'input', label: 'Inputs' }, { kind: 'output', label: 'Outputs' }, { kind: 'internal', label: 'Internal bits' },
+  { kind: 'integer', label: 'Integers' }, { kind: 'timer', label: 'Timers' }, { kind: 'counter', label: 'Counters' },
+];
+const tagIcon = 'M3.5 11.5V3.5H11.5L20.5 12.5L12.5 20.5Z';
+
+/**
+ * The tags, grouped by type, beside the ladder. Each opens in place to edit it, one at a time,
+ * and the whole list folds away to a narrow strip.
+ */
+export function TagSidebar({ project, open, expanded, unready, onToggle, onExpand, onChange }: {
   project: Project;
+  open: boolean;
+  /** The tag shown open, if any. */
+  expanded: string | null;
+  /** Tags on the ladder that still need a device or port. */
+  unready: readonly string[];
+  onToggle: () => void;
+  onExpand: (name: string | null) => void;
   onChange: (change: (project: Project) => Project, merge?: string) => void;
 }) {
+  const id = useId();
   const uses = tagUses(project);
   const [deleting, setDeleting] = useState<string | null>(null);
   const deletingUses = uses.get(deleting ?? '') ?? 0;
-  const removeTag = (name: string) => onChange(current => deleteTag(current, name));
+  const removeTag = (name: string) => { if (expanded === name) onExpand(null); onChange(current => deleteTag(current, name)); };
   const problemsFor = hardwareErrors(project);
-  return <>
-    {project.tags.length > 0 && <div className="table-scroll" tabIndex={0} role="region" aria-label="Tag list">
-      <table className="tag-table">
-        <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Device and port</th><th scope="col">Comment</th><th scope="col">Uses</th><th scope="col"><span className="visually-hidden">Delete</span></th></tr></thead>
-        <tbody>{project.tags.map((tag, index) => {
-          const [physical] = hardwareTags([tag]);
-          const draft = physical && project.hardware[tag.name];
-          const errors = physical ? problemsFor(physical) : {};
-          const ready = Object.keys(errors).length === 0;
-          return <tr key={index}>
-            <td><CommitField label={`Name of ${tag.name}`} hideLabel value={tag.name} onCommit={name => {
-              const problem = tagNameProblem(project, name, tag.name);
-              if (!problem) onChange(current => renameTag(current, tag.name, name));
-              return problem;
-            }} /></td>
-            <td><select aria-label={`Type of ${tag.name}`} value={kindOf(tag)}
-              onChange={event => onChange(current => setTagKind(current, tag.name, event.target.value as TagKind))}>
-              {Object.entries(kindNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select></td>
-            <td>{physical ? <SetupPopup label={`Set up ${tag.name}`} className={`secondary setup-button${ready ? ' is-ready' : ''}`} button={<>
-              <span className="visually-hidden">{tag.name}: </span>
-              {ready ? <><span aria-hidden="true">✓ </span><span className="visually-hidden">Set up, </span>{deviceNames[draft.device]}, port {draft.port}</> :
-                draft.port ? 'Needs attention' : 'Set up'}
-            </>}>
-              <Assignment tag={physical} draft={draft} errors={errors} tagNames={project.tags.filter(item => !item.type).map(item => item.name)}
-                onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} />
-            </SetupPopup> : tag.type === 'int' ? <CommitField label={`Start value of ${tag.name}`} prefix="Starts at" value={String(tag.initial ?? 0)}
-              onCommit={text => {
-                const number = readWhole(text);
-                if (number === null) return wholeProblem;
-                onChange(current => setInitial(current, tag.name, number));
-                return null;
-              }} /> : <span className="note">No port needed</span>}</td>
-            <td><input aria-label={`Comment for ${tag.name}`} value={tag.comment} maxLength={200}
-              onChange={event => onChange(current => updateTag(current, tag.name, { comment: event.target.value }), `tag-comment:${tag.name}`)} /></td>
-            <td>{uses.get(tag.name) ?? 0}</td>
-            <td><button type="button" className="delete-tag" aria-label={`Delete tag ${tag.name}`} title={`Delete tag ${tag.name}`} onClick={() => uses.has(tag.name) ? setDeleting(tag.name) : removeTag(tag.name)}>
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={icons.remove} /></svg></button></td>
-          </tr>;
-        })}</tbody>
-      </table>
-    </div>}
+  const toSetUp = unready.length ? `${unready.length} to set up` : '';
+
+  function body(tag: Tag, bodyId: string) {
+    const [physical] = hardwareTags([tag]);
+    const draft = physical && project.hardware[tag.name];
+    const used = uses.get(tag.name) ?? 0;
+    return <div id={bodyId} className="tag-body">
+      <CommitField label="Name" accessibleName={`Name of ${tag.name}`} value={tag.name} onCommit={name => {
+        const problem = tagNameProblem(project, name, tag.name);
+        if (!problem) { onChange(current => renameTag(current, tag.name, name)); onExpand(name); }
+        return problem;
+      }} />
+      <label htmlFor={`${bodyId}-type`}>Type</label>
+      <select id={`${bodyId}-type`} aria-label={`Type of ${tag.name}`} value={kindOf(tag)}
+        onChange={event => onChange(current => setTagKind(current, tag.name, event.target.value as TagKind))}>
+        {Object.entries(kindNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      {physical ? <Assignment tag={physical} draft={draft} errors={problemsFor(physical)}
+        tagNames={project.tags.filter(item => !item.type).map(item => item.name)}
+        onChange={next => onChange(current => setHardware(current, tag.name, next), `hardware:${tag.name}`)} /> :
+        tag.type === 'int' && <CommitField label="Start value" accessibleName={`Start value of ${tag.name}`} value={String(tag.initial ?? 0)}
+          onCommit={text => {
+            const number = readWhole(text);
+            if (number === null) return wholeProblem;
+            onChange(current => setInitial(current, tag.name, number));
+            return null;
+          }} />}
+      {!physical && tag.type !== 'int' && <p className="note">No port needed.</p>}
+      <label htmlFor={`${bodyId}-comment`}>Comment</label>
+      <AutoTextarea id={`${bodyId}-comment`} aria-label={`Comment for ${tag.name}`} value={tag.comment} maxLength={200}
+        onChange={event => onChange(current => updateTag(current, tag.name, { comment: event.target.value }), `tag-comment:${tag.name}`)} />
+      <div className="tag-foot">
+        <button type="button" className="delete-tag" aria-label={`Delete tag ${tag.name}`} title={`Delete tag ${tag.name}`}
+          onClick={() => used ? setDeleting(tag.name) : removeTag(tag.name)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={icons.remove} /></svg></button>
+      </div>
+    </div>;
+  }
+
+  /** What the row says for one tag: its setup, uses, and port or start value. */
+  function facts(tag: Tag) {
+    const [physical] = hardwareTags([tag]);
+    const draft = physical ? project.hardware[tag.name] : undefined;
+    return { physical, draft, used: uses.get(tag.name) ?? 0, ready: physical && !Object.keys(problemsFor(physical)).length };
+  }
+  /** The row's name for screen readers, as "Motor: VEX LED, port H, used 2 times on the ladder". */
+  function rowName(tag: Tag) {
+    const { physical, draft, used, ready } = facts(tag);
+    const said = physical && draft ? `: ${ready ? `${deviceNames[draft.device]}, port ${draft.port}` : draft.port ? 'Needs attention' : 'Set up'}` :
+      tag.type === 'int' ? `: starts at ${tag.initial ?? 0}` : '';
+    return `${tag.name}${said}, ${used ? `used ${used === 1 ? 'once' : `${used} times`} on the ladder` : 'not on the ladder yet'}`;
+  }
+  /**
+   * The row's marks, which rowName says in words: ✓ or ✗ for the setup before the name, and a pill flush
+   * right with the uses in parentheses, then the port in a box or the start value underlined, as (2) | [H].
+   * Pointing at the row, focusing it, or opening it names them: Used (2) | Port [H].
+   */
+  function status(tag: Tag) {
+    const { physical, draft, used, ready } = facts(tag);
+    return <>
+      <span className={`tag-check${physical && !ready ? ' needs' : ''}`} aria-hidden="true">{physical ? ready ? '✓' : '✗' : ''}</span>
+      <span className="tag-name" aria-hidden="true">{tag.name}</span>
+      <span className={`tag-pill${physical && !ready ? ' needs' : ''}${used ? '' : ' unused'}`} aria-hidden="true"
+        title={[`Used ${used === 1 ? 'once' : `${used} times`}`, physical ? draft?.port && `port ${draft.port}` : tag.type === 'int' && `starts at ${tag.initial ?? 0}`]
+          .filter(Boolean).join(', ')}>
+        <span><span className="pill-label">Used </span>({used})</span>
+        {physical ? draft?.port && <span><span className="pill-label">Port </span><span className="pill-port">{draft.port}</span></span> :
+          tag.type === 'int' && <span><span className="pill-label">Start </span><span className="pill-start">{tag.initial ?? 0}</span></span>}
+      </span>
+    </>;
+  }
+
+  return <section className={`tag-sidebar${open ? '' : ' is-closed'}`} aria-labelledby={`${id}-toggle`}>
+    <button id={`${id}-toggle`} type="button" className="tag-toggle" aria-expanded={open} aria-controls={`${id}-list`}
+      aria-label={toSetUp ? `Tags, ${toSetUp}` : 'Tags'} title={open ? 'Hide tags' : 'Show tags'} onClick={onToggle}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={tagIcon} /><circle cx="7.5" cy="7.5" r="1.5" /></svg>
+      <span>Tags</span>
+      {toSetUp && <span className="tag-count" aria-hidden="true">⚠ {unready.length}</span>}
+      {/* A panel with its side bar and an arrow: in to fold the list, out to open it. */}
+      <svg className="panel-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4V20" /><path d={open ? 'M16 10L14 12L16 14' : 'M14 10L16 12L14 14'} /></svg>
+    </button>
+    <div id={`${id}-list`} hidden={!open}>
+      {!project.tags.length && <p className="note">No tags yet. Add one below, or type a new name on an element.</p>}
+      {groups.map(({ kind, label }) => {
+        const tags = project.tags.filter(tag => kindOf(tag) === kind);
+        if (!tags.length) return null;
+        return <div key={kind} className="tag-group">
+          <h3 id={`${id}-${kind}`}>{label}</h3>
+          <ul aria-labelledby={`${id}-${kind}`}>
+            {tags.map(tag => {
+              const shown = expanded === tag.name;
+              // Keyed by place, so renaming a tag keeps the field being typed in.
+              const index = project.tags.indexOf(tag);
+              const bodyId = `${id}-${index}`;
+              return <li key={index} className={shown ? 'is-open' : undefined}>
+                <button type="button" className="tag-head" aria-label={rowName(tag)} aria-expanded={shown} aria-controls={bodyId} onClick={() => onExpand(shown ? null : tag.name)}>
+                  {status(tag)}
+                </button>
+                {shown && body(tag, bodyId)}
+              </li>;
+            })}
+          </ul>
+        </div>;
+      })}
+      <NewTag project={project} onAdd={(name, role) => { onChange(current => addTag(current, name, role)); onExpand(name); }} />
+    </div>
     <ConfirmDialog open={deleting !== null} title={`Delete tag ${deleting ?? ''}?`} confirm="Delete tag"
       onCancel={() => setDeleting(null)} onConfirm={() => { setDeleting(null); removeTag(deleting!); }}>
       {deletingUses === 1 ? 'The place that uses it' : `The ${deletingUses} places that use it`} will need a new tag.</ConfirmDialog>
-    <NewTag project={project} onAdd={(name, role) => onChange(current => addTag(current, name, role))} />
-  </>;
+  </section>;
 }

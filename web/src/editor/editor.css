@@ -40,19 +40,8 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .menu-panel svg { flex: none; fill: none; stroke: #35584a; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .menu-panel kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: .85rem; color: #536258; }
 
-.tab-bar { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid #d9dfd7; }
-.tab-bar > .button-row { padding-bottom: 8px; }
-.tabs { display: flex; gap: 4px; }
-/* Folder tabs: each is a box, and the selected one is white, marked in green, and open into the panel below. */
-.editor .tabs button { display: flex; align-items: center; gap: 7px; margin-bottom: -1px; padding: 9px 18px; border: 1px solid #d9dfd7;
-  border-radius: 8px 8px 0 0; background: #eef2ec; color: #45554b; font-size: 1.1rem; font-weight: 600; }
-.editor .tabs button:hover { background: #e2e9df; color: #17241e; }
-.editor .tabs button[aria-selected="true"] { border-color: #d9dfd7; border-bottom-color: white; background: white; color: #17241e;
-  box-shadow: inset 0 3px 0 #245f43; }
-.tab-list { position: relative; }
-.tab-warning { display: flex; margin: -6px; padding: 6px; }
-.tab-warning svg { flex: none; fill: #fbe3b5; stroke: #8f4f0c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#tags-panel { padding-top: 16px; }
+.edit-bar { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-bottom: 1px solid #d9dfd7; background: white; }
+.edit-bar > .toolbar { border-bottom: 0; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; background: white; border-bottom: 1px solid #d9dfd7; }
 .toolbar button { display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 2px; font-size: .85rem; }
@@ -71,6 +60,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 /* Unseen until placed, but its choices stay focusable for quick keyboard use. */
 .split-list:not([data-placed]) { opacity: 0; pointer-events: none; }
 .split-list ul { margin: 0; padding: 0; list-style: none; }
+.split-hint { position: fixed; box-sizing: border-box; width: min(260px, calc(100vw - 16px)); margin: 0; padding: 10px 12px; border: 1px solid #c3cdc4; border-radius: 8px; background: white; color: #17241e; font-size: .85rem; font-weight: 400; line-height: 1.4; box-shadow: 0 8px 24px rgb(23 36 30 / .18); pointer-events: none; }
 .editor .toolbar .split-list button { display: flex; flex-direction: row; justify-content: start; align-items: center; gap: 10px; font-size: .9rem; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font-weight: 500; text-align: left; }
 .editor .split-list button:hover, .editor .split-list button[aria-current] { background: #edf5ee; }
 .split-list button:focus-visible { outline-offset: -2px; }
@@ -80,6 +70,47 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 /* Room for the tag list, which would otherwise open into a short scrolling box. */
 .workspace aside:has(.tag-picker ul:not([hidden])) { min-height: min(380px, var(--room)); }
 .canvas-column { min-width: 0; }
+/* The tags beside the ladder, folding to a narrow strip. It sticks like the Inspector. */
+.workspace { grid-template-columns: 270px minmax(0, 1fr) 280px; }
+.workspace.tags-closed { grid-template-columns: 40px minmax(0, 1fr) 280px; }
+.tag-sidebar { --room: calc(100vh - var(--head, 200px) - 16px); position: sticky; z-index: 5; top: calc(var(--head, 200px) + 4px); box-sizing: border-box; max-height: var(--room); overflow-y: auto; border-right: 1px solid #d9dfd7; margin-left: -10px; padding: 2px 12px 10px 10px; background: white; }
+.tag-sidebar.is-closed { padding: 2px 0; }
+.editor .tag-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: #17241e; font-size: 1.05rem; }
+.editor .tag-toggle:hover { background: #edf5ee; }
+.tag-toggle svg, .tag-group svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tag-toggle .panel-icon { margin-left: auto; color: #45554b; }
+.tag-count { font-size: .85rem; color: #8d3020; }
+.is-closed .tag-toggle { flex-direction: column; padding: 8px 0; }
+.is-closed .tag-toggle > span:not(.tag-count) { writing-mode: vertical-rl; }
+.is-closed .tag-toggle .panel-icon { margin: 0; }
+.tag-group h3 { margin: 14px 0 4px; padding-left: 8px; font-size: .8rem; letter-spacing: .04em; text-transform: uppercase; color: #536258; }
+.tag-group ul { margin: 0; padding: 0; list-style: none; }
+.tag-group li.is-open { margin: 2px 0; border-radius: 8px; background: #f2f6f1; box-shadow: inset 0 0 0 1px #d9dfd7; }
+.editor .tag-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font-weight: 500; text-align: left; }
+.editor .tag-head:hover { background: #e6eee4; }
+.is-open > .tag-head { font-weight: 700; }
+/* A name keeps its words whole and the pill drops below it if both do not fit; only a name wider than the row breaks. */
+.tag-name { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+/* ✓ or ✗ before the name, in a slot every row keeps so the names line up. */
+.tag-check { flex: none; width: 1em; color: #245f43; font-weight: 700; text-align: center; }
+.tag-check.needs { color: #b3261e; }
+/* One pill at the right: the uses in parentheses, then the port boxed or the start value underlined. */
+.tag-pill { display: flex; flex: none; gap: 6px; align-items: center; margin-left: auto; align-self: center; padding: 0 8px; border-radius: 999px; background: #e3efe5; color: #245f43; font-size: .75rem; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.tag-pill > span + span { position: relative; margin-left: 7px; }
+.tag-pill > span + span::before { content: ''; position: absolute; left: -7px; top: 15%; bottom: 15%; border-left: 1px solid currentColor; opacity: .35; }
+.tag-pill .pill-label { display: none; font-weight: 500; }
+.tag-head:is(:hover, :focus-visible) .pill-label, .is-open > .tag-head .pill-label { display: inline; }
+.pill-port { padding: 0 4px; border: 1.5px solid currentColor; border-radius: 3px; line-height: 1.3; }
+.pill-start { text-decoration: underline; text-underline-offset: 2px; }
+.tag-pill.unused { background: #eef0ed; color: #5f6b63; }
+.tag-pill.needs { background: #f8e4de; color: #8d3020; }
+.tag-body { padding: 0 8px 8px; }
+/* Comment boxes fit their text, so they need no scroll bar or resize handle. */
+.editor textarea.auto-size { box-sizing: border-box; overflow: hidden; resize: none; }
+.tag-body .assignment { margin: 0; padding: 0; border: 0; }
+.tag-body .assignment > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tag-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.tag-sidebar .new-tag { margin-top: 16px; padding: 4px 8px 0; border-top: 1px solid #d9dfd7; }
 .inspector h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 1.05rem; }
 .inspector > button { margin-top: 20px; }
 .inspector .button-row { margin-top: 8px; }
@@ -222,27 +253,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .editor .problems .is-warning button:hover { background: #fdf3e2; }
 .problem-kind { font-weight: 700; }
 .field-warning { margin: 0 0 8px; padding: 8px 10px; border-left: 4px solid #c27a1d; border-radius: 4px; background: #fdf3e2; color: #6b3b08; }
-.table-scroll { position: relative; overflow-x: auto; }
-.tag-table { width: 100%; min-width: 760px; border-collapse: collapse; }
-.tag-table th { text-align: left; font-size: .85rem; color: #536258; }
-.tag-table th, .tag-table td { padding: 6px 10px 6px 0; vertical-align: top; }
-.tag-table th:first-child, .tag-table td:first-child { padding-left: 10px; border-radius: 8px 0 0 8px; }
-.tag-table td:last-child { border-radius: 0 8px 8px 0; }
-.tag-table tbody tr:hover > td { background: #edf2ec; }
-.tag-table td:nth-child(5) { padding-top: 16px; }
-.tag-table .note { display: inline-block; padding-top: 10px; }
-.editor .setup-button { position: relative; width: 100%; padding-right: 36px; text-align: left; }
-.setup-button::after { content: ''; position: absolute; top: calc(50% - 8px); right: 12px; width: 16px; height: 16px; background: currentColor; mask: var(--arrow) center / 16px no-repeat; }
-.setup-button[aria-expanded="true"]::after { transform: scaleY(-1); }
-.setup-button.is-ready { background: #edf5ee; }
-.setup-button:not(.is-ready) { border-color: #b66b54; color: #8d3020; }
-.editor .tag-table td input, .editor .tag-table select { margin-top: 0; }
-.editor .tag-table td > select, .editor .tag-table td > input, .editor .tag-table .commit-field input, .editor .setup-button { box-sizing: border-box; height: 40px; }
 .setup-popup { inset: auto; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); margin: 0; padding: 14px; overflow-y: auto; border: 1px solid #c3cdc4; border-radius: 10px; background: white; color: inherit; box-shadow: 0 8px 24px rgb(23 36 30 / .18); }
-.setup-popup .assignment { border: 0; padding: 0; }
-.setup-popup .assignment legend { padding: 0; }
-.editor .tag-table .setup-popup select, .editor .tag-table .setup-popup input { margin-top: 6px; }
-.tag-table button { white-space: nowrap; }
 .brain-panel { margin: 0 0 0 auto; width: min(400px, 100vw); max-width: none; height: 100dvh; max-height: none; padding: 0; border: 0; border-left: 1px solid #d9dfd7; color: inherit; }
 .brain-panel::backdrop { background: rgb(23 36 30 / .35); }
 .brain-panel-body { min-height: 100%; padding: 24px; }
@@ -253,11 +264,16 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
   /* The side panel moves to the bottom of the screen. */
   html { scroll-padding-bottom: 42vh; }
   .workspace { display: block; }
+  /* The tags sit above the ladder, folding to a single row. */
+  .tag-sidebar { position: static; max-height: none; margin: 0 0 12px; padding: 0 0 8px; border-right: 0; border-bottom: 1px solid #d9dfd7; }
+  .is-closed .tag-toggle { flex-direction: row; padding: 6px 8px; }
+  .is-closed .tag-toggle > span:not(.tag-count) { writing-mode: horizontal-tb; }
+  .is-closed .tag-toggle .panel-icon { margin-left: auto; }
   .workspace aside { --room: 40vh; top: auto; bottom: 0; margin: 16px calc(-1 * var(--pad)) calc(-1 * var(--pad)); border-left: 0; border-top: 1px solid #c3cdc4; border-radius: 0 0 12px 12px; padding: 12px var(--pad) 16px; box-shadow: 0 -4px 12px rgb(23 36 30 / .08); }
 }
 @media (max-width: 500px) { .editor .panel { --pad: 20px; } .file-bar { flex-wrap: wrap; row-gap: 0; } .status-bar { flex-basis: 100%; max-width: none; } .problems { left: 0; right: auto; } .toolbar { flex-wrap: nowrap; overflow-x: auto; } .toolbar button { flex: none; padding: 6px 8px; } }
 /* On a very short or zoomed-in window, sticking would leave no room for the ladder. */
-@media (max-height: 480px) { html { scroll-padding: 8px 0; } .panel-head, .workspace aside { position: static; } .workspace aside { max-height: none; } }
+@media (max-height: 480px) { html { scroll-padding: 8px 0; } .panel-head, .workspace aside, .tag-sidebar { position: static; } .workspace aside, .tag-sidebar { max-height: none; } }
 /* Site-wide display rules would otherwise override the hidden attribute. */
 .editor [hidden] { display: none; }
 .file-status { margin: 12px 0 0; }
@@ -305,7 +321,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
   :root { background: white; }
   /* Browsers round boxes, but not drawings, to whole pixels of the page. At 2px, wires and symbols round alike. */
   .editor { max-width: none; padding: 0; color: black; --wire: black; --line: 2px; }
-  .editor > header, .editor > footer, .panel-head, .editor aside, .editor #tags-panel, .editor dialog, .toast-region,
+  .editor > header, .editor > footer, .panel-head, .editor aside, .editor .tag-sidebar, .editor dialog, .toast-region,
   .editor .rung-tool, .rung-handle, .editor .delete-here, .branch-handle, .drop-marker { display: none; }
   .editor .print-only, .editor #ladder-panel, .workspace { display: block; }
   .editor .printed-title { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
