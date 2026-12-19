@@ -19,9 +19,10 @@ Result validate(const Program& program) {
     const auto kind = type(i);
     if (kind != TagType::boolean && kind != TagType::integer && kind != TagType::timer && kind != TagType::counter)
       return {Error::invalid_program};
-    // Integer, timer, and counter tags are internal for now; only integer tags have a start value.
-    if (kind != TagType::boolean && role != Role::internal) return {Error::invalid_program};
-    if (!integer(i) && !program.initial.empty() && program.initial[i] != 0) return {Error::invalid_program};
+    // Integer tags are internal or inputs (analog sensors); timer and counter tags are internal. Only internal
+    // integer tags have a start value.
+    if (kind != TagType::boolean && role != Role::internal && !(integer(i) && role == Role::input)) return {Error::invalid_program};
+    if ((!integer(i) || role == Role::input) && !program.initial.empty() && program.initial[i] != 0) return {Error::invalid_program};
   }
   // A number, or a tag with a value: an integer tag, or a timer's or counter's value.
   const auto value = [&](const Operand& operand) {
@@ -209,6 +210,10 @@ Result Interpreter::fail(Error error, std::int64_t source_node_id) {
 }
 
 Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint64_t now_ms) {
+  static const Integers none{};
+  return scan(inputs, none, tag_count, now_ms);
+}
+Result Interpreter::scan(const Values& inputs, const Integers& readings, std::size_t tag_count, std::uint64_t now_ms) {
   if (!loaded_) return fail(Error::not_loaded);
   if (!status_) return status_; // Faults require explicit reset or reload.
   if (tag_count != program_.tags.size()) return fail(Error::invalid_inputs);
@@ -220,6 +225,9 @@ Result Interpreter::scan(const Values& inputs, std::size_t tag_count, std::uint6
   // Reads see earlier writes of this scan; values commit together at the end.
   auto next = snapshot;
   auto numbers = integers_;
+  for (std::size_t i = 0; i < tag_count; ++i) {
+    if (program_.tags[i] == Role::input && !program_.types.empty() && program_.types[i] == TagType::integer) numbers[i] = readings[i];
+  }
   const auto value = [&](const Operand& operand) { return operand.tag == no_tag ? operand.number : numbers[operand.tag]; };
   // A negative preset counts as 0.
   const auto preset = [&](const Operand& operand) { const auto p = value(operand); return p < 0 ? 0 : p; };

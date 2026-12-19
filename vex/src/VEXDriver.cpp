@@ -25,6 +25,9 @@ bool VEXDriver::attach(std::size_t tag, const plc::HardwareBinding& b) {
   switch (b.device) {
   case plc::Device::digital_input:
     e.input.reset(new vex::bumper(port(b.port))); break;
+  case plc::Device::potentiometer: e.pot.reset(new vex::pot(port(b.port))); break;
+  case plc::Device::light_sensor: e.light.reset(new vex::light(port(b.port))); break;
+  case plc::Device::line_tracker: e.line.reset(new vex::line(port(b.port))); break;
   case plc::Device::digital_output:
     e.output.reset(new vex::digital_out(port(b.port))); e.output->set(false); break;
   case plc::Device::led:
@@ -56,6 +59,14 @@ bool VEXDriver::connected(std::size_t tag) {
 bool VEXDriver::read(std::size_t tag, bool& value) {
   auto& e = entries_[tag]; if (!e.input) return false;
   value = e.input->pressing(); return true;
+}
+bool VEXDriver::analog(std::size_t tag, std::int32_t& percent) {
+  auto& e = entries_[tag];
+  // A potentiometer's percent is of the raw 12-bit range, the same for both potentiometer models.
+  if (e.pot) { percent = e.pot->value(vex::percentUnits::pct); return true; }
+  if (e.light) { percent = e.light->brightness(vex::percentUnits::pct); return true; }
+  if (e.line) { percent = e.line->reflectivity(vex::percentUnits::pct); return true; }
+  return false;
 }
 bool VEXDriver::digital(std::size_t tag, bool value) {
   auto& e = entries_[tag]; if (!e.output) return false;
@@ -116,6 +127,7 @@ void VEXDriver::release() {
     if (e.led) { e.led->off(); e.led->~led(); e.led = nullptr; }
     disable_servo(i);
     e.motor.reset(); e.legacy_motor.reset(); e.output.reset(); e.input.reset();
+    e.pot.reset(); e.light.reset(); e.line.reset();
     e.binding = {};
   }
 }

@@ -4,13 +4,14 @@ import { exampleGroups, neededHardware } from './example';
 
 const deviceIcons = {
   button: 'M3 19H21M5 19V15H19V19M8 15A4 4 0 0 1 16 15',
+  sensor: 'M4 17A8 8 0 0 1 20 17M12 17L16 10M3 17H21',
   led: 'M8 14V9A4 4 0 0 1 16 9V14ZM6 14H18M10 14V21M14 14V19',
   motor: 'M5 12A7 7 0 1 0 19 12A7 7 0 1 0 5 12M9 15V9L12 13L15 9V15',
 } as const;
 const deviceNames = {
-  button: ['a button', 'buttons'], led: ['an LED', 'LEDs'], motor: ['a motor', 'motors'],
+  button: ['a button', 'buttons'], sensor: ['an analog sensor', 'analog sensors'], led: ['an LED', 'LEDs'], motor: ['a motor', 'motors'],
 } as const;
-const shortNames = { button: ['Button', 'buttons'], led: ['LED', 'LEDs'], motor: ['Motor', 'motors'] } as const;
+const shortNames = { button: ['Button', 'buttons'], sensor: ['Sensor', 'sensors'], led: ['LED', 'LEDs'], motor: ['Motor', 'motors'] } as const;
 function needsText(needs: ReturnType<typeof neededHardware>) {
   const parts = needs.map(({ device, count }) => count === 1 ? deviceNames[device][0] : `${count} ${deviceNames[device][1]}`);
   return `Needs ${parts.join(' and ')}.`;

@@ -33,9 +33,13 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
       if (b.device != Device::none) return {IoError::invalid_configuration, i};
       continue;
     }
-    if ((role == Role::input) != (b.device == Device::digital_input)) return {IoError::invalid_configuration, i};
+    // A Boolean input needs a digital input, an integer input an analog sensor, and an output neither.
+    const bool integer = !program.program.types.empty() && program.program.types[i] == TagType::integer;
+    if (role == Role::input ? (integer ? !analog(b.device) : b.device != Device::digital_input) :
+        b.device == Device::digital_input || analog(b.device)) return {IoError::invalid_configuration, i};
     switch (b.device) {
-    case Device::digital_input: case Device::digital_output: case Device::led: break;
+    case Device::digital_input: case Device::digital_output: case Device::led:
+    case Device::potentiometer: case Device::light_sensor: case Device::line_tracker: break;
     case Device::three_wire_motor:
       if (!percent(b.velocity_pct) || (b.direction_tag == no_tag && !valid_direction(b.direction))) return {IoError::invalid_configuration, i};
       break;
@@ -81,13 +85,19 @@ IoStatus VEXHardware::configure(const LoadedProgram& program) {
   enabled_ = true;
   return {};
 }
-IoStatus VEXHardware::sample(Values& values) {
+IoStatus VEXHardware::sample(Values& values, Integers& readings) {
   values.fill(false);
+  readings.fill(0);
   if (!enabled_) return {IoError::unavailable};
   for (std::size_t i = 0; i < count_; ++i) {
     if (!attached_[i]) continue;
     if (!driver_.connected(i)) return {IoError::unavailable, i};
     if (bindings_[i].device == Device::digital_input && !driver_.read(i, values[i])) return {IoError::read_failed, i};
+    if (analog(bindings_[i].device)) {
+      std::int32_t percent = 0;
+      if (!driver_.analog(i, percent)) return {IoError::read_failed, i};
+      readings[i] = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    }
   }
   return {};
 }

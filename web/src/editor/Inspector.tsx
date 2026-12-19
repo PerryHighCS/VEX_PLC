@@ -13,9 +13,9 @@ import { readWhole, wholeProblem } from './Tags';
 
 type Change = (change: (project: Project, sel: Selection) => Edit | Project, merge?: string) => void;
 
-/** The kinds of tag an element's own tag can be. A coil cannot write an input. */
+/** The kinds of tag an element's own tag can be. A coil cannot write an input, Boolean or analog. */
 const kindsFor = (type: LeafType): TagKind[] =>
-  kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && kind === 'input'));
+  kindsOf(tagClassesFor(type)).filter(kind => !(isCoilType(type) && (kind === 'input' || kind === 'analog')));
 
 /** What each value of a math coil is called. */
 const mathLabels: Record<string, [string, string]> = {

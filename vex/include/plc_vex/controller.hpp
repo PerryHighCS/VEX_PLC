@@ -20,7 +20,8 @@ class Hardware {
 public:
   virtual ~Hardware() = default;
   virtual IoStatus configure(const plc::LoadedProgram&) = 0;
-  virtual IoStatus sample(plc::Values&) = 0;
+  // Boolean inputs into values; integer inputs (analog sensors' readings, 0–100) into readings.
+  virtual IoStatus sample(plc::Values&, plc::Integers&) = 0;
   // Integers are the committed integer values, for motor and servo settings taken from integer tags.
   virtual IoStatus write(const plc::Values&, const plc::Integers&) = 0;
   // Attempt shutdown of every configured output even if a device is unavailable.

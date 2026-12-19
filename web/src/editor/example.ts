@@ -1,6 +1,6 @@
 import { addTag, blankProject, branchSelected, insertCoil, insertContact, insertRung, selectedLeaf, setDescription, setHardware, setInitial, setRungComment,
   updateLeaf, updateTag, type Edit } from './edit';
-import type { CoilType, ContactType, Project, Value } from '../project/types';
+import { isAnalog, type CoilType, type ContactType, type Project, type Value } from '../project/types';
 
 /** Start/Stop motor latch, ready for the student to choose ports. */
 export function latchExample(): Project {
@@ -357,6 +357,59 @@ export function speedExample(): Project {
   ]);
 }
 
+/** A fan runs while a knob, standing in for a temperature sensor, reads above 60%, and stops below 40%. */
+export function fanExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Fan above a setting' };
+  for (const [name, kind, comment] of [
+    ['Knob', 'analog', 'A potentiometer, standing in for a temperature sensor'],
+    ['Fan', 'output', 'Runs from above 60% until below 40%'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Knob', { ...project.hardware.Knob, device: 'potentiometer' });
+  project = setHardware(project, 'Fan', { ...project.hardware.Fan, device: 'motor' });
+  return buildRungs(project, [
+    [[['gt', 'Knob', 60]], [['Fan', 'set']], 'Above 60%, the fan turns on.'],
+    [[['lt', 'Knob', 40]], [['Fan', 'reset']],
+      'Below 40%, it turns off. Between the two it stays as it was, so a reading that wavers around one setting does not switch the fan on and off.'],
+  ]);
+}
+
+/** A knob sets a motor's speed, through the motor's speed tag, while a button runs it. */
+export function speedKnobExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Speed knob' };
+  for (const [name, kind, comment] of [
+    ['Run', 'input', 'Hold to run the motor'],
+    ['Knob', 'analog', 'A potentiometer. Its reading is the motor speed in percent.'],
+    ['Motor', 'output', 'Runs while Run is held. Its setup takes the speed from Knob.'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  project = setHardware(project, 'Knob', { ...project.hardware.Knob, device: 'potentiometer' });
+  project = setHardware(project, 'Motor', { ...project.hardware.Motor, device: 'motor', velocitySource: 'tag', velocityTag: 'Knob' });
+  return buildRungs(project, [
+    [[['no', 'Run']], [['Motor', 'coil']], 'Run turns Motor on. Its speed is whatever Knob reads, so turning the knob changes it while it runs.'],
+  ]);
+}
+
+/** Each kind of analog sensor lights its own LED above half way; the tag monitor shows every reading. */
+export function analogTestExample(): Project {
+  let project: Project = { ...blankProject(), name: 'Analog sensor test' };
+  for (const [name, kind, comment] of [
+    ['Knob', 'analog', 'Potentiometer'],
+    ['Light', 'analog', 'Light sensor'],
+    ['Line', 'analog', 'Line tracker'],
+    ['KnobHigh', 'output', 'Lights above 50%'],
+    ['LightHigh', 'output', 'Lights above 50%'],
+    ['LineHigh', 'output', 'Lights above 50%'],
+  ] as const) project = updateTag(addTag(project, name, kind), name, { comment });
+  for (const [name, device] of [['Knob', 'potentiometer'], ['Light', 'lightSensor'], ['Line', 'lineTracker'],
+    ['KnobHigh', 'led'], ['LightHigh', 'led'], ['LineHigh', 'led']] as const) {
+    project = setHardware(project, name, { ...project.hardware[name], device });
+  }
+  return buildRungs(project, [
+    [[['gt', 'Knob', 50]], [['KnobHigh', 'coil']], 'KnobHigh lights while the potentiometer reads above 50%.'],
+    [[['gt', 'Light', 50]], [['LightHigh', 'coil']], 'LightHigh lights while the light sensor reads above 50%. Note which way brightness moves the reading.'],
+    [[['gt', 'Line', 50]], [['LineHigh', 'coil']], 'LineHigh lights while the line tracker reads above 50%. Try a white and a black surface.'],
+  ]);
+}
+
 /** Counts parts with ADD, and splits them into full boxes of 6 and the parts left over with DIV and MOD. */
 export function boxesExample(): Project {
   let project: Project = { ...blankProject(), name: 'Boxes of six' };
@@ -414,7 +467,7 @@ export interface ExampleInfo {
   summary: string;
   /** Short enough for the Brain, which shows two short lines of a program's description. */
   description: string;
-  /** The device its output tags are meant for. Every input is a button. */
+  /** The device its output tags are meant for. Every input is a button, and every analog input a sensor. */
   output: 'motor' | 'led';
   /** How many output devices, when output tags share one. */
   outputs?: number;
@@ -441,11 +494,16 @@ const groups: { title: string; examples: ExampleInfo[] }[] = [
   { title: 'Math', examples: [
     { name: 'Boxes of six', summary: 'A button counts parts, and DIV and MOD split them into boxes of 6 and leftovers.', description: 'Counts parts into boxes of 6.', output: 'led', build: boxesExample },
   ] },
+  { title: 'Sensors', examples: [
+    { name: 'Fan above a setting', summary: 'A fan turns on above 60% on a knob, and off below 40%.', description: 'A knob above 60% runs a fan.', output: 'motor', build: fanExample },
+    { name: 'Speed knob', summary: 'A knob sets the motor speed, set up as its speed tag.', description: 'A knob sets the motor speed.', output: 'motor', build: speedKnobExample },
+  ] },
   { title: 'Hardware checks', examples: [
     { name: 'Rung order test', summary: 'Two lights show whether rungs run top to bottom.', description: 'Lights show the rung order.', output: 'led', build: rungOrderExample },
     { name: 'Edge test', summary: 'Checks that a button held at start does not fire an edge.', description: 'A button held at start fires no edge.', output: 'led', build: edgeExample },
     { name: 'Integer display test', summary: 'Three buttons move numbers into an integer tag, to read on the Brain screen.', description: 'Buttons move numbers into an integer.', output: 'led', build: integerExample },
     { name: 'Timer and counter test', summary: 'Two buttons run every timer and counter, to time and count on the Brain.', description: 'Checks timers and counters.', output: 'led', build: timerTestExample },
+    { name: 'Analog sensor test', summary: 'A potentiometer, light sensor, and line tracker each light an LED above 50%.', description: 'Checks the analog sensors.', output: 'led', build: analogTestExample },
     { name: 'Math test', summary: 'Two buttons check every math coil, the integer limits, and dividing by zero.', description: 'Checks math and divide by zero.', output: 'led', build: mathTestExample },
   ] },
 ];
@@ -454,9 +512,9 @@ export const exampleGroups = groups.map(group => ({ ...group, examples: group.ex
   ({ ...example, build: () => setDescription(example.build(), example.description) })) }));
 
 /** What to wire up for an example, counted from its input and output tags. */
-export function neededHardware(example: ExampleInfo): { device: 'button' | 'motor' | 'led'; count: number }[] {
+export function neededHardware(example: ExampleInfo): { device: 'button' | 'sensor' | 'motor' | 'led'; count: number }[] {
   const { tags } = example.build();
-  const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role).length;
-  return [{ device: 'button' as const, count: count('input') }, { device: example.output, count: example.outputs ?? count('output') }]
-    .filter(need => need.count > 0);
+  const count = (role: 'input' | 'output') => tags.filter(tag => tag.role === role && !isAnalog(tag)).length;
+  return [{ device: 'button' as const, count: count('input') }, { device: 'sensor' as const, count: tags.filter(isAnalog).length },
+    { device: example.output, count: example.outputs ?? count('output') }].filter(need => need.count > 0);
 }

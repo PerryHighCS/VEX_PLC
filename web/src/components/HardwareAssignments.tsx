@@ -51,7 +51,12 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, on
     <select id={`${id}-device`} aria-label={`${tag.name} device`} value={draft.device}
       aria-invalid={Boolean(errors.device)} aria-describedby={errors.device ? `${id}-device-error` : undefined}
       onChange={event => onChange({ ...draft, device: event.target.value as AssignmentDraft['device'], port: '' })}>
-      {tag.role === 'input' ? <option value="digitalInput">Digital input</option> : <>
+      {tag.analog ? <>
+        <option value="">Choose a sensor</option>
+        <option value="potentiometer">Potentiometer</option>
+        <option value="lightSensor">Light sensor</option>
+        <option value="lineTracker">Line tracker</option>
+      </> : tag.role === 'input' ? <option value="digitalInput">Digital input</option> : <>
         <option value="">Choose a device</option>
         <option value="motor">Smart motor</option>
         <option value="led">VEX LED</option>
@@ -69,6 +74,7 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, on
       {(smartMotor ? motorPorts : digitalPorts).map(port => <option key={port} value={port}>{port}</option>)}
     </select>
     {errors.port && <p id={`${id}-port-error`} className="field-error">{errors.port}</p>}
+    {tag.analog && <p className="note">Reads 0–100% each scan. Compare it with &gt;, ≥, &lt;, or ≤.</p>}
     {smartMotor && <>
       <label htmlFor={`${id}-mode`}>Action</label>
       <select id={`${id}-mode`} aria-label={`${tag.name} action`} value={draft.mode}

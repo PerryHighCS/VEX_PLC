@@ -550,8 +550,8 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await expect(file.getByRole('button')).toHaveText([/^New/, /^Open/, /^Load example/, /^Save/, /^Copy link/]);
   await file.getByRole('button', { name: 'Load example' }).click();
   const dialog = page.getByRole('dialog', { name: 'Examples' });
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Hardware checks']);
-  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(15);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Getting started', 'Set, reset, and edges', 'Motors', 'Timers and counters', 'Math', 'Sensors', 'Hardware checks']);
+  await expect(dialog.getByRole('button', { name: /./ }).filter({ hasNot: page.getByText('Close') })).toHaveCount(18);
   await expect(dialog.getByRole('button', { name: 'Integer display test' })).toHaveAccessibleDescription(/Needs 3 buttons and an LED\.$/);
   await expect(dialog.getByRole('button', { name: 'Push on, push off' })).toHaveAccessibleDescription(
     'A rising edge lets one button switch a light on and off. Needs a button and an LED.');
@@ -570,7 +570,7 @@ test('chooses an example from the Examples dialog, by keyboard too', async ({ pa
   await menu(page, 'Load example');
   await expect(section).toHaveValue('Hardware checks');
   await section.selectOption('');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(6);
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(7);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
@@ -2257,6 +2257,39 @@ test('sets a motor speed and servo positions from an integer tag', async ({ page
   await expect(tagRow(page, 'NotZero')).toContainText('✓');
   const servo = JSON.parse((await downloadBinary(page)).program).hardware.NotZero;
   expect(servo).toEqual({ device: 'servo', port: 'D', onPositionPct: 80, offPositionPct: { tag: 'Count' } });
+});
+
+test('sets up analog sensors and runs a fan from a knob', async ({ page }) => {
+  await page.goto('./');
+  await menu(page, 'Load example', 'Fan above a setting');
+  await expect(tagList(page).getByRole('heading', { name: 'Analog inputs' })).toBeVisible();
+  await openTag(page, 'Knob');
+  const setup = tagList(page).locator('.tag-body');
+  const device = setup.getByLabel('Knob device', { exact: true });
+  await expect(device).toHaveValue('potentiometer');
+  await expect(device.locator('option')).toHaveText(['Choose a sensor', 'Potentiometer', 'Light sensor', 'Line tracker']);
+  await expect(setup.getByText('Reads 0–100% each scan.')).toBeVisible();
+  // An analog input has no start value.
+  await expect(setup.getByLabel('Start value of Knob')).toHaveCount(0);
+  await expect(setup.getByLabel('Type of Knob')).toHaveValue('analog');
+  await device.selectOption('');
+  await expect(setup.getByText('Choose a sensor.')).toBeVisible();
+  await device.selectOption('lightSensor');
+  await setup.getByLabel('Knob port', { exact: true }).selectOption('A');
+  await expect(tagRow(page, 'Knob')).toHaveAccessibleName(/^Knob: Light sensor, port A, used 2 times on the ladder$/);
+  await setUp(page, 'Fan', '1');
+  const { program } = await downloadBinary(page);
+  const parsed = JSON.parse(program);
+  expect(parsed.tags).toContainEqual({ name: 'Knob', type: 'int', role: 'input' });
+  expect(parsed.hardware.Knob).toEqual({ device: 'lightSensor', port: 'A' });
+  expect(runNative(program, [{ Knob: 70 }, { Knob: 50 }, { Knob: 30 }]).map(scan => scan.Fan)).toEqual([true, true, false]);
+
+  // A new tag can be an analog input too; it lists with the others and needs its sensor chosen.
+  await page.getByLabel('New tag name').fill('Level');
+  await page.getByLabel('New tag type').selectOption('Analog input');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await expect(tagList(page).getByRole('list', { name: 'Analog inputs' }).getByRole('button', { name: /^(Knob|Level)/ })).toHaveCount(2);
+  await expect(setup.getByLabel('Level device', { exact: true })).toHaveValue('');
 });
 
 test('asks before replacing changes that are not in a file', async ({ page }) => {

@@ -301,7 +301,7 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG;",
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT;",
       "feature marker lists direction tags, motor pairs, stop tags, integer tags, timers and counters, and number settings from tags");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
@@ -395,6 +395,42 @@ int main() {
   reject_counting("WRITE to an integer tag", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"WRITE", "Count"}); });
   reject_counting("direction from an integer tag", [](Json& d) { d["hardware"]["Q0"]["direction"] = {{"tag", "Count"}}; });
   reject_counting("stop mode from an integer tag", [](Json& d) { d["hardware"]["Q0"]["stopMode"] = {{"tag", "Count"}}; });
+
+  // Analog sensors: an integer input read from a three-wire port, compared, and setting a motor's speed.
+  const auto sensing = [&] {
+    auto d = counting();
+    d["tags"].push_back({{"name", "Level"}, {"type", "int"}, {"role", "input"}});
+    d["networks"][0]["evaluate"][3] = Json::array({"GT", "Level", 50});
+    d["hardware"]["Level"] = {{"device", "potentiometer"}, {"port", "C"}};
+    d["hardware"]["Q0"]["velocityPct"] = {{"tag", "Level"}};
+    return d;
+  };
+  loaded = accept(sensing(), "potentiometer input");
+  check(loaded.program.tags[4] == Role::input && loaded.program.types[4] == TagType::integer && loaded.hardware[4].device == Device::potentiometer &&
+    loaded.hardware[4].port == 3 && loaded.hardware[2].velocity_tag == 4, "analog input resolves");
+  for (const auto& [name, device] : {std::pair{"lightSensor", Device::light_sensor}, std::pair{"lineTracker", Device::line_tracker}}) {
+    json = sensing(); json["hardware"]["Level"]["device"] = name;
+    check(accept(json, name).hardware[4].device == device, "analog sensor kind resolves");
+  }
+  const auto reject_sensing = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = sensing(); change(d);
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), label + " is rejected");
+    ++cases;
+  };
+  reject_sensing("integer input with a start value", [](Json& d) { d["tags"][4]["initial"] = 5; });
+  reject_sensing("integer input on a digital input", [](Json& d) { d["hardware"]["Level"]["device"] = "digitalInput"; });
+  reject_sensing("Boolean input on a potentiometer", [](Json& d) { d["hardware"]["I0"]["device"] = "potentiometer"; });
+  reject_sensing("output on a light sensor", [](Json& d) { d["hardware"]["Q0"] = {{"device", "lightSensor"}, {"port", "H"}}; });
+  reject_sensing("internal tag on a line tracker", [](Json& d) { d["hardware"]["Count"] = {{"device", "lineTracker"}, {"port", "D"}}; });
+  reject_sensing("analog input without a binding", [](Json& d) { d["hardware"].erase("Level"); });
+  reject_sensing("analog sensor with a setting", [](Json& d) { d["hardware"]["Level"]["velocityPct"] = 5; });
+  reject_sensing("analog sensor on a Smart Port", [](Json& d) { d["hardware"]["Level"]["port"] = 3; });
+  reject_sensing("analog sensor sharing a port", [](Json& d) { d["hardware"]["Level"]["port"] = "A"; });
+  reject_sensing("unknown analog device", [](Json& d) { d["hardware"]["Level"]["device"] = "analogInput"; });
+  reject_sensing("READ of an integer input", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"READ", "Level"}); });
+  reject_sensing("MOVE into an integer input", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Level"}); });
+  reject_sensing("integer output", [](Json& d) { d["tags"][4]["role"] = "output"; });
 
   // Number settings from an integer tag: speed, target, and servo positions.
   json = counting(); json["hardware"]["Q0"]["velocityPct"] = {{"tag", "Count"}};

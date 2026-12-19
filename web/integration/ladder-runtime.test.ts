@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bindHardware } from '../src/compiler/bind';
 import { dropRung } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, faultExample, integerExample, motorPairExample, rungOrderExample, setResetExample, timedRunsExample, timerTestExample, toggleExample, boxesExample, mathTestExample, speedExample, fanExample, speedKnobExample, analogTestExample } from '../src/editor/example';
 import { compileProject } from '../src/compiler/ladder';
 import { digitalPorts, validateAssignments } from '../src/hardware/assignments';
 import type { AssignmentDraft } from '../src/hardware/types';
@@ -156,7 +156,7 @@ it('runs the set, reset, and edge examples as their comments say', () => {
 });
 
 /** Compile an example with its preset motor setup, give each tag the named port, and run it in the C++ runtime. */
-function runWith(source: Project, ports: Record<string, string>, scans: Record<string, boolean>[]) {
+function runWith(source: Project, ports: Record<string, string>, scans: Record<string, boolean | number>[]) {
   const compiled = compileProject(source);
   if (!compiled.ok) throw new Error(compiled.diagnostics.map(d => d.message).join(' '));
   const assignments = Object.fromEntries(Object.entries(source.hardware).map(([name, draft]) =>
@@ -213,6 +213,24 @@ it('loads a speed, target, and servo position from integer tags', () => {
   const servo = bind({ device: 'servo', port: 'C', onPositionSource: 'tag', onPositionTag: 'Speed', offPositionPct: '10' });
   expect(servo.hardware.Q0).toEqual({ device: 'servo', port: 'C', onPositionPct: { tag: 'Speed' }, offPositionPct: 10 });
   expect(runNative(`${JSON.stringify(servo, null, 2)}\n`, latchScans).map(scan => scan.Q0)).toEqual(latchOutputs);
+});
+
+it('turns the fan on above 60% and off below 40%, holding between', () => {
+  const readings = [0, 61, 50, 41, 39, 50, 60, 61];
+  const result = runWith(fanExample(), { Knob: 'A', Fan: '1' }, readings.map(Knob => ({ Knob })));
+  expect(result.hardware.Knob).toEqual({ device: 'potentiometer', port: 'A' });
+  expect(result.scans.map(scan => scan.Fan)).toEqual([false, true, true, true, false, false, false, true]);
+  expect(result.scans.map(scan => scan.Knob)).toEqual(readings);
+});
+
+it('sets the motor speed from the knob, and checks each analog sensor', () => {
+  const knob = runWith(speedKnobExample(), { Run: 'A', Knob: 'B', Motor: '2' }, [{ Run: true, Knob: 35 }]);
+  expect(knob.hardware.Motor).toMatchObject({ velocityPct: { tag: 'Knob' } });
+  expect(knob.scans[0]).toMatchObject({ Motor: true, Knob: 35 });
+  const test = runWith(analogTestExample(), { Knob: 'A', Light: 'B', Line: 'C', KnobHigh: 'D', LightHigh: 'E', LineHigh: 'F' },
+    [{ Knob: 51, Light: 50, Line: 100 }]);
+  expect(Object.values(test.hardware).map(binding => binding.device)).toEqual(['potentiometer', 'lightSensor', 'lineTracker', 'led', 'led', 'led']);
+  expect([test.scans[0].KnobHigh, test.scans[0].LightHigh, test.scans[0].LineHigh]).toEqual([true, false, true]);
 });
 
 it('loads a forward and reverse motor pair on one port', () => {

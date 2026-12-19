@@ -388,7 +388,7 @@ describe('timer and counter tags', () => {
   });
   it('gives the kinds of tag an element can use', () => {
     expect(kindsOf(['bit'])).toEqual(['input', 'output', 'internal']);
-    expect(kindsOf(['int', 'timer', 'counter'])).toEqual(['integer', 'timer', 'counter']);
+    expect(kindsOf(['int', 'timer', 'counter'])).toEqual(['integer', 'analog', 'timer', 'counter']);
   });
   it('starts timer and counter coils with a preset of 0, and Reset coils with none', () => {
     const timer = insertCoil(one(A()), at(0), 'Delay', 'ton');

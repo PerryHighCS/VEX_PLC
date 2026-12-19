@@ -270,14 +270,14 @@ function withTags(project: Project, tags: ProjectTag[], renamed?: { from: string
   })) };
 }
 /** A tag's kind as the tag list offers it: a bit's role, or an integer, timer, or counter (all internal). */
-export type TagKind = ProjectTag['role'] | 'integer' | 'timer' | 'counter';
-export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? 'integer' : tag.type ?? tag.role;
+export type TagKind = ProjectTag['role'] | 'integer' | 'analog' | 'timer' | 'counter';
+export const kindOf = (tag: ProjectTag): TagKind => tag.type === 'int' ? (tag.role === 'input' ? 'analog' : 'integer') : tag.type ?? tag.role;
 const ofKind = (kind: TagKind): Pick<ProjectTag, 'role' | 'type' | 'initial'> =>
-  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } :
+  kind === 'integer' ? { role: 'internal', type: 'int', initial: 0 } : kind === 'analog' ? { role: 'input', type: 'int' } :
     kind === 'timer' || kind === 'counter' ? { role: 'internal', type: kind } : { role: kind };
 /** The kinds of tag with each class: a bit is an input, output, or internal bit. */
 export const kindsOf = (classes: readonly TagClass[]): TagKind[] => classes.flatMap((type): TagKind[] =>
-  type === 'bit' ? ['input', 'output', 'internal'] : [type === 'int' ? 'integer' : type]);
+  type === 'bit' ? ['input', 'output', 'internal'] : type === 'int' ? ['integer', 'analog'] : [type]);
 export function addTag(project: Project, name: string, kind: TagKind): Project {
   // In the order the file reader gives: name, role, comment, then an integer's type and start value.
   const { role, ...integer } = ofKind(kind);

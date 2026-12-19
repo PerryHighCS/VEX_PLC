@@ -229,8 +229,9 @@ class Validator {
       if (type == "bool") {
         if (value.contains("initial") && (!value["initial"].is_boolean() || value["initial"].get<bool>())) return fail("tag " + name + ": initial must be false.");
       } else if (type == "int") {
-        // Integer inputs come with sensors; until then integer tags are internal.
-        if (resolved != Role::internal) return fail("tag " + name + ": integer tags must be internal.");
+        // An integer input is an analog sensor's reading, with no start value. Integer tags are never outputs.
+        if (resolved == Role::output) return fail("tag " + name + ": integer tags cannot be outputs.");
+        if (resolved == Role::input && value.contains("initial")) return fail("tag " + name + ": an integer input has no initial value.");
         if (value.contains("initial") && !number32(value["initial"], start, "tag " + name + ".initial")) return false;
       } else if (type == "timer" || type == "counter") {
         if (resolved != Role::internal) return fail("tag " + name + ": " + type + " tags must be internal.");
@@ -335,10 +336,12 @@ class Validator {
     if (!value.is_object()) return fail(path + ": expected an object.");
     std::string device;
     if (!text(value, "device", device, path)) return false;
-    if (device == "digitalInput" || device == "digitalOutput" || device == "led") {
+    if (device == "digitalInput" || device == "digitalOutput" || device == "led" ||
+        device == "potentiometer" || device == "lightSensor" || device == "lineTracker") {
       if (!object(value, {"device", "port"}, path)) return false;
-      target.device = device == "digitalInput" ? Device::digital_input :
-        device == "led" ? Device::led : Device::digital_output;
+      target.device = device == "digitalInput" ? Device::digital_input : device == "led" ? Device::led :
+        device == "potentiometer" ? Device::potentiometer : device == "lightSensor" ? Device::light_sensor :
+        device == "lineTracker" ? Device::line_tracker : Device::digital_output;
     } else if (device == "threeWireMotor") {
       if (!object(value, {"device", "port", "velocityPct", "direction"}, path)) return false;
       target.device = Device::three_wire_motor;
@@ -426,7 +429,11 @@ class Validator {
       auto& resolved = output_.hardware[tag->second];
       const std::string path = "hardware." + it.key();
       if (!binding(it.value(), resolved, path)) return false;
-      if ((role == Role::input) != (resolved.device == Device::digital_input)) return fail(path + ": incompatible device and tag role.");
+      // A Boolean input needs a digital input, an integer input an analog sensor, and an output neither.
+      const bool integer = output_.program.types[tag->second] == TagType::integer;
+      const bool fits = role != Role::input ? resolved.device != Device::digital_input && !analog(resolved.device) :
+        integer ? analog(resolved.device) : resolved.device == Device::digital_input;
+      if (!fits) return fail(path + ": incompatible device and tag role.");
       if (resolved.direction_tag == tag->second) return fail(path + ": a motor cannot take its direction from its own tag.");
       if (resolved.stop_tag == tag->second) return fail(path + ": a motor cannot take its stop mode from its own tag.");
       auto& owner = resolved.device == Device::motor ? smart[resolved.port - 1] : triport[resolved.port - 1];

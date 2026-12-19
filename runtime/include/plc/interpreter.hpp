@@ -23,7 +23,10 @@ public:
   void unload();
   Result load(const Program& program);
   Result reset();
+  // Boolean inputs only; integer inputs read 0.
   Result scan(const Values& inputs, std::size_t tag_count, std::uint64_t now_ms);
+  // Boolean inputs, and integer inputs (analog sensors' readings), by tag index. Only input slots are read.
+  Result scan(const Values& inputs, const Integers& numbers, std::size_t tag_count, std::uint64_t now_ms);
   const Values& values() const { return values_; }
   const Integers& integers() const { return integers_; }
   Result status() const { return status_; }

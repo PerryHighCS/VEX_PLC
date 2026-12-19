@@ -2,7 +2,7 @@ import { limits, type Compare, type Instruction, type Network, type Program, typ
 import { settingSources } from '../hardware/assignments';
 import type { HardwareTag } from '../hardware/types';
 import { hardwareTags, validName } from '../project/file';
-import { hasValue2, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, storesNumber, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
+import { isAnalog, hasValue2, isCoilType, isCompareType, isCounterType, isMathType, isTimerType, storesNumber, tagClass, tagClassesFor, valueClasses, type Branch, type CompareType, type Element, type Leaf,
   type LeafType, type Project, type TagClass, type Value } from '../project/types';
 
 const compareOps: Record<CompareType, Compare> = { eq: 'EQ', ne: 'NE', gt: 'GT', ge: 'GE', lt: 'LT', le: 'LE' };
@@ -55,6 +55,8 @@ export function compileProject(project: Project): ProjectCompilation {
   const warnings: Diagnostic[] = [];
   const roles = new Map(project.tags.map(tag => [tag.name, tag.role]));
   const classes = new Map(project.tags.map(tag => [tag.name, tagClass(tag)]));
+  // Analog inputs: integer inputs, read from a sensor.
+  const analog = new Set(project.tags.filter(isAnalog).map(tag => tag.name));
   const used = new Set<string>();
   // The one timer or counter coil that runs each timer or counter, and where each is first used.
   const runners = new Map<string, number>();
@@ -141,6 +143,11 @@ export function compileProject(project: Project): ProjectCompilation {
         reads.push({ tag: element.tag, id: element.id, rung: rungIndex });
       }
       if (isCompareType(element.type)) {
+        // A reading wavers by a percent or two, so equals and not equals would flicker or never match.
+        const reading = [element.tag, element.value].find(tag => typeof tag === 'string' && analog.has(tag));
+        if ((element.type === 'eq' || element.type === 'ne') && reading) {
+          report(`${reading} is an analog input, whose readings waver. Compare it with >, ≥, <, or ≤ instead of ${element.type === 'eq' ? '=' : '≠'}.`, element.id);
+        }
         emit([compareOps[element.type], element.tag, element.value ?? 0], element.id);
         emit(['AND'], element.id);
         return;
@@ -173,7 +180,10 @@ export function compileProject(project: Project): ProjectCompilation {
       if (storesNumber(last.type) || last.type === 'res') {
         // Any number of Move and math coils may set an integer tag or a counter's count, and any number of Reset
         // coils may reset a timer or counter; the last to run wins.
-        if (resolve(last) && !firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
+        if (resolve(last)) {
+          if (analog.has(last.tag)) report(`${last.tag} is an analog input, which its sensor sets. Store into an integer tag or a counter.`, last.id);
+          else if (!firstWrite.has(last.tag)) firstWrite.set(last.tag, rungIndex);
+        }
         emit(last.type === 'move' ? ['MOVE', last.value ?? 0, last.tag] : last.type === 'abs' ? ['ABS', last.value ?? 0, last.tag] :
           isMathType(last.type) ? [mathOps[last.type], last.value ?? 0, last.value2 ?? 0, last.tag] : ['RES', last.tag], last.id);
         return;
@@ -254,7 +264,7 @@ export function compileProject(project: Project): ProjectCompilation {
   const program: Omit<Program, 'hardware'> = {
     format: 'vex-plc', version: 2, name: project.name, scanIntervalMs: 20,
     tags: tags.map(({ name, role, type, initial }): Tag =>
-      type === 'int' ? { name, type: 'int', role: 'internal', initial: initial ?? 0 } :
+      type === 'int' ? (role === 'input' ? { name, type: 'int', role: 'input' } : { name, type: 'int', role: 'internal', initial: initial ?? 0 }) :
         type === 'timer' || type === 'counter' ? { name, type, role: 'internal' } : { name, type: 'bool', role }),
     networks,
   };
