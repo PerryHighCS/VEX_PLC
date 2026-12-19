@@ -196,7 +196,7 @@ Tasks:
 - [x] Add Timer and Counter tags to the project format and the Tags tab, draw the timer, counter, and Reset coils, read done bits with contacts and values with compares and Move, and compile them (2026-12-19). Each coil shows its IEC name (TON, TOF, TP, CTU, CTD, RES) inside the symbol and its preset below. Reading a done bit or value above the rung that runs it gives no warning, since a timer that stops what runs it is a feedback loop that every rung order would warn about.
 - [ ] Add ADD, SUB, MUL, DIV, and MOD, with native tests for rounding, signs, overflow, and dividing by zero.
 - [x] Add an example (2026-12-19): **Timed runs** (Timers and counters) is a latched motor that an on-delay timer stops after 3 seconds, with a counter of finished runs that keeps it from starting after 3 until Stop resets it. The **Timer and counter test** (Hardware checks) runs every timer and counter from 2 buttons, with 2 lights for the on-delay and pulse timers and the tag monitor for the rest. Both work on a Brain, and the scan rate stays at 50 per second (reported by the user, 2026-12-19).
-- [ ] Check timing and counting on hardware with the Timer and counter test, including scan timing with many timers.
+- [x] Check timing and counting on hardware with the Timer and counter test (2026-12-19): timers reach their presets, counters count and reset, restart and Test fault return them to rest, and the scan rate stays at 50 per second. Scan timing with many timers is still to check.
 - [ ] Then let motor speed, servo positions, and Smart Motor targets come from integer tags, as "fixed or from tag" settings. A negative speed reverses the motor's chosen direction. Check this on hardware.
 
 ### 4. Sensors
