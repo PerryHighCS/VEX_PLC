@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { exampleGroups } from '../src/editor/example';
 import { openProject, saveProject } from '../src/project/file';
@@ -8,8 +9,20 @@ const examples = exampleGroups.flatMap(group => group.examples);
 
 /** A fragment carrying these raw bytes, packed as a share link packs a project. */
 async function packed(bytes: Uint8Array<ArrayBuffer>) {
-  const raw = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  const raw = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
   return `p1=${Buffer.from(raw).toString('base64url')}`;
+}
+
+/**
+ * A gzip link built by hand: the text stored uncompressed, so one byte of it can change and still unpack,
+ * with the checksum and length of `checked`.
+ */
+function stored(text: Buffer, checked: Buffer) {
+  const block = Buffer.from([1, text.length & 0xff, text.length >> 8, ~text.length & 0xff, (~text.length >> 8) & 0xff]);
+  const tail = Buffer.alloc(8);
+  tail.writeUInt32LE(crc32(checked), 0);
+  tail.writeUInt32LE(checked.length, 4);
+  return `p1=${Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]), block, text, tail]).toString('base64url')}`;
 }
 
 describe('share links', () => {
@@ -50,6 +63,16 @@ describe('share links', () => {
       expect(result?.ok, fragment).toBe(false);
       expect(result).toMatchObject({ message: expect.stringMatching(/damaged or incomplete/) });
     }
+  });
+
+  it('refuses a link changed in passing, even when it still unpacks to a valid project', async () => {
+    const text = Buffer.from(saveProject(examples[0].build()));
+    expect(await decodeShare(stored(text, text))).toEqual({ ok: true, text: text.toString() });
+    // One letter of the name changed: still a valid project, but not the one that was shared.
+    const changed = Buffer.from(text.toString().replace(/("name": *")(.)/, (_, start: string, first: string) => `${start}${first === 'X' ? 'Y' : 'X'}`));
+    expect(changed.equals(text)).toBe(false);
+    expect(openProject(changed.toString()).ok).toBe(true);
+    expect(await decodeShare(stored(changed, text))).toMatchObject({ ok: false, message: expect.stringMatching(/damaged or incomplete/) });
   });
 
   it('refuses text that is not UTF-8', async () => {

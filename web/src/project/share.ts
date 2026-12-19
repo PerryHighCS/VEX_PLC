@@ -1,7 +1,10 @@
 // Share links: a whole project in the URL fragment. See docs/project-format.md.
 import { projectLimits } from './types';
 
-/** The fragment's prefix, with the encoding's version: deflate-raw, then base64url. */
+/**
+ * The fragment's prefix, with the encoding's version: gzip, then base64url. Gzip's CRC-32, checked as it unpacks,
+ * turns a link changed in passing into a damaged one instead of a different program.
+ */
 const prefix = 'p1=';
 /** Links longer than this may be cut short where they are pasted, such as some chat and course tools. */
 export const longLink = 8_000;
@@ -10,7 +13,7 @@ export type SharedProject = { ok: true; text: string } | { ok: false; message: s
 
 /** The fragment, without its #, that carries this project text. */
 export async function encodeShare(text: string): Promise<string> {
-  const packed = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  const packed = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
   return prefix + toBase64Url(new Uint8Array(packed));
 }
 
@@ -29,7 +32,7 @@ export async function decodeShare(fragment: string): Promise<SharedProject | nul
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
-    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
     for (let read = await reader.read(); !read.done; read = await reader.read()) {
       size += read.value.length;
       if (size > projectLimits.bytes) {

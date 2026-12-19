@@ -254,8 +254,14 @@ export default function EditorApp() {
   const latestTake = useRef(takeLink);
   useLayoutEffect(() => { latestTake.current = takeLink; });
   useEffect(() => {
-    const take = () => latestTake.current();
-    take();
+    latestTake.current();
+    // A link can arrive while a name or description is still being typed. Apply that first, as Save from the
+    // keyboard does, so the question about unsaved changes counts it.
+    const take = () => {
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) flushSync(() => field.blur());
+      latestTake.current();
+    };
     window.addEventListener('hashchange', take);
     return () => window.removeEventListener('hashchange', take);
   }, []);

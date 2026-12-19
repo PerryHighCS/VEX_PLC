@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { crc32, gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { extractV5Payload } from '../src/packaging/v5';
 import type { Project } from '../src/project/types';
@@ -662,11 +662,33 @@ test('copies a link that opens the whole program, setup included, and asks befor
   await discard.getByRole('button', { name: 'Discard changes' }).click();
   await expect(name).toHaveValue('Motor latch');
 
+  // A name still being typed counts as a change too.
+  await name.fill('Typed');
+  await page.evaluate(url => { location.hash = new URL(url).hash; }, link);
+  await expect(discard).toContainText('Opening a link replaces Typed');
+  await discard.getByRole('button', { name: 'Cancel' }).click();
+  await expect(name).toHaveValue('Typed');
+  await page.evaluate(url => { location.hash = new URL(url).hash; }, link);
+  await discard.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(name).toHaveValue('Motor latch');
+
   // A damaged or cut link says so and changes nothing.
   await page.evaluate(url => { location.hash = new URL(url).hash.slice(0, 40); }, link);
   await expect(page.getByRole('alert')).toHaveText('Could not open the link. The link is damaged or incomplete. Ask for it again, or for the project file.');
   await expect(name).toHaveValue('Motor latch');
   await expect(page.getByText('No errors. Ready to upload.')).toBeVisible();
+
+  // So is one changed in passing that still unpacks to a valid project: its checksum no longer matches.
+  const shared = gunzipSync(Buffer.from(new URL(link).hash.slice('#p1='.length), 'base64url'));
+  const changed = Buffer.from(shared.toString().replace('Motor latch', 'Motor latcH'));
+  const block = Buffer.from([1, changed.length & 0xff, changed.length >> 8, ~changed.length & 0xff, (~changed.length >> 8) & 0xff]);
+  const tail = Buffer.alloc(8);
+  tail.writeUInt32LE(crc32(shared), 0);
+  tail.writeUInt32LE(shared.length, 4);
+  const tampered = Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]), block, changed, tail]).toString('base64url');
+  await page.evaluate(code => { location.hash = `p1=${code}`; }, tampered);
+  await expect(page.getByRole('alert')).toHaveText(/The link is damaged or incomplete/);
+  await expect(name).toHaveValue('Motor latch');
 });
 
 test('keeps the program when a file cannot be opened, and sets aside a broken draft', async ({ page }) => {
