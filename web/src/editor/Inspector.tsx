@@ -1,9 +1,10 @@
-import type { RefObject } from 'react';
+import { useId, type RefObject } from 'react';
 import { groupOf, hasValue, hasValue2, integerRange, isCoilType, isMathType, isTimerType, isCounterType, tagClassesFor, valueClasses, type Leaf, type LeafType, type Project } from '../project/types';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
 import { LeafSymbol, leafNames } from './LadderCanvas';
+import SetupPopup from './SetupPopup';
 import TagPicker from './TagPicker';
 import { readWhole, wholeProblem } from './Tags';
 
@@ -55,21 +56,28 @@ function ValueField({ project, leaf, field = 'value', onChange }: { project: Pro
     isCounterType(leaf.type) ? 'Preset' : 'Compared with';
   const current = leaf[field];
   const fromTag = typeof current === 'string';
+  const id = useId();
   const set = (value: number | string) => onChange(project => updateLeaf(project, leaf.id, { [field]: value }));
+  // A two-way switch, # or a tag, then the number or the tag. Native radios give arrow-key switching.
   return <fieldset className="value-field">
     <legend>{label}</legend>
-    <select aria-label={`${label}: a number or a tag`} value={fromTag ? 'tag' : 'number'} onChange={event => set(event.target.value === 'tag' ? '' : 0)}>
-      <option value="number">A number</option>
-      <option value="tag">A tag</option>
-    </select>
-    {fromTag ? <TagPicker key={`${leaf.id}:${field}`} project={project} value={current} kinds={kindsOf(valueClasses)} label={`${label} tag`}
-      onPick={set} onCreate={(name, kind) => onChange(project => updateLeaf(addTag(project, name, kind), leaf.id, { [field]: name }))} /> :
-      <CommitField key={`${leaf.id}:${field}:number`} label={`${label}, number`} value={String(current ?? 0)} onCommit={text => {
-        const number = readWhole(text);
-        if (number === null) return wholeProblem;
-        set(number);
-        return null;
-      }} />}
+    <div className="value-row">
+      <span className="value-kind">
+        <label title="A number"><input type="radio" name={id} checked={!fromTag} onChange={() => set(0)} />
+          <span aria-hidden="true">#</span><span className="visually-hidden">A number</span></label>
+        <label title="A tag"><input type="radio" name={id} checked={fromTag} onChange={() => set('')} />
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.5 11.5V3.5H11.5L20.5 12.5L12.5 20.5Z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg>
+          <span className="visually-hidden">A tag</span></label>
+      </span>
+      {fromTag ? <TagPicker key={`${leaf.id}:${field}`} project={project} value={current} kinds={kindsOf(valueClasses)} label={`${label} tag`} hideLabel
+        onPick={set} onCreate={(name, kind) => onChange(project => updateLeaf(addTag(project, name, kind), leaf.id, { [field]: name }))} /> :
+        <CommitField key={`${leaf.id}:${field}:number`} label={`${label}, number`} hideLabel value={String(current ?? 0)} onCommit={text => {
+          const number = readWhole(text);
+          if (number === null) return wholeProblem;
+          set(number);
+          return null;
+        }} />}
+    </div>
   </fieldset>;
 }
 
@@ -93,7 +101,16 @@ export default function Inspector({ project, sel, problems, warnings, editField,
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={(side === 'left') === (by === 1) ? 'M19 12H5M11 6L5 12L11 18' : 'M5 12H19M13 6L19 12L13 18'} /></svg></button>;
 
   return <div className="inspector">
-    <h3>{leaf ? <><LeafSymbol type={leaf.type} /> {leafNames[leaf.type]}</> : whole ? `Rung ${sel.rung + 1}` : 'Branch'}</h3>
+    {/* What the type does sits behind an information button by the title; the type select still reads it as its description. */}
+    <div className="inspector-head">
+      <h3>{leaf ? <><LeafSymbol type={leaf.type} /> {leafNames[leaf.type]}</> : whole ? `Rung ${sel.rung + 1}` : 'Branch'}</h3>
+      {leaf && <SetupPopup label={`About ${typeNames[leaf.type]}`} className="info-button"
+        button={<><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11V17M12 7.5V7.6" /></svg>
+          <span className="visually-hidden">About {typeNames[leaf.type]}</span></>}>
+        <p id="element-type-help">{typeHelp[leaf.type]}{isMathType(leaf.type) &&
+          ` Results stop at the limits, ${integerRange.min.toLocaleString('en-US')} and ${integerRange.max.toLocaleString('en-US')}.`}</p>
+      </SetupPopup>}
+    </div>
     {trouble.map(message => <p key={message} className="field-error">{message}</p>)}
     {caution.map(message => <p key={message} className="field-warning"><span className="problem-kind">Warning: </span>{message}</p>)}
     {leaf && <>
@@ -106,10 +123,8 @@ export default function Inspector({ project, sel, problems, warnings, editField,
         onChange={event => onChange(current => updateLeaf(current, leaf.id, { type: event.target.value as LeafType }))}>
         {groupOf(leaf.type).types.map(type => <option key={type} value={type}>{typeNames[type]}</option>)}
       </select>
-      <p id="element-type-help" className="note">{typeHelp[leaf.type]}</p>
       {hasValue(leaf.type) && <ValueField project={project} leaf={leaf} onChange={onChange} />}
       {hasValue2(leaf.type) && <ValueField project={project} leaf={leaf} field="value2" onChange={onChange} />}
-      {isMathType(leaf.type) && <p className="note">Results stop at the limits, {integerRange.min.toLocaleString('en-US')} and {integerRange.max.toLocaleString('en-US')}.</p>}
     </>}
     {whole && <>
       <label htmlFor="rung-comment">Comment</label>

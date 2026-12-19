@@ -25,12 +25,14 @@ function wrongKind(tag: ProjectTag, kinds: readonly TagKind[]): string {
 }
 
 /** One field that finds an existing tag or creates the one typed. */
-export default function TagPicker({ project, value, kinds, label = 'Tag', inputRef, onPick, onCreate }: {
+export default function TagPicker({ project, value, kinds, label = 'Tag', hideLabel = false, inputRef, onPick, onCreate }: {
   project: Project;
   value: string;
   /** Kinds of tag this element can use. The first is offered first for a new tag. */
   kinds: TagKind[];
   label?: string;
+  /** Keep the label for screen readers only, where something nearby already shows it. */
+  hideLabel?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
   onPick: (name: string) => void;
   onCreate: (name: string, kind: TagKind) => void;
@@ -93,11 +95,11 @@ export default function TagPicker({ project, value, kinds, label = 'Tag', inputR
 
   const message = problem ?? wrongType;
   return <div className="tag-picker">
-    <label htmlFor={id}>{label}</label>
+    <label htmlFor={id} className={hideLabel ? 'visually-hidden' : undefined}>{label}</label>
     <input id={id} ref={inputRef} role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={`${id}-list`}
       aria-activedescendant={shown && options[active] ? `${id}-${active}` : undefined}
       aria-invalid={Boolean(message)} aria-describedby={message ? `${id}-error` : undefined}
-      autoComplete="off" spellCheck={false} placeholder="Choose or type a new name" value={typed ?? value}
+      autoComplete="off" spellCheck={false} placeholder="Tag name" value={typed ?? value}
       onFocus={event => event.target.select()} onClick={show} onBlur={leave} onKeyDown={onKeyDown}
       onChange={event => { setTyped(event.target.value); setOpen(true); setActive(event.target.value.trim() ? 0 : -1); }} />
     <ul id={`${id}-list`} ref={list} role="listbox" aria-label={label === 'Tag' ? 'Tags' : `${label} tags`} hidden={!shown}>
