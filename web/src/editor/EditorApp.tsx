@@ -244,8 +244,9 @@ export default function EditorApp() {
     setTagsOpen(true);
     setOpenTag(name);
     setTimeout(() => {
-      const body = document.querySelector<HTMLElement>('.tag-sidebar .tag-body');
-      (body?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? body?.querySelector<HTMLElement>('.assignment select'))?.focus();
+      // Only the setup's fields: a name being retyped may be invalid too, but it is not what this goes to.
+      const setup = document.querySelector<HTMLElement>('.tag-sidebar .tag-body .assignment');
+      (setup?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? setup?.querySelector<HTMLElement>('select'))?.focus();
     }, 0);
   }
   const listed = (warning: boolean) => ({ message, sourceId }: { message: string; sourceId?: number }) => {
@@ -261,7 +262,8 @@ export default function EditorApp() {
     ready ? undefined : 'The program is too large';
   const noErrors = warned ? `No errors, ${warned}.` : 'No errors.';
   const status = problemCount ? `${problemCount} ${problemCount === 1 ? 'problem' : 'problems'} to fix${warned ? `, ${warned}` : ''}` :
-    unready.length ? `${noErrors} Next, set up ${unready.join(', ')} in Tags.` :
+    // One name, or a count: the names are in the problem list, and a long status would crowd out the side panels.
+    unready.length ? `${noErrors} Next, set up ${unready.length === 1 ? unready[0] : `${unready.length} tags`}.` :
     ready ? `${noErrors} Ready to upload.` : `${noErrors.slice(0, -1)}, but the program and its comments are too large to upload.`;
   return <main className="editor">
     <header>

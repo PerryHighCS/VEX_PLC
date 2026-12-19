@@ -116,7 +116,11 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
       }} />
       <label htmlFor={`${bodyId}-type`}>Type</label>
       <select id={`${bodyId}-type`} aria-label={`Type of ${tag.name}`} value={kindOf(tag)}
-        onChange={event => onChange(current => setTagKind(current, tag.name, event.target.value as TagKind))}>
+        onChange={event => {
+          onChange(current => setTagKind(current, tag.name, event.target.value as TagKind));
+          // A new type moves the tag to another group, which draws the select again; keep the keyboard on it.
+          setTimeout(() => document.getElementById(`${bodyId}-type`)?.focus(), 0);
+        }}>
         {Object.entries(kindNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
       {physical ? <Assignment tag={physical} draft={draft} errors={problemsFor(physical)}
@@ -207,7 +211,12 @@ export function TagSidebar({ project, open, expanded, unready, onToggle, onExpan
           </ul>
         </div>;
       })}
-      <NewTag project={project} onAdd={(name, role) => { onChange(current => addTag(current, name, role)); onExpand(name); }} />
+      <NewTag project={project} onAdd={(name, role) => {
+        onChange(current => addTag(current, name, role));
+        onExpand(name);
+        // The new tag may open above the form, out of view; going to its name brings it into view.
+        setTimeout(() => document.querySelector<HTMLElement>('.tag-sidebar .tag-body input')?.focus(), 0);
+      }} />
     </div>
     <ConfirmDialog open={deleting !== null} title={`Delete tag ${deleting ?? ''}?`} confirm="Delete tag"
       onCancel={() => setDeleting(null)} onConfirm={() => { setDeleting(null); removeTag(deleting!); }}>

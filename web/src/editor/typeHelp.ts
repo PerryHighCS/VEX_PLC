@@ -24,8 +24,8 @@ const typeHelp: Record<LeafType, string> = {
   abs: 'Stores a without its minus sign while the rung is on.',
   ton: 'Done once the rung has been on for the preset.', tof: 'Done while the rung is on, and for the preset after it turns off.',
   tp: 'Turning the rung on starts a pulse, done for the preset. Turning it on again during a pulse does nothing.',
-  ctu: 'Counts up each time the rung turns on. Done once the count reaches the preset.',
-  ctd: 'Counts down each time the rung turns on. Done once the count reaches 0.',
+  ctu: 'Counts up each time the rung turns on. Done while the count is at or above the preset.',
+  ctd: 'Counts down each time the rung turns on. Done while the count is at or below 0.',
   res: 'While the rung is on, resets a timer, sets an up counter to 0, or loads a down counter\'s preset.',
 };
 /** What a type does, as the Inspector's information button and the toolbar's lists show it. */

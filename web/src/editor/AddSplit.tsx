@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LeafType } from '../project/types';
 import { LeafSymbol, shortNames } from './LadderCanvas';
 import { placeList } from './placement';
@@ -21,16 +21,28 @@ export default function AddSplit<T extends LeafType>({ kind, label, types, curre
   const main = useRef<HTMLButtonElement>(null);
   const arrow = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  /** What the choice pointed at or focused does, beside the list. */
-  const [hint, setHint] = useState<{ type: T; top: number; left: number } | null>(null);
-  function showHint(type: T, item: HTMLElement) {
-    const width = Math.min(260, window.innerWidth - 16), gap = 6;
-    const at = item.getBoundingClientRect(), box = list.current!.getBoundingClientRect();
-    // To the right of the list if it fits, else to its left, and always on screen.
-    const right = box.right + gap;
-    const left = right + width <= window.innerWidth - 8 ? right : Math.max(8, box.left - gap - width);
-    setHint({ type, top: at.top, left });
-  }
+  /** What the choice pointed at or focused does, beside the list. Placed once drawn, when its height is known. */
+  const [hint, setHint] = useState<{ type: T; item: HTMLElement } | null>(null);
+  const hintBox = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const box = hintBox.current;
+    if (!hint || !box) return;
+    const edge = 8, gap = 6;
+    const { width, height } = box.getBoundingClientRect();
+    const at = hint.item.getBoundingClientRect(), panel = list.current!.getBoundingClientRect();
+    const [roomX, roomY] = [document.documentElement.clientWidth - edge, window.innerHeight - edge];
+    const clampTop = (top: number) => Math.max(edge, Math.min(top, roomY - height));
+    let left: number, top: number;
+    if (panel.right + gap + width <= roomX) [left, top] = [panel.right + gap, clampTop(at.top)];
+    else if (panel.left - gap - width >= edge) [left, top] = [panel.left - gap - width, clampTop(at.top)];
+    else {
+      // No room at either side, as on a phone: below the list, or else above it, never over the choices.
+      left = Math.max(edge, Math.min(panel.left, roomX - width));
+      top = panel.bottom + gap + height <= roomY ? panel.bottom + gap : clampTop(panel.top - gap - height);
+    }
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+  }, [hint]);
   useEffect(() => {
     const panel = list.current!;
     // The list sits in the top layer, so it follows the arrow and closes when anything scrolls.
@@ -81,8 +93,8 @@ export default function AddSplit<T extends LeafType>({ kind, label, types, curre
       <ul aria-label={`${name} types`}>
         {types.map(type => <li key={type}>
           <button type="button" aria-current={type === current || undefined} aria-describedby={`${id}-${type}`}
-            onPointerEnter={event => showHint(type, event.currentTarget)} onPointerLeave={() => setHint(null)}
-            onFocus={event => showHint(type, event.currentTarget)} onBlur={() => setHint(null)}
+            onPointerEnter={event => setHint({ type, item: event.currentTarget })} onPointerLeave={() => setHint(null)}
+            onFocus={event => setHint({ type, item: event.currentTarget })} onBlur={() => setHint(null)}
             onClick={() => {
               list.current!.hidePopover();
               main.current!.focus();
@@ -92,7 +104,7 @@ export default function AddSplit<T extends LeafType>({ kind, label, types, curre
         </li>)}
       </ul>
       {/* Fixed, so the list's scrolling does not clip it. Screen readers hear it as each choice's description. */}
-      {hint && <p className="split-hint" aria-hidden="true" style={{ top: hint.top, left: hint.left }}>{describeType(hint.type)}</p>}
+      {hint && <p ref={hintBox} className="split-hint" aria-hidden="true">{describeType(hint.type)}</p>}
     </div>
   </div>;
 }

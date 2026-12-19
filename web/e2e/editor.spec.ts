@@ -349,6 +349,8 @@ test('builds a timer, a counter, and a Reset coil, names wrong types, and runs t
   await page.getByLabel('New tag name').fill('Delay');
   await page.getByLabel('New tag type').selectOption('Timer');
   await page.getByRole('button', { name: 'Add tag' }).click();
+  // The new tag opens, and typing goes on in its name.
+  await expect(page.getByLabel('Name of Delay', { exact: true })).toBeFocused();
   await expect(page.getByLabel('Type of Delay')).toHaveValue('timer');
   await expect(tagList(page).locator('.tag-body')).toContainText('No port needed.');
 
@@ -439,6 +441,18 @@ test('builds a math coil from the toolbar and Inspector, and runs it in the C++ 
   await expect(divide).toHaveAccessibleDescription(/^Stores a ÷ b, rounded toward zero/);
   const [hint, list] = [(await page.locator('.split-hint').boundingBox())!, (await page.locator('.split-list:popover-open').boundingBox())!];
   expect(hint.x).toBeGreaterThanOrEqual(list.x + list.width);
+  // On a phone neither side has room, so it goes below or above the list, still on screen.
+  const size = page.viewportSize()!;
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 375, height: 700 });
+  await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
+  await divide.hover();
+  const [small, narrowList] = [(await page.locator('.split-hint').boundingBox())!, (await page.locator('.split-list:popover-open').boundingBox())!];
+  expect(small.y >= narrowList.y + narrowList.height || small.y + small.height <= narrowList.y).toBe(true);
+  expect(small.x >= 0 && small.x + small.width <= 375 && small.y >= 0 && small.y + small.height <= 700).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(size);
+  await toolbar(page).getByRole('button', { name: 'Choose math type' }).click();
   await page.getByRole('list', { name: 'Math types' }).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(toolbar(page).getByRole('button', { name: 'Add', exact: true })).toHaveAttribute('title', 'Add an add coil');
   await useTag(page, 'Total', 'integer');
@@ -1275,6 +1289,12 @@ test('sets up a tag in place in the tag list, one at a time', async ({ page }) =
   await start.focus();
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('Name of Start', { exact: true })).toBeFocused();
+  // A new type moves the tag to another group, and the keyboard stays on its type.
+  await page.getByLabel('Type of Start', { exact: true }).selectOption('internal');
+  await expect(tagList(page).getByRole('list', { name: 'Internal bits' })).toContainText('Start');
+  await expect(page.getByLabel('Type of Start', { exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(tagList(page).getByRole('list', { name: 'Inputs' })).toContainText('Start');
 
   // Opening another closes the first. The longest form fits a short, narrow window.
   await motor.click();
@@ -1597,7 +1617,7 @@ test('loads the rung order test and Find the fault', async ({ page }) => {
   await menu(page, 'Load example', 'Rung order test');
   await expect(rungs(page)).toHaveCount(5);
   // Rung 1 reads Pressed before rung 2 sets it, on purpose: a warning that blocks nothing.
-  await expect(page.getByText('No errors, 1 warning. Next, set up Button, InOrder, OutOfOrder in Tags.')).toBeVisible();
+  await expect(page.getByText('No errors, 1 warning. Next, set up 3 tags.')).toBeVisible();
   const before = rungs(page).first().getByRole('button', { name: /contact, Pressed/ });
   await expect(before).toHaveAccessibleName(/Warning: Pressed is read here before rung 2 sets it/);
   await page.getByRole('button', { name: /^No errors, 1 warning/ }).click();
@@ -1608,7 +1628,7 @@ test('loads the rung order test and Find the fault', async ({ page }) => {
   await menu(page, 'Load example', 'Find the fault');
   await expect(page.getByLabel('Program name')).toHaveValue('Find the fault');
   await expect(rungs(page).getByRole('button', { name: /contact, Start/ })).toHaveCount(2);
-  await expect(page.getByText('No errors. Next, set up Start, Stop, Belt in Tags.')).toBeVisible();
+  await expect(page.getByText('No errors. Next, set up 3 tags.')).toBeVisible();
 });
 
 test('opens the Examples dialog from the menu by keyboard, and returns focus to the menu', async ({ page }) => {
