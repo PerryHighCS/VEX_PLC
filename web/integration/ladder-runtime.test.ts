@@ -304,3 +304,33 @@ it('runs the Timer and counter test example', () => {
     [5, 0, true], [0, 5, false],
   ]);
 });
+
+// Hand-written IR: math and ABS, clamped at the 32-bit limits, through the production loader and core.
+it('runs ADD, SUB, MUL, DIV, and MOD in the production runtime', () => {
+  const program = {
+    format: 'vex-plc', version: 2, name: 'Math', scanIntervalMs: 20,
+    tags: [
+      { name: 'Go', type: 'bool', role: 'input' }, { name: 'Lit', type: 'bool', role: 'output' },
+      ...['Sum', 'Diff', 'Product', 'Quotient', 'Rest', 'Big', 'Size'].map(name => ({ name, type: 'int', role: 'internal' })),
+      { name: 'Seven', type: 'int', role: 'internal', initial: -7 }, { name: 'Divisor', type: 'int', role: 'internal', initial: 2 },
+    ],
+    networks: [
+      { sourceNodeId: 1, evaluate: [['CONST', true], ['WRITE', 'Lit']], instructionSourceNodeIds: [1, 1] },
+      { sourceNodeId: 2, evaluate: [['READ', 'Go'], ['DUP'], ['DUP'], ['DUP'], ['DUP'], ['DUP'], ['DUP'],
+        ['ADD', 2147483647, 1, 'Sum'], ['SUB', 'Seven', 'Divisor', 'Diff'], ['MUL', -65536, 65536, 'Product'],
+        ['DIV', 'Seven', 'Divisor', 'Quotient'], ['MOD', 'Seven', 'Divisor', 'Rest'], ['DIV', -2147483648, -1, 'Big'], ['ABS', 'Seven', 'Size']],
+      instructionSourceNodeIds: [2, 2, 2, 2, 2, 2, 2, 3, 4, 5, 6, 7, 8, 11] },
+      // Go and I0 together divide by zero.
+      { sourceNodeId: 9, evaluate: [['READ', 'Go'], ['READ', 'I0'], ['AND'], ['MOD', 1, 0, 'Rest']], instructionSourceNodeIds: [9, 9, 9, 10] },
+    ],
+    hardware: { Go: { device: 'digitalInput', port: 'A' }, I0: { device: 'digitalInput', port: 'B' }, Lit: { device: 'led', port: 'H' } },
+  };
+  program.tags.splice(1, 0, { name: 'I0', type: 'bool', role: 'input' });
+  const scans = runNative(`${JSON.stringify(program, null, 2)}\n`, [{}, { Go: true }]);
+  const numbers = ({ Sum, Diff, Product, Quotient, Rest, Big, Size }: Record<string, unknown>) => ({ Sum, Diff, Product, Quotient, Rest, Big, Size });
+  expect(scans.map(numbers)).toEqual([
+    { Sum: 0, Diff: 0, Product: 0, Quotient: 0, Rest: 0, Big: 0, Size: 0 },
+    { Sum: 2147483647, Diff: -9, Product: -2147483648, Quotient: -3, Rest: -1, Big: 2147483647, Size: 7 },
+  ]);
+  expect(() => runNative(`${JSON.stringify(program)}\n`, [{}, { Go: true, I0: true }])).toThrow('scan 1 failed: error 5 (source 10)');
+});

@@ -268,13 +268,21 @@ class Validator {
           resolved.opcode = opcode == "EQ" ? Opcode::equal : opcode == "NE" ? Opcode::not_equal : opcode == "GT" ? Opcode::greater :
             opcode == "GE" ? Opcode::greater_equal : opcode == "LT" ? Opcode::less : Opcode::less_equal;
           if (!operand(instruction[1], resolved.left, opcode) || !operand(instruction[2], resolved.right, opcode)) return false;
-        } else if (opcode == "MOVE") {
-          if (instruction.size() != 3 || !instruction[2].is_string()) return fail("MOVE: expected a value and an integer or counter tag.");
+        } else if (opcode == "MOVE" || opcode == "ABS") {
+          if (instruction.size() != 3 || !instruction[2].is_string()) return fail(opcode + ": expected a value and an integer or counter tag.");
           const auto tag = indices_.find(instruction[2].get_ref<const std::string&>());
-          if (tag == indices_.end()) return fail("MOVE: undeclared tag.");
-          resolved.opcode = Opcode::move;
+          if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
+          resolved.opcode = opcode == "MOVE" ? Opcode::move : Opcode::absolute;
           resolved.operand = tag->second;
           if (!operand(instruction[1], resolved.left, opcode)) return false;
+        } else if (opcode == "ADD" || opcode == "SUB" || opcode == "MUL" || opcode == "DIV" || opcode == "MOD") {
+          if (instruction.size() != 4 || !instruction[3].is_string()) return fail(opcode + ": expected two values and an integer or counter tag.");
+          const auto tag = indices_.find(instruction[3].get_ref<const std::string&>());
+          if (tag == indices_.end()) return fail(opcode + ": undeclared tag.");
+          resolved.opcode = opcode == "ADD" ? Opcode::add : opcode == "SUB" ? Opcode::subtract : opcode == "MUL" ? Opcode::multiply :
+            opcode == "DIV" ? Opcode::divide : Opcode::modulo;
+          resolved.operand = tag->second;
+          if (!operand(instruction[1], resolved.left, opcode) || !operand(instruction[2], resolved.right, opcode)) return false;
         } else if (opcode == "TON" || opcode == "TOF" || opcode == "TP" || opcode == "CTU" || opcode == "CTD") {
           if (instruction.size() != 3 || !instruction[1].is_string()) return fail(opcode + ": expected a tag and a preset.");
           const auto tag = indices_.find(instruction[1].get_ref<const std::string&>());

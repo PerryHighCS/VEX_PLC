@@ -13,14 +13,14 @@ constexpr std::uint32_t min_scan_interval_ms = 20;
 constexpr std::uint32_t max_scan_interval_ms = 1000;
 // Every opcode this loader accepts. The Brain binary carries this text so the
 // editor can refuse a program that an older binary would reject on the Brain.
-constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE SET RESET RISE FALL EQ NE GT GE LT LE MOVE TON TOF TP CTU CTD RES;";
+constexpr char opcode_marker[] = "VEXPLC_OPCODES READ CONST NOT AND OR DUP WRITE SET RESET RISE FALL EQ NE GT GE LT LE MOVE TON TOF TP CTU CTD RES ADD SUB MUL DIV MOD ABS;";
 // Other features, read the same way: a direction from a tag, forward/reverse pairs, a Smart Motor
 // stop mode from a tag, integer tags, and timer and counter tags (which a program may declare without using).
 constexpr char feature_marker[] = "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER;";
 // The Brain application's version. Uploads stamp it into the slot's .ini file, so the editor can offer to
 // upgrade programs packaged with an older application. Raise it, and the editor's runtimeVersion in
 // web/src/packaging/v5.ts, whenever a change to runtime/ or vex/ changes the application.
-constexpr char runtime_marker[] = "VEXPLC_RUNTIME 4;";
+constexpr char runtime_marker[] = "VEXPLC_RUNTIME 5;";
 
 enum class Device { none, digital_input, digital_output, led, three_wire_motor, servo, motor };
 enum class Direction { forward, reverse };

@@ -34,7 +34,10 @@ int main() {
       if (!(std::cin >> value) || (value != 0 && value != 1)) return 1;
       inputs[tag] = value != 0;
     }
-    if (!interpreter.scan(inputs, tag_count, now)) return 1;
+    if (const auto result = interpreter.scan(inputs, tag_count, now); !result) {
+      std::cerr << "scan " << i << " failed: error " << static_cast<int>(result.error) << " (source " << result.source_node_id << ")\n";
+      return 1;
+    }
     // Boolean tags print 0 or 1; integer tags print their value; timers and counters print value:done.
     for (std::size_t tag = 0; tag < tag_count; ++tag) {
       const auto type = loaded.program.types[tag];

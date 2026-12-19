@@ -201,6 +201,63 @@ int main() {
   moves.initial = {0, high, 0};
   check(static_cast<bool>(core.load(moves)) && static_cast<bool>(core.scan(inputs, 3, 0)) && core.integers()[0] == high && core.values()[2], "last MOVE wins");
 
+  // Math, at the edges of the 32-bit range: the exact result, clamped to the nearest limit.
+  const struct { Opcode op; std::int32_t a, b, expected; } sums[] = {
+    {Opcode::add, 2, 3, 5}, {Opcode::add, high, 1, high}, {Opcode::add, low, -1, low}, {Opcode::add, high, low, -1},
+    {Opcode::subtract, 2, 3, -1}, {Opcode::subtract, low, 1, low}, {Opcode::subtract, high, -1, high}, {Opcode::subtract, 0, low, high},
+    {Opcode::multiply, -4, 5, -20}, {Opcode::multiply, 65536, 65536, high}, {Opcode::multiply, low, -1, high}, {Opcode::multiply, high, -2, low},
+    // DIV rounds toward zero; MOD keeps the sign of the number divided, so (a DIV b) * b + (a MOD b) = a whenever
+    // the quotient fits. low DIV -1 does not: it clamps to high, and high * -1 + 0 is not low.
+    {Opcode::divide, 7, 2, 3}, {Opcode::divide, -7, 2, -3}, {Opcode::divide, 7, -2, -3}, {Opcode::divide, low, -1, high}, {Opcode::divide, low, 1, low},
+    {Opcode::modulo, 7, 3, 1}, {Opcode::modulo, -7, 3, -1}, {Opcode::modulo, 7, -3, 1}, {Opcode::modulo, low, -1, 0}, {Opcode::modulo, low, high, -1},
+    // ABS has one value; the smallest number's absolute value is clamped.
+    {Opcode::absolute, -5, 0, 5}, {Opcode::absolute, 5, 0, 5}, {Opcode::absolute, 0, 0, 0}, {Opcode::absolute, high, 0, high}, {Opcode::absolute, low, 0, high}};
+  for (const auto& m : sums) {
+    for (int tagged = 0; tagged < 2; ++tagged) {
+      // Tag 0 holds a, tag 1 the result; rung 2 lights tag 2 when it is as expected.
+      auto math = ordered({Role::internal, Role::internal, Role::output}, {
+        {{{Opcode::constant, 1}, {m.op, 1, 1, tagged ? Operand{0} : number(m.a), m.op == Opcode::absolute ? Operand{} : number(m.b)}}, 1},
+        {{{Opcode::equal, 0, 2, Operand{1}, number(m.expected)}, {Opcode::write, 2}}, 2}});
+      math.types = {I, I, B};
+      math.initial = {m.a, 0, 0};
+      check(static_cast<bool>(core.load(math)) && static_cast<bool>(core.scan(inputs, 3, 0)) && core.integers()[1] == m.expected && core.values()[2],
+        "math result");
+    }
+  }
+  // Math into a counter sets its count, and the done bit follows it, as MOVE does.
+  {
+    const auto C = TagType::counter;
+    auto counted = ordered({Role::input, Role::internal, Role::output}, {
+      {{{Opcode::read, 0}, {Opcode::count_up, 1, 1, number(3)}}, 1},
+      {{{Opcode::constant, 1}, {Opcode::add, 1, 2, Operand{1}, number(1)}}, 2},
+      {{{Opcode::read, 1}, {Opcode::write, 2}}, 3}});
+    counted.types = {B, C, B};
+    inputs = {};
+    check(static_cast<bool>(core.load(counted)) && static_cast<bool>(core.scan(inputs, 3, 0)) && core.integers()[1] == 1 && !core.values()[2],
+      "ADD into a counter adds to its count");
+    check(static_cast<bool>(core.scan(inputs, 3, 20)) && static_cast<bool>(core.scan(inputs, 3, 40)) && core.integers()[1] == 3 && core.values()[2],
+      "a counter's done bit follows a count that math changed");
+  }
+  // DIV and MOD by zero fail the scan at their source, commit nothing, and clear every value; a rung that is
+  // off does not divide.
+  for (const auto op : {Opcode::divide, Opcode::modulo}) {
+    auto dividing = ordered({Role::input, Role::internal, Role::internal, Role::output}, {
+      {{{Opcode::constant, 1}, {Opcode::write, 3}}, 1},
+      {{{Opcode::constant, 1}, {Opcode::move, 1, 4, number(9)}}, 2},
+      {{{Opcode::read, 0}, {op, 2, 77, Operand{1}, Operand{2}}}, 3}});
+    dividing.types = {B, I, I, B};
+    dividing.initial = {0, 5, 0, 0};
+    inputs = {};
+    check(static_cast<bool>(core.load(dividing)) && static_cast<bool>(core.scan(inputs, 4, 0)) && core.values()[3] && core.integers()[1] == 9,
+      "an unpowered DIV or MOD by zero does not fail");
+    inputs[0] = true;
+    const auto failed = core.scan(inputs, 4, 20);
+    check(failed.error == Error::divide_by_zero && failed.source_node_id == 77, "DIV or MOD by zero fails at its source");
+    check(!core.values()[3] && core.integers()[1] == 0, "a failed scan clears every value");
+    check(core.scan(inputs, 4, 40).error == Error::divide_by_zero, "the fault stays until reset");
+    check(static_cast<bool>(core.reset()) && core.integers()[1] == 5, "reset after a division by zero restores start values");
+  }
+
   // Type and role rules.
   const auto rejects = [&](Program program, const char* label) { check(!static_cast<bool>(validate(program)), label); };
   auto typed = [&](std::vector<Role> roles, std::vector<TagType> types, std::vector<Instruction> code, std::vector<std::int32_t> initial = {}) {
@@ -220,6 +277,14 @@ int main() {
     "compare of a Boolean tag");
   rejects(typed({Role::internal, Role::output}, {I, B}, {{Opcode::equal, 0, 1, Operand{9}, number(1)}, {Opcode::write, 1}}), "compare of a missing tag");
   rejects(typed({Role::internal}, {I}, {{Opcode::move, 0, 0, number(1)}}), "MOVE with nothing on the stack");
+  rejects(typed({Role::internal}, {I}, {{Opcode::add, 0, 0, number(1), number(1)}}), "math with nothing on the stack");
+  rejects(typed({Role::internal, Role::internal}, {I, B}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, Operand{1}}}), "ABS of a Boolean tag");
+  rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, number(-5), Operand{256}}}), "ABS with a right side past the tags");
+  rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::absolute, 0, 0, number(-5), number(3)}}), "ABS with a right-side number");
+  rejects(typed({Role::internal, Role::output}, {B, B}, {{Opcode::constant, 1}, {Opcode::add, 0, 0, number(1), number(1)}, {Opcode::constant, 1}, {Opcode::write, 1}}),
+    "math into a Boolean tag");
+  rejects(typed({Role::internal, Role::internal}, {I, B}, {{Opcode::constant, 1}, {Opcode::subtract, 0, 0, number(1), Operand{1}}}), "math from a Boolean tag");
+  rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::multiply, 0, 0, number(1), Operand{9}}}), "math from a missing tag");
   rejects(typed({Role::internal}, {I}, {{Opcode::constant, 1}, {Opcode::move, 0, 0, Operand{7}}}), "MOVE from a missing tag");
   rejects(typed({Role::output}, {I}, {{Opcode::constant, 1}, {Opcode::move, 0, 0, number(1)}}), "integer output");
   rejects(typed({Role::input, Role::output}, {I, B}, {{Opcode::constant, 1}, {Opcode::write, 1}}), "integer input");

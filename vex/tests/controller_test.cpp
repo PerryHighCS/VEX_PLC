@@ -283,5 +283,26 @@ int main(int argc, char** argv) {
     check(bench_controller.status().error == ControllerError::test, "a second test fault changes nothing");
     check(bench_controller.load(storage) && bench_controller.running(), "loading again restarts after a test fault");
   }
+  // A DIV by zero fails the scan: the controller stops with a scan error naming the instruction, sends every
+  // output its fault shutdown, and stays stopped.
+  {
+    storage.bytes = R"({"format":"vex-plc","version":2,"name":"synthetic-divide-by-zero","scanIntervalMs":20,
+      "tags":[{"name":"I0","type":"bool","role":"input"},{"name":"Q0","type":"bool","role":"output"},
+        {"name":"Zero","type":"int","role":"internal"}],
+      "networks":[{"sourceNodeId":1,"evaluate":[["CONST",true],["WRITE","Q0"]],"instructionSourceNodeIds":[1,1]},
+        {"sourceNodeId":2,"evaluate":[["READ","I0"],["DIV",1,"Zero","Zero"]],"instructionSourceNodeIds":[2,42]}],
+      "hardware":{"I0":{"device":"digitalInput","port":"A"},"Q0":{"device":"led","port":"H"}}})";
+    Driver bench; VEXHardware bench_hardware(bench); PLCController bench_controller(bench_hardware);
+    check(bench_controller.load(storage), "load the division program");
+    check(bench_controller.poll(0) && bench_controller.poll(settle) && bench_controller.values()[1], "runs while the DIV's rung is off");
+    bench.inputs[0] = true;
+    check(!bench_controller.poll(settle + 20) && !bench_controller.running(), "a division by zero stops the program");
+    const auto& status = bench_controller.status();
+    check(status.error == ControllerError::scan && status.scan.error == Error::divide_by_zero && status.scan.source_node_id == 42,
+      "the stop names the division and its source");
+    check(bench.events.back().op == "led" && bench.events.back().value == 0 && !bench_controller.values()[1], "a division by zero turns outputs off");
+    check(!bench_controller.poll(settle + 40) && !bench_controller.running(), "a division by zero latches");
+    storage.bytes = valid;
+  }
   std::cout << "Controller/adapter checks passed: latch, scheduling, reloads, faults, command policies\n";
 }

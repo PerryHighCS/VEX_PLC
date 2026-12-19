@@ -80,7 +80,7 @@ const opcodeMarker = 'VEXPLC_OPCODES ';
  * the version of the application they used into the slot's .ini file; a slot with an older stamp, or none,
  * can be upgraded. Programs from before version 2 have no stamp.
  */
-export const runtimeVersion = 4;
+export const runtimeVersion = 5;
 /** The application version marked in a Brain binary, or null without a mark. */
 export function runtimeOf(binary: ArrayBuffer | Uint8Array): number | null {
   const bytes = binary instanceof Uint8Array ? binary : new Uint8Array(binary);
