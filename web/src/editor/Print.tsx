@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { numberSettings, type NumberField } from '../hardware/assignments';
+import { numberSettings, portOf, type NumberField } from '../hardware/assignments';
 import type { AssignmentDraft } from '../hardware/types';
 import { hardwareTags } from '../project/file';
 import type { Project } from '../project/types';
@@ -55,8 +55,9 @@ export function PrintedTags({ project }: { project: Project }) {
     const [tag] = hardwareTags(project.tags.filter(item => item.name === name));
     if (!tag) return 'None needed';
     const draft = project.hardware[name];
-    if (!draft.device || !draft.port) return 'Not set up';
-    const place = `${deviceNames[draft.device]}, port ${draft.port}`;
+    const port = portOf(draft, project.hardware);
+    if (!draft.device || !port) return 'Not set up';
+    const place = `${deviceNames[draft.device]}${draft.motorTag ? ` of ${draft.motorTag}` : ''}, port ${port}`;
     return Object.keys(errorsFor(tag)).length ? `${place} (needs attention)` : place + settings(draft);
   }
   if (!project.tags.length) return null;

@@ -74,6 +74,10 @@ test('refuses motor settings the Brain application file cannot run', () => {
   // A speed, target, or servo position from an integer tag.
   expect(() => checkTemplateSupports(template, motors({ device: 'lineTracker', port: 'A' }))).not.toThrow();
   expect(() => checkTemplateSupports(older, motors({ device: 'lineTracker', port: 'A' }))).toThrow('cannot run ANALOG_INPUT');
+  // A motor's position or speed, which shares the motor's port without making a pair.
+  const reading = { device: 'motorPosition', port: 1 };
+  expect(() => checkTemplateSupports(template, motors(forward, reading, { ...reading, device: 'motorSpeed' }))).not.toThrow();
+  expect(() => checkTemplateSupports(older, motors(forward, reading))).toThrow(/cannot run MOTOR_FEEDBACK\. /);
   for (const binding of [{ ...forward, velocityPct: { tag: 'Speed' } }, { device: 'motor', port: 1, mode: 'position', targetPositionDeg: { tag: 'Angle' } },
     { device: 'servo', port: 'A', onPositionPct: 10, offPositionPct: { tag: 'Level' } }]) {
     expect(() => checkTemplateSupports(template, motors(binding))).not.toThrow();

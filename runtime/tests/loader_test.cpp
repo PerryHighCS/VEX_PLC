@@ -301,7 +301,7 @@ int main() {
   reject_change("three tags on one port", [&](Json& d) { pair(d, reversed); add_output(d, "Q2"); d["hardware"]["Q2"] = reversed; });
   {
     const std::string marker = feature_marker;
-    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT;",
+    check(marker == "VEXPLC_FEATURES DIRECTION_TAG MOTOR_PAIR STOP_TAG INT_TAG TIMER_COUNTER NUMBER_TAG ANALOG_INPUT MOTOR_FEEDBACK;",
       "feature marker lists direction tags, motor pairs, stop tags, integer tags, timers and counters, and number settings from tags");
   }
   for (Json velocity : {Json(-1), Json(101), Json("50"), Json(true), Json(nullptr)}) reject_change("bad velocity", [&](Json& d) { d["hardware"]["Q0"]["velocityPct"] = velocity; });
@@ -431,6 +431,38 @@ int main() {
   reject_sensing("READ of an integer input", [](Json& d) { d["networks"][0]["evaluate"][3] = Json::array({"READ", "Level"}); });
   reject_sensing("MOVE into an integer input", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Level"}); });
   reject_sensing("integer output", [](Json& d) { d["tags"][4]["role"] = "output"; });
+
+  // A Smart Motor's position and speed: integer inputs reading a Smart Port, driven (Q0 on port 1) or only read (port 7).
+  const auto feeling = [&] {
+    auto d = sensing();
+    d["tags"].push_back({{"name", "Turned"}, {"type", "int"}, {"role", "input"}});
+    d["tags"].push_back({{"name", "Spin"}, {"type", "int"}, {"role", "input"}});
+    d["tags"].push_back({{"name", "Knob"}, {"type", "int"}, {"role", "input"}});
+    d["networks"][0]["evaluate"][3] = Json::array({"GT", "Turned", 360});
+    d["hardware"]["Turned"] = {{"device", "motorPosition"}, {"port", 1}};
+    d["hardware"]["Spin"] = {{"device", "motorSpeed"}, {"port", 1}};
+    d["hardware"]["Knob"] = {{"device", "motorPosition"}, {"port", 7}};
+    return d;
+  };
+  loaded = accept(feeling(), "motor position and speed");
+  check(loaded.hardware[5].device == Device::motor_position && loaded.hardware[5].port == 1 && loaded.hardware[6].device == Device::motor_speed &&
+    loaded.hardware[6].port == 1 && loaded.hardware[7].device == Device::motor_position && loaded.hardware[7].port == 7 &&
+    loaded.hardware[2].partner == no_tag, "position and speed share the motor's port, and read one nothing drives");
+  json = feeling(); json["hardware"]["Spin"]["port"] = 7; json["hardware"]["Knob"]["device"] = "motorPosition";
+  accept(json, "two readers of a port nothing drives");
+  const auto reject_feeling = [&](const std::string& label, const std::function<void(Json&)>& change) {
+    auto d = feeling(); change(d);
+    LoadedProgram ignored;
+    check(!static_cast<bool>(load_program(d.dump(), ignored)), label + " is rejected");
+    ++cases;
+  };
+  reject_feeling("motor position on a three-wire port", [](Json& d) { d["hardware"]["Turned"]["port"] = "A"; });
+  reject_feeling("motor speed on Smart Port 0", [](Json& d) { d["hardware"]["Spin"]["port"] = 0; });
+  reject_feeling("motor speed on Smart Port 22", [](Json& d) { d["hardware"]["Spin"]["port"] = 22; });
+  reject_feeling("motor position with a setting", [](Json& d) { d["hardware"]["Turned"]["velocityPct"] = 5; });
+  reject_feeling("Boolean input on a motor position", [](Json& d) { d["hardware"]["I0"] = {{"device", "motorPosition"}, {"port", 2}}; });
+  reject_feeling("output on a motor speed", [](Json& d) { d["hardware"]["Q0"] = {{"device", "motorSpeed"}, {"port", 2}}; });
+  reject_feeling("MOVE into a motor position", [](Json& d) { d["networks"][1]["evaluate"][1] = Json::array({"MOVE", 1, "Turned"}); });
 
   // Number settings from an integer tag: speed, target, and servo positions.
   json = counting(); json["hardware"]["Q0"]["velocityPct"] = {{"tag", "Count"}};

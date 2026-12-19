@@ -4,6 +4,7 @@ export type Binding =
   | { device: 'digitalOutput'; port: ThreeWirePort }
   | { device: 'led'; port: ThreeWirePort }
   | { device: AnalogSensor; port: ThreeWirePort }
+  | { device: MotorReading; port: number }
   | { device: 'threeWireMotor'; port: ThreeWirePort; velocityPct: NumberSetting; direction: DirectionSetting }
   | { device: 'servo'; port: ThreeWirePort; onPositionPct: NumberSetting; offPositionPct: NumberSetting }
   | { device: 'motor'; port: number; velocityPct: NumberSetting } & (
@@ -20,6 +21,10 @@ export type NumberSetting = number | { tag: string };
 export type AnalogSensor = 'potentiometer' | 'lightSensor' | 'lineTracker';
 export const analogSensors: readonly AnalogSensor[] = ['potentiometer', 'lightSensor', 'lineTracker'];
 export const isAnalogSensor = (device: string): device is AnalogSensor => (analogSensors as readonly string[]).includes(device);
+/** A Smart Motor's position in degrees or speed in rpm, read on its Smart Port whether or not the program drives it. */
+export type MotorReading = 'motorPosition' | 'motorSpeed';
+export const motorReadings: readonly MotorReading[] = ['motorPosition', 'motorSpeed'];
+export const isMotorReading = (device: string): device is MotorReading => (motorReadings as readonly string[]).includes(device);
 
 export type Direction = 'forward' | 'reverse';
 /** A fixed direction, or a tag: reverse while it is ON, forward while it is OFF. */
@@ -31,15 +36,18 @@ export type StopSetting = StopMode | { tag: string };
 export interface HardwareTag {
   name: string;
   role: 'input' | 'output';
-  /** An analog input: an integer input read from an analog sensor. */
+  /** An analog input: an integer input read from an analog sensor or a Smart Motor. */
   analog?: boolean;
   label?: string;
 }
 
 // Keep text drafts so blank/invalid values remain editable without coercion.
 export interface AssignmentDraft {
-  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo' | AnalogSensor;
+  device: '' | 'digitalInput' | 'digitalOutput' | 'led' | 'motor' | 'threeWireMotor' | 'servo' | AnalogSensor | MotorReading;
+  /** A Smart Port, for a motor reading that names no motor tag. */
   port: string;
+  /** For a motor reading: the Smart Motor output tag whose port it reads, or '' to read `port`. */
+  motorTag: string;
   velocityPct: string;
   mode: 'run' | 'position';
   /** 'tag' takes the direction from directionTag. */

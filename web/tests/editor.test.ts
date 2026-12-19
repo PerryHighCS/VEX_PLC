@@ -4,7 +4,7 @@ import { browserLocks, discardKept, listOthers, listSetAside, loadDraft, openTab
 import { createAssignments } from '../src/hardware/assignments';
 import { addBranchPath, addTag, blankProject, branchSelected, canResize, resizeRange, deleteTag, dropRung, insertCoil, insertContact, insertRung, locate,
   kindsOf, moveTo, remove, renameTag, resize, setHardware, setInitial, setTagKind, shiftRung, tagNameProblem, tagUses, updateLeaf, updateTag, type Edit, selectedLeaf } from '../src/editor/edit';
-import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample } from '../src/editor/example';
+import { brakeExample, directionExample, edgeExample, exampleGroups, motorPairExample, faultExample, latchExample, neededHardware, rungOrderExample, setResetExample, timedRunsExample, boxesExample, mathTestExample, timerTestExample, toggleExample, motorFeedbackExample } from '../src/editor/example';
 import { editorReducer, startEditor } from '../src/editor/history';
 import { openProject, saveProject } from '../src/project/file';
 import { projectLimits, type Element, type Project } from '../src/project/types';
@@ -106,6 +106,9 @@ describe('inserting', () => {
     expect(needs['Timer and counter test']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 2 }]);
     expect(needs['Boxes of six']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 1 }]);
     expect(needs['Math test']).toEqual([{ device: 'button', count: 2 }, { device: 'led', count: 2 }]);
+    expect(needs['Analog sensor test']).toEqual([{ device: 'sensor', count: 3 }, { device: 'led', count: 3 }]);
+    // Reading the driven motor needs nothing more; the motor turned by hand is one more.
+    expect(needs['Motor feedback test']).toEqual([{ device: 'button', count: 1 }, { device: 'motor', count: 2 }]);
   });
   it('builds the math examples, and they compile', () => {
     expect(text(boxesExample())).toEqual(['P Part (ADD Parts)', 'Clear (MOVE Parts)', '[(DIV Boxes), (MOD Left)]', '= Left > Parts (Full)']);
@@ -278,6 +281,10 @@ describe('tags', () => {
     expect(renameTag(braking, 'Braking', 'Hold').hardware.Motor).toMatchObject({ stopMode: 'tag', stopTag: 'Hold' });
     expect(deleteTag(braking, 'Braking').hardware.Motor).toMatchObject({ stopMode: 'tag', stopTag: '' });
     expect(deleteTag(source, 'Backward').hardware.Motor).toMatchObject({ direction: 'tag', directionTag: '' });
+    // A motor's position or speed follows its motor tag's name, and reads no motor once the tag is gone.
+    const feedback = motorFeedbackExample();
+    expect(renameTag(feedback, 'Motor', 'Arm').hardware.Spin).toMatchObject({ device: 'motorSpeed', motorTag: 'Arm' });
+    expect(deleteTag(feedback, 'Motor').hardware.Turned).toMatchObject({ device: 'motorPosition', motorTag: '' });
     const long = 'D'.repeat(100);
     expect(setHardware(source, 'Motor', { ...source.hardware.Motor, directionTag: long }).hardware.Motor.directionTag).toBe(long);
   });

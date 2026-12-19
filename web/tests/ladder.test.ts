@@ -222,10 +222,10 @@ describe('integer tags, compares, and Move', () => {
     expect(compiled.ok && compiled.hardwareTags).toEqual([{ name: 'Q0', role: 'output' }, { name: 'Level', role: 'input', analog: true }]);
     const withRungs = (rungs: Element[][]) => compileProject({ ...analog, rungs: rungs.map((elements, index) => ({ id: 1000 + index, comment: '', elements })) });
     const equals = withRungs([[valued('eq', 1, 'Level', 60), leaf('coil', 2, 'Q0')]]);
-    expect(equals.ok ? [] : equals.diagnostics).toContainEqual({ message: 'Level is an analog input, whose readings waver. Compare it with >, ≥, <, or ≤ instead of =.', sourceId: 1 });
+    expect(equals.ok ? [] : equals.diagnostics).toContainEqual({ message: 'Level is an analog input, whose readings waver.', sourceId: 1 });
     // On the value side too.
     const unequal = withRungs([[valued('ne', 1, 'Count', 'Level'), leaf('coil', 2, 'Q0')]]);
-    expect(unequal.ok ? [] : unequal.diagnostics.map(d => d.message)).toContain('Level is an analog input, whose readings waver. Compare it with >, ≥, <, or ≤ instead of ≠.');
+    expect(unequal.ok ? [] : unequal.diagnostics.map(d => d.message)).toContain('Level is an analog input, whose readings waver.');
     const stored = withRungs([[valued('gt', 1, 'Level', 1), leaf('coil', 2, 'Q0')], [valued('move', 3, 'Level', 5)]]);
     expect(stored.ok ? [] : stored.diagnostics).toContainEqual({ message: 'Level is an analog input, which its sensor sets. Store into an integer tag or a counter.', sourceId: 3 });
     // Its reading can be moved into an integer tag.

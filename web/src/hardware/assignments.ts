@@ -1,4 +1,4 @@
-import { isAnalogSensor } from './types';
+import { isAnalogSensor, isMotorReading } from './types';
 import type { AssignmentDraft, Assignments, Binding, DirectionSetting, HardwareTag, NumberSetting, StopMode, StopSetting, ThreeWirePort } from './types';
 
 export const digitalPorts: ThreeWirePort[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -40,6 +40,7 @@ export function createAssignments(tags: HardwareTag[]): Assignments {
     // A button is the only digital input; an analog input needs its sensor chosen.
     device: tag.role === 'input' && !tag.analog ? 'digitalInput' : '',
     port: '',
+    motorTag: '',
     velocityPct: '50',
     mode: 'run',
     direction: 'forward',
@@ -132,10 +133,18 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
     };
     const device = draft.device;
     if (!device) { error.device = tag.analog ? 'Choose a sensor.' : 'Choose a device.'; continue; }
-    if (tag.role === 'input' ? (tag.analog ? !isAnalogSensor(device) : device !== 'digitalInput') :
+    if (tag.role === 'input' ? (tag.analog ? !isAnalogSensor(device) && !isMotorReading(device) : device !== 'digitalInput') :
         !['motor', 'digitalOutput', 'led', 'threeWireMotor', 'servo'].includes(device)) {
       error.device = tag.role === 'output' ? 'Choose a supported output device.' :
         tag.analog ? 'An analog input needs an analog sensor.' : 'Inputs require a digital input.';
+      continue;
+    }
+    if (isMotorReading(device)) {
+      // A reading shares its Smart Port with the motor's own tags and other readings, so it takes no port of its own.
+      const port = draft.motorTag ? motorTagPort(draft.motorTag, tagNames, assignments) : !draft.port ? 'Choose a motor tag or a Smart Port.' :
+        motorPorts.includes(draft.port) ? Number(draft.port) : 'Choose a valid port.';
+      if (typeof port === 'string') error.port = port;
+      else bindings.push([tag.name, { device, port }]);
       continue;
     }
     const allowed: readonly string[] = device === 'motor' ? motorPorts : digitalPorts;
@@ -191,6 +200,22 @@ export function validateAssignments(tags: HardwareTag[], assignments: Assignment
   const assigned = tags.filter(tag => Object.keys(errors[tag.name]).length === 0).length;
   if (assigned !== tags.length) return { ok: false, errors, assigned };
   return { ok: true, errors, assigned, hardware: Object.fromEntries(bindings) };
+}
+
+/** The port a draft's device is on: for a motor reading of a Smart Motor tag, that motor's port. */
+export function portOf(draft: AssignmentDraft, assignments: Assignments): string {
+  if (!isMotorReading(draft.device) || !draft.motorTag) return draft.port;
+  const motor = Object.hasOwn(assignments, draft.motorTag) ? assignments[draft.motorTag] : undefined;
+  return motor?.device === 'motor' ? motor.port : '';
+}
+
+/** The Smart Port a motor reading takes from a Smart Motor tag, or why it cannot. */
+function motorTagPort(name: string, tagNames: readonly string[], assignments: Assignments): number | string {
+  const motor = Object.hasOwn(assignments, name) ? assignments[name] : undefined;
+  if (!tagNames.includes(name) || !motor) return `Tag ${name} does not exist.`;
+  if (motor.device !== 'motor') return `${name} is not a Smart Motor. Choose a Smart Motor tag or a Smart Port.`;
+  if (!motorPorts.includes(motor.port)) return `Choose a Smart Port for ${name}.`;
+  return Number(motor.port);
 }
 
 /** Null when two drafts on one port form a forward/reverse pair, else what is wrong. */

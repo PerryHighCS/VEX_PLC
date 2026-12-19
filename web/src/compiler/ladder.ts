@@ -143,10 +143,10 @@ export function compileProject(project: Project): ProjectCompilation {
         reads.push({ tag: element.tag, id: element.id, rung: rungIndex });
       }
       if (isCompareType(element.type)) {
-        // A reading wavers by a percent or two, so equals and not equals would flicker or never match.
+        // A reading wavers (a percent or two from a 3-wire sensor, about 5 rpm from a motor), so equals and not equals would flicker or never match.
         const reading = [element.tag, element.value].find(tag => typeof tag === 'string' && analog.has(tag));
         if ((element.type === 'eq' || element.type === 'ne') && reading) {
-          report(`${reading} is an analog input, whose readings waver. Compare it with >, ≥, <, or ≤ instead of ${element.type === 'eq' ? '=' : '≠'}.`, element.id);
+          report(`${reading} is an analog input, whose readings waver.`, element.id);
         }
         emit([compareOps[element.type], element.tag, element.value ?? 0], element.id);
         emit(['AND'], element.id);

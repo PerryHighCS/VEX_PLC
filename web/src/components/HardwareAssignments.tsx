@@ -1,9 +1,9 @@
 import { useId } from 'react';
 import { digitalPorts, motorPorts, numberSettings, type AssignmentErrors, type AssignmentValidation, type NumberField } from '../hardware/assignments';
-import type { AssignmentDraft, Assignments, HardwareTag } from '../hardware/types';
+import { isMotorReading, type AssignmentDraft, type Assignments, type HardwareTag } from '../hardware/types';
 import ValueKind from './ValueKind';
 
-export function Assignment({ tag, draft, errors, tagNames = [], integerNames, onChange }: {
+export function Assignment({ tag, draft, errors, tagNames = [], integerNames, motors, onChange }: {
   tag: HardwareTag;
   draft: AssignmentDraft;
   errors: AssignmentErrors;
@@ -11,10 +11,15 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, on
   tagNames?: readonly string[];
   /** The project's integer tags, to set a speed, target, or position. Leave out to offer numbers only. */
   integerNames?: readonly string[];
+  /** The Smart Motor tags and their ports, for a motor's position or speed. Leave out to offer Smart Ports only. */
+  motors?: readonly { name: string; port: string }[];
   onChange: (draft: AssignmentDraft) => void;
 }) {
   const id = useId();
   const smartMotor = draft.device === 'motor';
+  const reading = isMotorReading(draft.device);
+  /** A motor reading's source, as one select's value: a Smart Motor tag, or a Smart Port. */
+  const source = draft.motorTag ? `tag:${draft.motorTag}` : draft.port ? `port:${draft.port}` : '';
   /** The stop-mode tag list, shown only in run mode. While hidden, the stop-mode select carries its error. */
   const stopTagShown = draft.stopMode === 'tag' && draft.mode === 'run';
   const motor = smartMotor || draft.device === 'threeWireMotor';
@@ -50,12 +55,14 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, on
     <label htmlFor={`${id}-device`}>Device</label>
     <select id={`${id}-device`} aria-label={`${tag.name} device`} value={draft.device}
       aria-invalid={Boolean(errors.device)} aria-describedby={errors.device ? `${id}-device-error` : undefined}
-      onChange={event => onChange({ ...draft, device: event.target.value as AssignmentDraft['device'], port: '' })}>
+      onChange={event => onChange({ ...draft, device: event.target.value as AssignmentDraft['device'], port: '', motorTag: '' })}>
       {tag.analog ? <>
         <option value="">Choose a sensor</option>
         <option value="potentiometer">Potentiometer</option>
         <option value="lightSensor">Light sensor</option>
         <option value="lineTracker">Line tracker</option>
+        <option value="motorPosition">Smart motor position</option>
+        <option value="motorSpeed">Smart motor speed</option>
       </> : tag.role === 'input' ? <option value="digitalInput">Digital input</option> : <>
         <option value="">Choose a device</option>
         <option value="motor">Smart motor</option>
@@ -66,15 +73,37 @@ export function Assignment({ tag, draft, errors, tagNames = [], integerNames, on
       </>}
     </select>
     {errors.device && <p id={`${id}-device-error`} className="field-error">{errors.device}</p>}
-    <label htmlFor={`${id}-port`}>{!draft.device ? 'Port' : smartMotor ? 'Smart Port' : 'Three-wire port'}</label>
-    <select id={`${id}-port`} aria-label={`${tag.name} port`} value={draft.port} disabled={!draft.device}
-      aria-invalid={Boolean(errors.port)} aria-describedby={errors.port ? `${id}-port-error` : undefined}
-      onChange={event => onChange({ ...draft, port: event.target.value })}>
-      <option value="">Choose a port</option>
-      {(smartMotor ? motorPorts : digitalPorts).map(port => <option key={port} value={port}>{port}</option>)}
-    </select>
+    {reading ? <>
+      <label htmlFor={`${id}-port`}>Read from</label>
+      <select id={`${id}-port`} aria-label={`${tag.name} motor`} value={source}
+        aria-invalid={Boolean(errors.port)} aria-describedby={`${id}-port-help${errors.port ? ` ${id}-port-error` : ''}`}
+        onChange={event => {
+          const [kind, value] = [event.target.value.slice(0, event.target.value.indexOf(':')), event.target.value.slice(event.target.value.indexOf(':') + 1)];
+          onChange({ ...draft, motorTag: kind === 'tag' ? value : '', port: kind === 'port' ? value : '' });
+        }}>
+        <option value="">Choose a motor</option>
+        {draft.motorTag && !motors?.some(motor => motor.name === draft.motorTag) && <option value={source}>{draft.motorTag}</option>}
+        {motors?.length ? <optgroup label="Smart Motor tags">
+          {motors.map(motor => <option key={motor.name} value={`tag:${motor.name}`}>{motor.name}{motor.port && ` (port ${motor.port})`}</option>)}
+        </optgroup> : null}
+        <optgroup label="A motor nothing drives, on Smart Port">
+          {motorPorts.map(port => <option key={port} value={`port:${port}`}>Port {port}</option>)}
+        </optgroup>
+      </select>
+      <p id={`${id}-port-help`} className="note">{draft.device === 'motorPosition' ?
+        'Reads the motor\'s position in degrees each scan, from 0 at start. Forward counts up.' :
+        'Reads the motor\'s speed in rpm each scan, below 0 in reverse.'}</p>
+    </> : <>
+      <label htmlFor={`${id}-port`}>{!draft.device ? 'Port' : smartMotor ? 'Smart Port' : 'Three-wire port'}</label>
+      <select id={`${id}-port`} aria-label={`${tag.name} port`} value={draft.port} disabled={!draft.device}
+        aria-invalid={Boolean(errors.port)} aria-describedby={errors.port ? `${id}-port-error` : undefined}
+        onChange={event => onChange({ ...draft, port: event.target.value })}>
+        <option value="">Choose a port</option>
+        {(smartMotor ? motorPorts : digitalPorts).map(port => <option key={port} value={port}>{port}</option>)}
+      </select>
+    </>}
     {errors.port && <p id={`${id}-port-error`} className="field-error">{errors.port}</p>}
-    {tag.analog && <p className="note">Reads 0–100% each scan. Compare it with &gt;, ≥, &lt;, or ≤.</p>}
+    {tag.analog && !reading && <p className="note">Reads 0–100% each scan.</p>}
     {smartMotor && <>
       <label htmlFor={`${id}-mode`}>Action</label>
       <select id={`${id}-mode`} aria-label={`${tag.name} action`} value={draft.mode}

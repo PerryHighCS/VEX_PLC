@@ -11,6 +11,9 @@ public:
   virtual bool read(std::size_t tag, bool& value) = 0;
   // An analog sensor's reading in percent, as the SDK reports it; the caller limits it to 0–100.
   virtual bool analog(std::size_t tag, std::int32_t& percent) = 0;
+  // A Smart Motor's position in whole degrees since start, or speed in whole rpm, for a motor_position or
+  // motor_speed tag. The driver reads it without commanding the motor.
+  virtual bool feedback(std::size_t tag, std::int32_t& value) = 0;
   virtual bool digital(std::size_t tag, bool value) = 0;
   // Logical state: true lights the LED. The driver owns the electrical polarity.
   virtual bool led(std::size_t tag, bool lit) = 0;
