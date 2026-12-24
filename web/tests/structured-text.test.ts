@@ -78,10 +78,18 @@ END_PROGRAM
     expect(result.text).toContain('  T_2nd_light : BOOL; (* 2nd light *)');
     expect(result.text).toMatch(/^PROGRAM Go_3\n/);
   });
+  it('renames a tag that is a keyword', () => {
+    const words = ['END_FUNCTION', 'End_Function_Block', 'Step'];
+    const source = project([[...words.map(no), coil('Q0')]], [...words, 'Q0']);
+    const result = structuredText({ ...source, tags: source.tags.map(tag => tag.name === 'Q0' ? tag : { ...tag, role: 'input' as const }) })!;
+    expect(result.text).toContain('Q0 := END_FUNCTION_2 AND End_Function_Block_2 AND Step_2;');
+    expect(result.text).toContain('END_FUNCTION_2 : BOOL; (* END_FUNCTION *)');
+  });
   it('notes only the differences the program can meet', () => {
     const notes = (...rungs: Element[][]) => structuredText(project(rungs, names, types))!.notes.map(note => note.split(' ')[0]);
     expect(notes([no('I0'), coil('Q0')])).toEqual([]);
     expect(notes([no('I0'), valued('ton', 1, 'Delay', 5)])).toEqual(['Times']);
+    expect(notes([no('I0'), valued('ctu', 1, 'Hits', -1)])).toEqual(['Edges,', 'A']);
     expect(notes([leaf('rising', 1, 'I0'), values('scale', 'Total', 1, 0, 2, 0, 2)])).toEqual(['Edges,', 'SCALE', 'Math']);
   });
   it('writes every example', () => {

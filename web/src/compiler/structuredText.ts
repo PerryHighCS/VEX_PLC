@@ -1,4 +1,4 @@
-import { isBinaryMathType, isCoilType, isCompareType, isRangeType, isTimerType, storesNumber, tagClass, type BinaryMathType, type CompareType,
+import { isBinaryMathType, isCoilType, isCompareType, isCounterType, isRangeType, isTimerType, storesNumber, tagClass, type BinaryMathType, type CompareType,
   type Element, type Leaf, type LeafType, type Project, type Value } from '../project/types';
 import { compileProject, hasCoil, isBranch } from './ladder';
 
@@ -6,10 +6,12 @@ const compareSigns: Record<CompareType, string> = { eq: '=', ne: '<>', gt: '>', 
 const mathSigns: Record<BinaryMathType, string> = { add: '+', sub: '-', mul: '*', div: '/', mod: 'MOD' };
 /** The functions coils call. Each is kept from being a tag's name only where the program calls it: Limit is a common tag. */
 const functions: Partial<Record<LeafType, string>> = { abs: 'ABS', limit: 'LIMIT', scale: 'SCALE', res: 'RES' };
-const keywords = `ACTION ANY ARRAY AT BEGIN BOOL BY BYTE CASE CONFIGURATION CONSTANT CONTINUE CTD CTU CTUD DATE DINT DO DWORD ELSE ELSIF END_CASE
-  END_FOR END_IF END_PROGRAM END_REPEAT END_VAR END_WHILE EXIT F_TRIG FALSE FOR FUNCTION FUNCTION_BLOCK IF INT LINT LREAL LWORD MOD NOT OF OR
-  AND PROGRAM R_TRIG REAL REPEAT RESOURCE RETAIN RETURN RS SINT SR STRING STRUCT TASK THEN TIME TO TOF TON TP TRUE TYPE UDINT UINT ULINT UNTIL
-  USINT VAR VAR_GLOBAL VAR_INPUT VAR_IN_OUT VAR_OUTPUT WHILE WITH WORD WSTRING XOR`.split(/\s+/);
+const keywords = `ACTION AND ANY ARRAY AT BEGIN BOOL BY BYTE CASE CONFIGURATION CONSTANT CONTINUE CTD CTU CTUD DATE DATE_AND_TIME DINT DO DT DWORD
+  ELSE ELSIF EN END_ACTION END_CASE END_CONFIGURATION END_FOR END_FUNCTION END_FUNCTION_BLOCK END_IF END_PROGRAM END_REPEAT END_RESOURCE END_STEP
+  END_STRUCT END_TRANSITION END_TYPE END_VAR END_WHILE ENO EXIT F_EDGE F_TRIG FALSE FOR FROM FUNCTION FUNCTION_BLOCK IF INITIAL_STEP INT INTERVAL
+  LINT LREAL LWORD MOD NON_RETAIN NOT OF ON OR PRIORITY PROGRAM R_EDGE R_TRIG READ_ONLY READ_WRITE REAL REPEAT RESOURCE RETAIN RETURN RS SINGLE SINT
+  SR STEP STRING STRUCT TASK THEN TIME TIME_OF_DAY TO TOD TOF TON TP TRANSITION TRUE TYPE UDINT UINT ULINT UNTIL USINT VAR VAR_ACCESS VAR_CONFIG
+  VAR_EXTERNAL VAR_GLOBAL VAR_IN_OUT VAR_INPUT VAR_OUTPUT VAR_TEMP WHILE WITH WORD WSTRING XOR`.split(/\s+/);
 
 /** Text inside a comment, which must not end it or start another. */
 const commentText = (text: string) => text.replaceAll('(*', '( *').replaceAll('*)', '* )').trim();
@@ -147,6 +149,7 @@ export function structuredText(project: Project, describe: (tag: string) => stri
     ...block('VAR', [...declared('internal'), ...helpers]), ...body, '', 'END_PROGRAM'];
 
   const timers = has(isTimerType);
+  const negativePreset = leaves.some(({ type, value }) => (isTimerType(type) || isCounterType(type)) && typeof value === 'number' && value < 0);
   const scales = has(type => type === 'scale'), resets = has(type => type === 'res');
   const presetCount = leaves.some(leaf => storesNumber(leaf.type) && classes.get(leaf.tag) === 'counter');
   const edges = has(type => ['rising', 'falling', 'tp', 'ctu', 'ctd'].includes(type));
@@ -154,6 +157,7 @@ export function structuredText(project: Project, describe: (tag: string) => stri
   return { text: `${lines.join('\n')}\n`, notes: [
     ...(edges ? ['Edges, counters, and pulse timers ignore a signal that is already there when the program starts. Standard blocks may act on it.'] : []),
     ...(timers ? ['Times here are whole milliseconds and mix with integers. Standard Structured Text has a separate TIME type that must be converted.'] : []),
+    ...(negativePreset ? ['A preset below 0 counts as 0 here.'] : []),
     ...(resets ? ['RES stands for the Reset coil and is not a standard function. It returns a timer or up counter to 0, and a down counter to its preset.'] : []),
     ...(presetCount ? ["Setting a counter's CV works here. Standard counters do not allow it."] : []),
     ...(scales ? ['SCALE is not a standard function. SCALE(value, input low, input high, output low, output high) rounds to the nearest whole number.'] : []),

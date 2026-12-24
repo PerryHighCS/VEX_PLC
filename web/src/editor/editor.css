@@ -301,7 +301,7 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .text-dialog[open] { display: flex; flex-direction: column; }
 .text-dialog::backdrop { background: rgb(23 36 30 / .35); }
 .text-dialog h2 { margin: 0; }
-.text-dialog p { margin: 8px 0 0; }
+.text-title { display: flex; align-items: center; gap: 6px; }
 /* The text and notes scroll together, so long notes never squeeze the text out on a short screen. */
 .text-scroll { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; }
 .text-dialog pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d9dfd7; border-radius: 8px; background: #f7f9f6; font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
