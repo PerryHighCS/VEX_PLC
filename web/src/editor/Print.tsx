@@ -45,11 +45,11 @@ function settings(draft: AssignmentDraft): string {
   }
 }
 
-/** The tags as plain text. The table on screen is made of controls, which print poorly and cut off long text. */
-export function PrintedTags({ project }: { project: Project }) {
-  const uses = tagUses(project);
+export const notSetUp = 'Not set up';
+/** Says each tag's device, port, and settings in words, or an integer tag's start value. */
+export function tagSetups(project: Project) {
   const errorsFor = hardwareErrors(project);
-  function device(name: string) {
+  return (name: string) => {
     const own = project.tags.find(item => item.name === name);
     // An analog input has a sensor and port, like the other physical tags, below.
     if (own?.type === 'int' && own.role === 'internal') return `Starts at ${own.initial ?? 0}`;
@@ -57,10 +57,16 @@ export function PrintedTags({ project }: { project: Project }) {
     if (!tag) return 'None needed';
     const draft = project.hardware[name];
     const port = portOf(draft, project.hardware);
-    if (!draft.device || !port) return 'Not set up';
+    if (!draft.device || !port) return notSetUp;
     const place = `${deviceNames[draft.device]}${draft.motorTag ? ` of ${draft.motorTag}` : ''}, port ${port}`;
     return Object.keys(errorsFor(tag)).length ? `${place} (needs attention)` : place + settings(draft);
-  }
+  };
+}
+
+/** The tags as plain text. The table on screen is made of controls, which print poorly and cut off long text. */
+export function PrintedTags({ project }: { project: Project }) {
+  const uses = tagUses(project);
+  const device = tagSetups(project);
   if (!project.tags.length) return null;
   return <section className="print-only printed-tags">
     <h2>Tags</h2>

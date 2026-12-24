@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { crc32, gunzipSync } from 'node:zlib';
+import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { extractV5Payload } from '../src/packaging/v5';
 import type { Project } from '../src/project/types';
@@ -610,6 +610,67 @@ test('builds range contacts and Limit and Scale coils by keyboard, and runs them
   expect(networks[1].evaluate).toContainEqual(['SCALE', 'Knob', 0, 100, -100, 100, 'Speed']);
   const scans = runNative(program, [39, 40, 60, 61].map(Knob => ({ Knob })));
   expect(scans.map(scan => [scan.Middle, scan.Speed])).toEqual([[false, -22], [true, -20], [true, 20], [false, 22]]);
+});
+
+test('shows the ladder as structured text from the menu, by keyboard and on a narrow screen', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('./');
+  const item = page.getByRole('button', { name: 'View structured text' });
+  // A rung with a problem has no one meaning, so there is no text for it yet.
+  await page.getByRole('button', { name: 'Program menu' }).click();
+  await expect(item).toBeDisabled();
+  await expect(item).toContainText('Fix the ladder problems first');
+  await page.keyboard.press('Escape');
+  await menu(page, 'Load example', 'Timed runs');
+  const saved = readFileSync(await downloaded(page, 'Save'), 'utf8');
+  await setUp(page, 'Start', 'A');
+
+  await page.getByRole('button', { name: 'Program menu' }).press('Enter');
+  await item.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Structured text' });
+  const text = dialog.getByRole('region', { name: 'Program as structured text' });
+  await expect(text).toBeFocused();
+  await expect(text).toContainText('Motor := (Start OR Motor) AND NOT Stop AND NOT RunTime.Q AND NOT Runs.Q;');
+  await expect(text).toContainText('Start : BOOL; (* Digital input, port A. Start button *)');
+  await expect(text).toContainText('Stop : BOOL; (* Stop button.');
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'RES stands for the Reset coil' })).toBeVisible();
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  // What Structured Text is sits behind the information button. Escape closes that first, and leaves the text open.
+  await dialog.getByRole('button', { name: 'About structured text' }).press('Enter');
+  const about = page.getByRole('dialog', { name: 'About structured text' });
+  await expect(about).toContainText('standard language for programming PLCs');
+  await page.screenshot({ path: test.info().outputPath('structured-text-about.png') });
+  await page.keyboard.press('Escape');
+  await expect(about).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('structured-text.png') });
+  await dialog.getByRole('button', { name: 'Copy text' }).press('Enter');
+  await expect(dialog.getByRole('status')).toHaveText('Copied.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await text.locator('code').textContent());
+
+  // On a phone, lines wrap and the text scrolls inside the dialog, with Close still on screen.
+  await page.setViewportSize({ width: 375, height: 600 });
+  expect(await text.evaluate(box => box.scrollWidth <= box.clientWidth && box.scrollHeight > box.clientHeight)).toBe(true);
+  await text.focus();
+  await page.keyboard.press('End');
+  await expect(dialog.getByRole('listitem').last()).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('structured-text-narrow.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
+  // Looking changed nothing on the ladder.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(JSON.parse(readFileSync(await downloaded(page, 'Save'), 'utf8')).rungs).toEqual(JSON.parse(saved).rungs);
+
+  // A link to an unfinished ladder, opened over the text, leaves nothing to show, so the dialog closes.
+  await menu(page, 'View structured text');
+  await expect(dialog).toBeVisible();
+  const unfinished = JSON.parse(saved);
+  unfinished.rungs[0].elements = [];
+  await page.evaluate(code => { location.hash = `p1=${code}`; }, gzipSync(JSON.stringify(unfinished)).toString('base64url'));
+  await expect(page.getByText(/problems? to fix/)).toBeVisible();
+  await expect(dialog).toBeHidden();
 });
 
 test('chooses an example from the Examples dialog, by keyboard too', async ({ page }) => {

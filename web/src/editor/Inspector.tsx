@@ -5,8 +5,8 @@ import AutoTextarea from './AutoTextarea';
 import CommitField from './CommitField';
 import { addBranchPath, addTag, canResize, inBranch, resize, selectedLeaf, setRungComment, updateLeaf,
   kindsOf, type Edit, type Selection, type Side, type TagKind } from './edit';
+import InfoButton from './InfoButton';
 import { LeafSymbol, leafNames } from './LadderCanvas';
-import SetupPopup from './SetupPopup';
 import TagPicker from './TagPicker';
 import { describeType, typeNames } from './typeHelp';
 import { readWhole, wholeProblem } from './Tags';
@@ -74,11 +74,7 @@ export default function Inspector({ project, sel, problems, warnings, editField,
     {/* What the type does sits behind an information button by the title; the type select still reads it as its description. */}
     <div className="inspector-head">
       <h3>{leaf ? <><LeafSymbol type={leaf.type} /> {leafNames[leaf.type]}</> : whole ? `Rung ${sel.rung + 1}` : 'Branch'}</h3>
-      {leaf && <SetupPopup label={`About ${typeNames[leaf.type]}`} className="info-button"
-        button={<><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11V17M12 7.5V7.6" /></svg>
-          <span className="visually-hidden">About {typeNames[leaf.type]}</span></>}>
-        <p id="element-type-help">{describeType(leaf.type)}</p>
-      </SetupPopup>}
+      {leaf && <InfoButton about={typeNames[leaf.type]}><p id="element-type-help">{describeType(leaf.type)}</p></InfoButton>}
     </div>
     {trouble.map(message => <p key={message} className="field-error">{message}</p>)}
     {caution.map(message => <p key={message} className="field-warning"><span className="problem-kind">Warning: </span>{message}</p>)}
