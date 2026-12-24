@@ -6,12 +6,15 @@ const compareSigns: Record<CompareType, string> = { eq: '=', ne: '<>', gt: '>', 
 const mathSigns: Record<BinaryMathType, string> = { add: '+', sub: '-', mul: '*', div: '/', mod: 'MOD' };
 /** The functions coils call. Each is kept from being a tag's name only where the program calls it: Limit is a common tag. */
 const functions: Partial<Record<LeafType, string>> = { abs: 'ABS', limit: 'LIMIT', scale: 'SCALE', res: 'RES' };
-const keywords = `ACTION AND ANY ARRAY AT BEGIN BOOL BY BYTE CASE CONFIGURATION CONSTANT CONTINUE CTD CTU CTUD DATE DATE_AND_TIME DINT DO DT DWORD
-  ELSE ELSIF EN END_ACTION END_CASE END_CONFIGURATION END_FOR END_FUNCTION END_FUNCTION_BLOCK END_IF END_PROGRAM END_REPEAT END_RESOURCE END_STEP
-  END_STRUCT END_TRANSITION END_TYPE END_VAR END_WHILE ENO EXIT F_EDGE F_TRIG FALSE FOR FROM FUNCTION FUNCTION_BLOCK IF INITIAL_STEP INT INTERVAL
-  LINT LREAL LWORD MOD NON_RETAIN NOT OF ON OR PRIORITY PROGRAM R_EDGE R_TRIG READ_ONLY READ_WRITE REAL REPEAT RESOURCE RETAIN RETURN RS SINGLE SINT
-  SR STEP STRING STRUCT TASK THEN TIME TIME_OF_DAY TO TOD TOF TON TP TRANSITION TRUE TYPE UDINT UINT ULINT UNTIL USINT VAR VAR_ACCESS VAR_CONFIG
-  VAR_EXTERNAL VAR_GLOBAL VAR_IN_OUT VAR_INPUT VAR_OUTPUT VAR_TEMP WHILE WITH WORD WSTRING XOR`.split(/\s+/);
+const keywords = `ABSTRACT ACTION AND ANY ANY_BIT ANY_CHAR ANY_CHARS ANY_DATE ANY_DERIVED ANY_DURATION ANY_ELEMENTARY ANY_INT ANY_MAGNITUDE ANY_NUM
+  ANY_REAL ANY_SIGNED ANY_STRING ANY_UNSIGNED ARRAY AT BEGIN BOOL BY BYTE CASE CHAR CLASS CONFIGURATION CONSTANT CONTINUE CTD CTU CTUD DATE
+  DATE_AND_TIME DINT DO DT DWORD ELSE ELSIF EN END_ACTION END_CASE END_CLASS END_CONFIGURATION END_FOR END_FUNCTION END_FUNCTION_BLOCK END_IF
+  END_INTERFACE END_METHOD END_NAMESPACE END_PROGRAM END_REPEAT END_RESOURCE END_STEP END_STRUCT END_TRANSITION END_TYPE END_VAR END_WHILE ENO EXIT
+  EXTENDS FALSE FINAL FOR FROM FUNCTION FUNCTION_BLOCK F_EDGE F_TRIG IF IMPLEMENTS INITIAL_STEP INT INTERFACE INTERNAL INTERVAL LDATE
+  LDATE_AND_TIME LDT LINT LREAL LTIME LTIME_OF_DAY LTOD LWORD METHOD MOD NAMESPACE NON_RETAIN NOT NULL OF ON OR OVERLAP OVERRIDE PRIORITY PRIVATE
+  PROGRAM PROTECTED PUBLIC READ_ONLY READ_WRITE REAL REF REF_TO REPEAT RESOURCE RETAIN RETURN RS R_EDGE R_TRIG SINGLE SINT SR STEP STRING STRUCT
+  SUPER TASK THEN THIS TIME TIME_OF_DAY TO TOD TOF TON TP TRANSITION TRUE TYPE UDINT UINT ULINT UNTIL USING USINT VAR VAR_ACCESS VAR_CONFIG
+  VAR_EXTERNAL VAR_GLOBAL VAR_INPUT VAR_IN_OUT VAR_OUTPUT VAR_TEMP WCHAR WHILE WITH WORD WSTRING XOR`.split(/\s+/);
 
 /** Text inside a comment, which must not end it or start another. */
 const commentText = (text: string) => text.replaceAll('(*', '( *').replaceAll('*)', '* )').trim();
@@ -149,7 +152,16 @@ export function structuredText(project: Project, describe: (tag: string) => stri
     ...block('VAR', [...declared('internal'), ...helpers]), ...body, '', 'END_PROGRAM'];
 
   const timers = has(isTimerType);
-  const negativePreset = leaves.some(({ type, value }) => (isTimerType(type) || isCounterType(type)) && typeof value === 'number' && value < 0);
+  /** Whether a value can be below 0: a number, a sensor reading, a count, or an integer that starts there or that a coil stores into. */
+  const canBeNegative = (value: Value = 0) => {
+    if (typeof value === 'number') return value < 0;
+    const tag = project.tags.find(({ name }) => name === value)!;
+    return tag.type === 'counter' || (tag.type === 'int' && (tag.role === 'input' || (tag.initial ?? 0) < 0 ||
+      leaves.some(leaf => storesNumber(leaf.type) && leaf.tag === value)));
+  };
+  const negativePreset = leaves.some(({ type, value }) => (isTimerType(type) || isCounterType(type)) && canBeNegative(value));
+  // PLC makers differ here: some stop a counter at its preset or at 0, and others count on, as this does.
+  const past = [...(has(type => type === 'ctu') ? ['up past the preset'] : []), ...(has(type => type === 'ctd') ? ['down below 0'] : [])].join(' and ');
   const scales = has(type => type === 'scale'), resets = has(type => type === 'res');
   const presetCount = leaves.some(leaf => storesNumber(leaf.type) && classes.get(leaf.tag) === 'counter');
   const edges = has(type => ['rising', 'falling', 'tp', 'ctu', 'ctd'].includes(type));
@@ -157,6 +169,7 @@ export function structuredText(project: Project, describe: (tag: string) => stri
   return { text: `${lines.join('\n')}\n`, notes: [
     ...(edges ? ['Edges, counters, and pulse timers ignore a signal that is already there when the program starts. Standard blocks may act on it.'] : []),
     ...(timers ? ['Times here are whole milliseconds and mix with integers. Standard Structured Text has a separate TIME type that must be converted.'] : []),
+    ...(past ? [`Counters here go on counting ${past}. Some PLCs stop there.`] : []),
     ...(negativePreset ? ['A preset below 0 counts as 0 here.'] : []),
     ...(resets ? ['RES stands for the Reset coil and is not a standard function. It returns a timer or up counter to 0, and a down counter to its preset.'] : []),
     ...(presetCount ? ["Setting a counter's CV works here. Standard counters do not allow it."] : []),

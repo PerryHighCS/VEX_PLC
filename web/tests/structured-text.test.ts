@@ -79,18 +79,34 @@ END_PROGRAM
     expect(result.text).toMatch(/^PROGRAM Go_3\n/);
   });
   it('renames a tag that is a keyword', () => {
-    const words = ['END_FUNCTION', 'End_Function_Block', 'Step'];
+    const words = ['END_FUNCTION', 'End_Function_Block', 'Step', 'LTIME', 'WChar'];
     const source = project([[...words.map(no), coil('Q0')]], [...words, 'Q0']);
     const result = structuredText({ ...source, tags: source.tags.map(tag => tag.name === 'Q0' ? tag : { ...tag, role: 'input' as const }) })!;
-    expect(result.text).toContain('Q0 := END_FUNCTION_2 AND End_Function_Block_2 AND Step_2;');
+    expect(result.text).toContain('Q0 := END_FUNCTION_2 AND End_Function_Block_2 AND Step_2 AND LTIME_2 AND WChar_2;');
     expect(result.text).toContain('END_FUNCTION_2 : BOOL; (* END_FUNCTION *)');
   });
   it('notes only the differences the program can meet', () => {
     const notes = (...rungs: Element[][]) => structuredText(project(rungs, names, types))!.notes.map(note => note.split(' ')[0]);
     expect(notes([no('I0'), coil('Q0')])).toEqual([]);
     expect(notes([no('I0'), valued('ton', 1, 'Delay', 5)])).toEqual(['Times']);
-    expect(notes([no('I0'), valued('ctu', 1, 'Hits', -1)])).toEqual(['Edges,', 'A']);
+    expect(notes([no('I0'), valued('ctu', 1, 'Hits', -1)])).toEqual(['Edges,', 'Counters', 'A']);
     expect(notes([leaf('rising', 1, 'I0'), values('scale', 'Total', 1, 0, 2, 0, 2)])).toEqual(['Edges,', 'SCALE', 'Math']);
+  });
+  it('notes a preset from a tag only when the tag can be below 0', () => {
+    const noted = (preset: number | string, limit: number, ...rungs: Element[][]) => structuredText(
+      project([[no('I0'), valued('ton', 1, 'Delay', preset)], [no('I1'), valued('ctu', 1, 'Hits', 3)], ...rungs], names, { ...types, Limit: limit }))!
+      .notes.includes('A preset below 0 counts as 0 here.');
+    expect(noted('Limit', 9)).toBe(false);
+    expect(noted('Limit', -5)).toBe(true);
+    expect(noted('Limit', 9, [no('I2'), values('sub', 'Limit', 'Limit', 1)])).toBe(true);
+    expect(noted('Hits', 9)).toBe(true);
+  });
+  it('says that counters pass their preset and 0, for the kinds the program has', () => {
+    const counters = (...rungs: Element[][]) => structuredText(project(rungs, names, types))!.notes.filter(note => note.startsWith('Counters'));
+    const up = [no('I0'), valued('ctu', 1, 'Hits', 3)], down = [no('I0'), valued('ctd', 1, 'Down', 3)];
+    expect(counters(up)).toEqual(['Counters here go on counting up past the preset. Some PLCs stop there.']);
+    expect(counters(down)).toEqual(['Counters here go on counting down below 0. Some PLCs stop there.']);
+    expect(counters(up, down)).toEqual(['Counters here go on counting up past the preset and down below 0. Some PLCs stop there.']);
   });
   it('writes every example', () => {
     for (const { name, build } of exampleGroups.flatMap(group => group.examples)) {
