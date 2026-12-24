@@ -32,7 +32,7 @@ No drop-in ladder component was found. The base is [Open Industry Project](https
 
 - **Reuse nearly as-is:** `src/plc/ladder/ladderEdit.ts` (387 lines). It inserts, moves, branches, deletes, and reorders rung elements. It has no imports and is generic over the instruction type.
 - **Adapt:** rung drawing, selection, and drag handling from `src/editor/components/plc/`. The main view, `LadderView.tsx`, is about 1,800 lines and imports app-specific modules that need to be removed.
-- **Leave behind:** its Structured Text parser and PLC engine. The C++ interpreter remains the only execution engine.
+- **Leave behind:** its Structured Text parser and PLC engine. The C++ interpreter remains the only execution engine; the editor's own Structured Text view is for reading only.
 
 Keep the MIT copyright notice with copied code, and record the source commit and local changes.
 
@@ -225,6 +225,7 @@ Add and bench-test one group at a time:
 
 ### 5. Classroom readiness
 
+- [x] Show the ladder as Structured Text (2026-12-24). **View structured text** in the program menu opens a dialog with the program as IEC 61131-3 text, to read or copy; it cannot be edited, and nothing runs it. It is written from the project in the compiler's order (`web/src/compiler/structuredText.ts`), so it is offered once the ladder has no errors. A rung that drives several coils works its condition out once into a variable such as `rung6`, and each edge contact has its own `R_TRIG` or `F_TRIG`. Tag names become identifiers, with the original in a comment where it differs. Below the text, the dialog lists where this program differs from a standard PLC: edges at the start, times as whole milliseconds, `RES`, `SCALE`, setting a counter's count, and math that stops at the limits.
 - [ ] Finish keyboard operation, accessible names, and narrow-screen layout.
 - [ ] Add instruction help, example programs, and student instructions. Motor latch, Rung order test, Find the fault, Set and reset latch, Push on, push off, and Edge test exist. Each phase adds examples for its new elements. **Load example** opens an Examples dialog that groups them, with a Section picker to show one group, and shows what each needs (buttons, LEDs, motors), counted from its tags.
 - [ ] Complete the [hardware acceptance checklist](hardware-acceptance.md), extended for the new features.

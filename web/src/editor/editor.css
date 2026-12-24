@@ -297,6 +297,16 @@ html { scroll-padding: calc(var(--head, 200px) + 8px) 0 20px; }
 .examples-dialog .need { display: inline-flex; align-items: center; gap: 4px; color: #35584a; font-size: .85rem; font-weight: 600; }
 .examples-dialog .need svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .examples-dialog li button span { font-size: .9rem; color: #536258; }
+.text-dialog { width: min(860px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; box-sizing: border-box; padding: 24px; border: 1px solid #c3cdc4; border-radius: 12px; color: inherit; box-shadow: 0 16px 48px rgb(23 36 30 / .3); }
+.text-dialog[open] { display: flex; flex-direction: column; }
+.text-dialog::backdrop { background: rgb(23 36 30 / .35); }
+.text-dialog h2 { margin: 0; }
+.text-dialog p { margin: 8px 0 0; }
+/* The text and notes scroll together, so long notes never squeeze the text out on a short screen. */
+.text-scroll { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; }
+.text-dialog pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d9dfd7; border-radius: 8px; background: #f7f9f6; font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+.text-dialog h3 { margin: 16px 0 6px; font-size: 1rem; }
+.text-dialog ul { margin: 0; padding-left: 20px; }
 .confirm-dialog { max-width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 24px; border: 1px solid #c3cdc4; border-radius: 12px; color: inherit; box-shadow: 0 16px 48px rgb(23 36 30 / .3); }
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; overflow-wrap: anywhere; }
 .confirm-dialog p { margin: 0 0 20px; }

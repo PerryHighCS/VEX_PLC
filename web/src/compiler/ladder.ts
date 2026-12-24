@@ -79,8 +79,8 @@ export type ProjectCompilation =
   | { ok: true; program: Omit<Program, 'hardware'>; hardwareTags: HardwareTag[]; warnings: Diagnostic[] }
   | { ok: false; diagnostics: Diagnostic[]; warnings: Diagnostic[] };
 
-const isBranch = (element: Element): element is Branch => element.type === 'branch';
-const hasCoil = (series: readonly Element[]): boolean =>
+export const isBranch = (element: Element): element is Branch => element.type === 'branch';
+export const hasCoil = (series: readonly Element[]): boolean =>
   series.some(element => isBranch(element) ? element.paths.some(hasCoil) : isCoilType(element.type));
 
 /**

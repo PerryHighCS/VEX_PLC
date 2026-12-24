@@ -27,6 +27,7 @@ import ProgramMenu from './ProgramMenu';
 import LadderCanvas from './LadderCanvas';
 import type { LadderSel } from '../third_party/open-industry-project/ladderEdit';
 import StatusBar from './StatusBar';
+import StructuredTextDialog from './StructuredTextDialog';
 import Toast, { type Notice } from './Toast';
 import { integerTags, notBits, TagSidebar } from './Tags';
 import './editor.css';
@@ -133,6 +134,7 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
   const [brainOpen, setBrainOpen] = useState(false);
   const [brainTask, setBrainTask] = useState<BrainTask>('upload');
   const [examplesOpen, setExamplesOpen] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
   const brain = useBrainConnection();
   const showBrain = (task: BrainTask) => { setBrainTask(task); setBrainOpen(true); };
   const fileInput = useRef<HTMLInputElement>(null);
@@ -447,6 +449,9 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
                 { label: 'Save', icon: 'save', shortcut: saveShortcut, onSelect: saveFile },
                 { label: 'Copy link', icon: 'link', onSelect: () => void copyLink() },
               ] },
+              { label: 'View', items: [
+                { label: 'View structured text', icon: 'text', blocked: problemCount ? 'Fix the ladder problems first' : undefined, onSelect: () => setTextOpen(true) },
+              ] },
               { label: 'Brain', items: [
                 { label: 'Upload to Brain', icon: 'upload', blocked: uploadBlocked, onSelect: () => showBrain('upload') },
                 { label: 'Download from Brain', icon: 'download', onSelect: () => unlessUnsaved('Downloading from the Brain', () => showBrain('download')) },
@@ -546,6 +551,7 @@ function Editor({ start: { key, draft, others: closed, shared } }: { start: Star
 
     <ExamplesDialog open={examplesOpen} onClose={() => setExamplesOpen(false)}
       onLoad={(example, name) => { setExamplesOpen(false); replace(example, `Loaded the example ${name}.`); }} />
+    <StructuredTextDialog open={textOpen} onClose={() => setTextOpen(false)} project={project} />
     <BrainPanel open={brainOpen} task={brainTask} onClose={() => setBrainOpen(false)} program={ready} project={text}
       description={project.description ?? ''}
       onReadStart={() => { downloading.current = ++opening.current; downloadFrom.current = current.current.text; }}
